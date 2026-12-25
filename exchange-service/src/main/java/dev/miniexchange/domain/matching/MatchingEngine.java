@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Matches the orders of one partition by rules M1 to M5 of section 3.2. The same commands give the same result. */
+/** Matches the orders of one partition by rules M1 to M7 of section 3.2. The same commands give the same result. */
 public final class MatchingEngine {
 
     private final int partitionId;
@@ -33,10 +33,11 @@ public final class MatchingEngine {
         EngineResultBuilder result = new EngineResultBuilder();
         long seq = firstSeq;
         for (OrderCommand command : commands) {
-            if (!(command instanceof OrderCommand.Place place)) {
-                throw new UnsupportedOperationException("the engine places orders only, not " + command);
+            if (command instanceof OrderCommand.Place place) {
+                place(place, seq, result);
+            } else {
+                cancel(command.orderId(), result);
             }
-            place(place, seq, result);
             seq++;
         }
         return result.build();
@@ -50,6 +51,11 @@ public final class MatchingEngine {
         Optional<RestingOrder> match = bestMatch(book, taker);
         while (match.isPresent() && filled < taker.quantity()) {
             RestingOrder maker = match.get();
+            if (maker.terms().accountId() == taker.accountId()) {
+                // Rule M6. The taker must not pass this maker to reach one behind it.
+                result.addCancel(new RestingOrder(place.orderId(), taker, filled, seq));
+                return;
+            }
             long quantity = Math.min(taker.quantity() - filled, maker.openQuantity());
             filled = Math.addExact(filled, quantity);
             fillNo++;
@@ -65,6 +71,13 @@ public final class MatchingEngine {
             book.rest(placed);
         }
         result.addChange(changeOf(placed));
+    }
+
+    /** A cancel has no symbol. An order is in one book at most, so the order of the books does not matter. */
+    private void cancel(long orderId, EngineResultBuilder result) {
+        for (OrderBook book : booksBySymbol.values()) {
+            book.remove(orderId).ifPresent(result::addCancel);
+        }
     }
 
     private OrderBook bookOf(String symbol) {

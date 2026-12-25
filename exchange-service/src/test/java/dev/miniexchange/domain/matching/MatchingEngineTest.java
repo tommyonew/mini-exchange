@@ -1,7 +1,12 @@
 package dev.miniexchange.domain.matching;
 
+import static dev.miniexchange.domain.matching.EngineCommands.ALICE;
+import static dev.miniexchange.domain.matching.EngineCommands.BOB;
+import static dev.miniexchange.domain.matching.EngineCommands.buy;
+import static dev.miniexchange.domain.matching.EngineCommands.cancel;
+import static dev.miniexchange.domain.matching.EngineCommands.place;
+import static dev.miniexchange.domain.matching.EngineCommands.sell;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
 
 import dev.miniexchange.domain.ledger.Bucket;
 import dev.miniexchange.domain.ledger.Posting;
@@ -15,188 +20,207 @@ import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-/**
- * Alice always buys and Bob always sells, so rule M6 never applies here. The sequence numbers do not follow the order
- * ids, so a test sees when the engine mixes them up.
- */
+/** Rules M6 and M7 of section 3.2, and the restore. {@link MatchingEnginePlaceTest} has rules M1 to M5. */
 class MatchingEngineTest {
-
-    private static final long ALICE = 7;
-    private static final long BOB = 8;
 
     private final MatchingEngine engine = MatchingEngine.restore(3, List.of());
 
     @Nested
-    class Place {
+    class Cancel {
 
         @Test
-        void should_number_commands_from_first_seq() {
-            EngineResult result = engine.apply(
-                    List.of(buy(13, 8_900, 100), buy(11, 8_800, 100), sell(12, 9_100, 100)), 41);
+        void should_release_open_rest_when_order_is_live() {
+            engine.apply(List.of(buy(12, 9_100, 100), sell(11, 9_000, 40)), 41);
 
-            assertThat(result.orderChanges()).containsExactly(
-                    new OrderChange(13, OrderStatus.OPEN, 0, 41),
-                    new OrderChange(11, OrderStatus.OPEN, 0, 42),
-                    new OrderChange(12, OrderStatus.OPEN, 0, 43));
+            EngineResult result = engine.apply(List.of(cancel(12)), 43);
+
+            assertThat(result.postings()).containsExactly(release(12, ALICE, "IDR", 546_000));
         }
 
         @Test
-        void should_rest_when_nothing_matches() {
-            EngineResult result = engine.apply(List.of(buy(12, 9_000, 100), sell(11, 9_001, 100)), 41);
+        void should_keep_number_and_fills_of_the_order_when_it_is_cancelled() {
+            engine.apply(List.of(buy(12, 9_100, 100), sell(11, 9_000, 40)), 41);
 
+            EngineResult result = engine.apply(List.of(cancel(12)), 43);
+
+            assertThat(result.orderChanges()).containsExactly(new OrderChange(12, OrderStatus.CANCELLED, 40, 41));
+        }
+
+        @Test
+        void should_trade_with_the_next_order_when_the_best_one_was_cancelled() {
+            engine.apply(List.of(sell(12, 9_000, 100), sell(11, 9_050, 100), cancel(12)), 41);
+
+            EngineResult result = engine.apply(List.of(buy(13, 9_100, 100)), 44);
+
+            assertThat(result.trades()).containsExactly(new Trade(3, 44, 1, "IOTA", 11, 13, 9_050, 100));
+        }
+
+        @Test
+        void should_release_shares_of_its_own_symbol_when_restored_sell_is_cancelled() {
+            MatchingEngine restored = MatchingEngine.restore(3, List.of(
+                    new LiveOrder(11, new OrderTerms(BOB, "IOTA", Side.SELL, 9_000, 100), 0, 15),
+                    new LiveOrder(12, new OrderTerms(BOB, "KAPA", Side.SELL, 8_000, 100), 30, 17)));
+
+            EngineResult result = restored.apply(List.of(cancel(12)), 41);
+
+            assertThat(result.orderChanges()).containsExactly(new OrderChange(12, OrderStatus.CANCELLED, 30, 17));
+            assertThat(result.postings()).containsExactly(release(12, BOB, "KAPA", 70));
+        }
+
+        @Test
+        void should_return_one_change_when_order_is_placed_and_cancelled_in_a_batch() {
+            EngineResult result = engine.apply(List.of(buy(12, 9_000, 100), cancel(12)), 41);
+
+            assertThat(result.orderChanges()).containsExactly(new OrderChange(12, OrderStatus.CANCELLED, 0, 41));
+        }
+
+        @Test
+        void should_change_nothing_when_order_is_final() {
+            engine.apply(List.of(sell(12, 9_000, 100), buy(11, 9_000, 100), buy(13, 8_900, 100), cancel(13)), 41);
+
+            EngineResult result = engine.apply(List.of(cancel(12), cancel(11), cancel(13)), 45);
+
+            assertThat(result.orderChanges()).isEmpty();
             assertThat(result.trades()).isEmpty();
             assertThat(result.postings()).isEmpty();
-            assertThat(engine.apply(List.of(sell(14, 9_000, 100)), 43).trades())
-                    .containsExactly(new Trade(3, 43, 1, "IOTA", 12, 14, 9_000, 100));
-            assertThat(engine.apply(List.of(buy(13, 9_001, 100)), 44).trades())
-                    .containsExactly(new Trade(3, 44, 1, "IOTA", 11, 13, 9_001, 100));
         }
 
         @Test
-        void should_trade_at_maker_price_when_prices_cross() {
-            engine.apply(List.of(sell(12, 9_000, 100)), 41);
-            List<Trade> sellerWaits = engine.apply(List.of(buy(11, 9_100, 100)), 42).trades();
-            engine.apply(List.of(buy(14, 9_100, 100)), 43);
-            List<Trade> buyerWaits = engine.apply(List.of(sell(13, 9_000, 100)), 44).trades();
+        void should_use_a_sequence_number_when_nothing_changes() {
+            engine.apply(List.of(buy(12, 9_000, 100), cancel(12)), 41);
 
-            assertThat(sellerWaits).containsExactly(new Trade(3, 42, 1, "IOTA", 12, 11, 9_000, 100));
-            assertThat(buyerWaits).containsExactly(new Trade(3, 44, 1, "IOTA", 14, 13, 9_100, 100));
+            EngineResult result = engine.apply(List.of(cancel(12), buy(11, 9_000, 100)), 43);
+
+            assertThat(result.orderChanges()).containsExactly(new OrderChange(11, OrderStatus.OPEN, 0, 44));
+        }
+    }
+
+    @Nested
+    class SelfTrade {
+
+        @Test
+        void should_cancel_rest_of_taker_when_best_maker_is_same_account() {
+            engine.apply(List.of(sellOfAlice(12, 9_000, 100)), 41);
+
+            EngineResult result = engine.apply(List.of(buy(11, 9_100, 70)), 42);
+
+            assertThat(result.trades()).isEmpty();
+            assertThat(result.orderChanges()).containsExactly(new OrderChange(11, OrderStatus.CANCELLED, 0, 42));
+            assertThat(result.postings()).containsExactly(release(11, ALICE, "IDR", 637_000));
         }
 
         @Test
-        void should_fill_both_when_quantities_are_equal() {
-            engine.apply(List.of(sell(12, 9_000, 100)), 41);
+        void should_stop_when_another_account_waits_behind_the_own_order() {
+            engine.apply(List.of(sellOfAlice(12, 9_000, 100), sell(11, 9_000, 100)), 41);
 
-            EngineResult result = engine.apply(List.of(buy(11, 9_100, 100)), 42);
+            EngineResult result = engine.apply(List.of(buy(13, 9_100, 70)), 43);
 
-            assertThat(result.orderChanges()).extracting(OrderChange::orderId, OrderChange::status,
-                    OrderChange::filledQuantity).containsExactlyInAnyOrder(
-                    tuple(12L, OrderStatus.FILLED, 100L), tuple(11L, OrderStatus.FILLED, 100L));
-            assertThat(engine.apply(List.of(sell(13, 9_050, 100), buy(14, 9_000, 100)), 43).trades())
-                    .as("trades of later orders that would meet a full order").isEmpty();
+            assertThat(result.trades()).isEmpty();
+            assertThat(result.orderChanges()).containsExactly(new OrderChange(13, OrderStatus.CANCELLED, 0, 43));
         }
 
         @Test
-        void should_rest_the_remainder_when_maker_is_smaller() {
-            engine.apply(List.of(sell(12, 9_000, 40)), 41);
+        void should_keep_earlier_trades_when_taker_stops() {
+            engine.apply(List.of(sell(12, 9_000, 40), sellOfAlice(11, 9_050, 100)), 41);
 
-            EngineResult result = engine.apply(List.of(buy(11, 9_100, 100)), 42);
+            EngineResult result = engine.apply(List.of(buy(13, 9_100, 100)), 43);
 
-            assertThat(result.trades()).containsExactly(new Trade(3, 42, 1, "IOTA", 12, 11, 9_000, 40));
-            assertThat(result.orderChanges()).containsExactlyInAnyOrder(
-                    new OrderChange(12, OrderStatus.FILLED, 40, 41),
-                    new OrderChange(11, OrderStatus.PARTIALLY_FILLED, 40, 42));
-            assertThat(engine.apply(List.of(sell(13, 9_100, 60)), 43).orderChanges()).containsExactlyInAnyOrder(
-                    new OrderChange(11, OrderStatus.FILLED, 100, 42),
-                    new OrderChange(13, OrderStatus.FILLED, 60, 43));
-        }
-
-        @Test
-        void should_leave_the_rest_of_the_maker_in_the_book_when_taker_is_smaller() {
-            engine.apply(List.of(buy(12, 9_100, 100)), 41);
-
-            EngineResult result = engine.apply(List.of(sell(11, 9_000, 40)), 42);
-
-            assertThat(result.trades()).containsExactly(new Trade(3, 42, 1, "IOTA", 12, 11, 9_100, 40));
-            assertThat(result.orderChanges()).containsExactlyInAnyOrder(
-                    new OrderChange(12, OrderStatus.PARTIALLY_FILLED, 40, 41),
-                    new OrderChange(11, OrderStatus.FILLED, 40, 42));
-            assertThat(engine.apply(List.of(sell(13, 9_100, 100)), 43).trades())
-                    .containsExactly(new Trade(3, 43, 1, "IOTA", 12, 13, 9_100, 60));
-        }
-
-        @Test
-        void should_take_makers_in_price_then_time_order_when_taker_is_large() {
-            engine.apply(List.of(sell(14, 9_050, 10), sell(13, 9_000, 20), sell(12, 9_050, 30),
-                    sell(11, 9_101, 40)), 41);
-
-            EngineResult result = engine.apply(List.of(buy(15, 9_100, 100)), 45);
-
-            assertThat(result.trades()).extracting(Trade::makerOrderId, Trade::price, Trade::quantity)
-                    .containsExactly(tuple(13L, 9_000L, 20L), tuple(14L, 9_050L, 10L), tuple(12L, 9_050L, 30L));
-            assertThat(result.orderChanges()).contains(new OrderChange(15, OrderStatus.PARTIALLY_FILLED, 60, 45));
-        }
-
-        @Test
-        void should_number_fills_from_one() {
-            engine.apply(List.of(sell(13, 9_000, 10), sell(12, 9_000, 10), sell(11, 9_000, 10)), 41);
-
-            EngineResult result = engine.apply(List.of(buy(15, 9_000, 20), buy(14, 9_000, 10)), 44);
-
-            assertThat(result.trades()).extracting(Trade::seq, Trade::fillNo)
-                    .containsExactly(tuple(44L, 1), tuple(44L, 2), tuple(45L, 1));
-            assertThat(result.postings()).extracting(Posting::ref)
-                    .containsExactly("TRADE:3:44:1", "TRADE:3:44:2", "TRADE:3:45:1");
-        }
-
-        @Test
-        void should_keep_the_number_of_the_maker_when_it_trades() {
-            engine.apply(List.of(sell(12, 9_000, 100)), 41);
-
-            EngineResult result = engine.apply(List.of(buy(11, 9_100, 100)), 57);
-
-            assertThat(result.orderChanges()).extracting(OrderChange::orderId, OrderChange::seq)
-                    .containsExactlyInAnyOrder(tuple(12L, 41L), tuple(11L, 57L));
-        }
-
-        @Test
-        void should_keep_symbols_apart() {
-            engine.apply(List.of(
-                    place(12, new OrderTerms(BOB, "KAPA", Side.SELL, 8_000, 100)), sell(11, 9_000, 100)), 41);
-
-            List<Trade> trades = engine.apply(List.of(buy(13, 9_000, 100),
-                    place(14, new OrderTerms(ALICE, "KAPA", Side.BUY, 9_000, 100))), 43).trades();
-
-            assertThat(trades).containsExactly(
-                    new Trade(3, 43, 1, "IOTA", 11, 13, 9_000, 100),
-                    new Trade(3, 44, 1, "KAPA", 12, 14, 8_000, 100));
-        }
-
-        @Test
-        void should_return_one_change_when_order_is_touched_twice_in_a_batch() {
-            EngineResult result = engine.apply(
-                    List.of(sell(13, 9_000, 100), buy(12, 9_000, 30), buy(11, 9_000, 40)), 41);
-
-            assertThat(result.trades()).hasSize(2);
+            assertThat(result.trades()).containsExactly(new Trade(3, 43, 1, "IOTA", 12, 13, 9_000, 40));
             assertThat(result.orderChanges()).containsExactly(
-                    new OrderChange(13, OrderStatus.PARTIALLY_FILLED, 70, 41),
-                    new OrderChange(12, OrderStatus.FILLED, 30, 42),
-                    new OrderChange(11, OrderStatus.FILLED, 40, 43));
+                    new OrderChange(12, OrderStatus.FILLED, 40, 41),
+                    new OrderChange(13, OrderStatus.CANCELLED, 40, 43));
+        }
+
+        /** The taker set aside 9,100 x 100 = 910,000. The trade takes 364,000 of it, the release 546,000. */
+        @Test
+        void should_leave_nothing_on_hold_when_taker_stops_after_a_trade() {
+            engine.apply(List.of(sell(12, 9_000, 40), sellOfAlice(11, 9_050, 100)), 41);
+
+            EngineResult result = engine.apply(List.of(buy(13, 9_100, 100)), 43);
+
+            assertThat(result.postings()).flatExtracting(Posting::lines)
+                    .filteredOn(line -> line.accountId() == ALICE && line.asset().equals("IDR"))
+                    .containsExactly(
+                            new PostingLine(ALICE, "IDR", Bucket.HELD, -364_000),
+                            new PostingLine(ALICE, "IDR", Bucket.AVAILABLE, 4_000),
+                            new PostingLine(ALICE, "IDR", Bucket.HELD, -546_000),
+                            new PostingLine(ALICE, "IDR", Bucket.AVAILABLE, 546_000));
         }
 
         @Test
-        void should_give_trade_and_postings_of_the_example_when_alice_buys_from_bob() {
-            MatchingEngine partitionZero = MatchingEngine.restore(0, List.of());
-            partitionZero.apply(List.of(place(1, new OrderTerms(BOB, "ALFA", Side.SELL, 9_000, 100))), 1);
+        void should_release_shares_when_the_stopped_taker_sells() {
+            engine.apply(List.of(buy(12, 9_100, 40),
+                    place(11, new OrderTerms(BOB, "IOTA", Side.BUY, 9_050, 100))), 41);
 
-            EngineResult result = partitionZero.apply(
-                    List.of(place(2, new OrderTerms(ALICE, "ALFA", Side.BUY, 9_100, 100))), 2);
+            EngineResult result = engine.apply(List.of(sell(13, 9_000, 100)), 43);
 
-            assertThat(result.trades()).containsExactly(new Trade(0, 2, 1, "ALFA", 1, 2, 9_000, 100));
-            assertThat(result.postings()).containsExactly(new Posting(PostingKind.TRADE, "TRADE:0:2:1", List.of(
-                    new PostingLine(ALICE, "IDR", Bucket.HELD, -910_000),
-                    new PostingLine(BOB, "IDR", Bucket.AVAILABLE, 900_000),
-                    new PostingLine(BOB, "ALFA", Bucket.HELD, -100),
-                    new PostingLine(ALICE, "ALFA", Bucket.AVAILABLE, 100),
-                    new PostingLine(ALICE, "IDR", Bucket.AVAILABLE, 10_000))));
+            assertThat(result.orderChanges()).contains(new OrderChange(13, OrderStatus.CANCELLED, 40, 43));
+            assertThat(result.postings()).hasSize(2).endsWith(release(13, BOB, "IOTA", 60));
         }
 
         @Test
-        void should_give_no_cash_back_when_buyer_is_maker() {
-            engine.apply(List.of(buy(12, 9_100, 100)), 41);
+        void should_leave_maker_untouched() {
+            engine.apply(List.of(sellOfAlice(12, 9_000, 100)), 41);
 
-            EngineResult result = engine.apply(List.of(sell(11, 9_000, 100)), 42);
+            EngineResult result = engine.apply(List.of(buy(11, 9_000, 30)), 42);
 
-            assertThat(result.postings()).containsExactly(new Posting(PostingKind.TRADE, "TRADE:3:42:1", List.of(
-                    new PostingLine(ALICE, "IDR", Bucket.HELD, -910_000),
-                    new PostingLine(BOB, "IDR", Bucket.AVAILABLE, 910_000),
-                    new PostingLine(BOB, "IOTA", Bucket.HELD, -100),
-                    new PostingLine(ALICE, "IOTA", Bucket.AVAILABLE, 100))));
+            assertThat(result.orderChanges()).extracting(OrderChange::orderId).doesNotContain(12L);
+            assertThat(engine.apply(List.of(place(13, new OrderTerms(BOB, "IOTA", Side.BUY, 9_000, 100))), 43).trades())
+                    .containsExactly(new Trade(3, 43, 1, "IOTA", 12, 13, 9_000, 100));
+        }
+
+        @Test
+        void should_not_rest_the_taker_when_it_stopped() {
+            engine.apply(List.of(sellOfAlice(12, 9_000, 100), buy(11, 9_100, 100)), 41);
+
+            assertThat(engine.apply(List.of(sell(13, 8_900, 100)), 43).trades()).isEmpty();
+        }
+
+        @Test
+        void should_fill_the_taker_when_it_is_full_before_its_own_order() {
+            engine.apply(List.of(sell(12, 9_000, 40), sellOfAlice(11, 9_050, 100)), 41);
+
+            EngineResult result = engine.apply(List.of(buy(13, 9_100, 40)), 43);
+
+            assertThat(result.orderChanges()).contains(new OrderChange(13, OrderStatus.FILLED, 40, 43));
+            assertThat(result.postings()).extracting(Posting::kind).containsExactly(PostingKind.TRADE);
+        }
+
+        @Test
+        void should_rest_when_own_order_does_not_match() {
+            engine.apply(List.of(sellOfAlice(12, 9_101, 100)), 41);
+
+            EngineResult result = engine.apply(List.of(buy(11, 9_100, 100)), 42);
+
+            assertThat(result.orderChanges()).containsExactly(new OrderChange(11, OrderStatus.OPEN, 0, 42));
         }
     }
 
     @Nested
     class Restore {
+
+        @Test
+        void should_continue_the_same_way_when_restored_from_live_orders() {
+            engine.apply(List.of(sell(15, 9_000, 100), buy(14, 9_000, 30), sellOfAlice(13, 9_000, 50),
+                    place(12, new OrderTerms(ALICE, "KAPA", Side.BUY, 8_000, 100)),
+                    buy(11, 8_900, 100), cancel(11)), 41);
+            MatchingEngine restored = MatchingEngine.restore(3, List.of(
+                    new LiveOrder(15, new OrderTerms(BOB, "IOTA", Side.SELL, 9_000, 100), 30, 41),
+                    new LiveOrder(13, new OrderTerms(ALICE, "IOTA", Side.SELL, 9_000, 50), 0, 43),
+                    new LiveOrder(12, new OrderTerms(ALICE, "KAPA", Side.BUY, 8_000, 100), 0, 44)));
+            List<OrderCommand> next = List.of(buy(16, 9_050, 100), cancel(12), cancel(11),
+                    place(17, new OrderTerms(BOB, "IOTA", Side.BUY, 9_000, 20)));
+
+            EngineResult result = restored.apply(next, 47);
+
+            assertThat(result.orderChanges()).containsExactly(
+                    new OrderChange(15, OrderStatus.FILLED, 100, 41),
+                    new OrderChange(16, OrderStatus.CANCELLED, 70, 47),
+                    new OrderChange(12, OrderStatus.CANCELLED, 0, 44),
+                    new OrderChange(13, OrderStatus.PARTIALLY_FILLED, 20, 43),
+                    new OrderChange(17, OrderStatus.FILLED, 20, 50));
+            assertThat(result).isEqualTo(engine.apply(next, 47));
+        }
 
         @Test
         void should_keep_place_and_fills_when_order_is_restored() {
@@ -217,15 +241,13 @@ class MatchingEngineTest {
         }
     }
 
-    private static OrderCommand buy(long orderId, long limitPrice, long quantity) {
-        return place(orderId, new OrderTerms(ALICE, "IOTA", Side.BUY, limitPrice, quantity));
+    private static OrderCommand sellOfAlice(long orderId, long limitPrice, long quantity) {
+        return place(orderId, new OrderTerms(ALICE, "IOTA", Side.SELL, limitPrice, quantity));
     }
 
-    private static OrderCommand sell(long orderId, long limitPrice, long quantity) {
-        return place(orderId, new OrderTerms(BOB, "IOTA", Side.SELL, limitPrice, quantity));
-    }
-
-    private static OrderCommand place(long orderId, OrderTerms terms) {
-        return new OrderCommand.Place("PLACE:" + orderId, orderId, terms);
+    private static Posting release(long orderId, long accountId, String asset, long amount) {
+        return new Posting(PostingKind.RELEASE, "RELEASE:" + orderId, List.of(
+                new PostingLine(accountId, asset, Bucket.HELD, -amount),
+                new PostingLine(accountId, asset, Bucket.AVAILABLE, amount)));
     }
 }
