@@ -114,7 +114,9 @@ class SchemaIT extends IntegrationTest {
     @ParameterizedTest
     @CsvSource({
         "ACCEPTED,         ,  1",
+        "ACCEPTED,         1, 0",
         "OPEN,             1, 1",
+        "OPEN,             ,  0",
         "PARTIALLY_FILLED, 1, 0",
         "PARTIALLY_FILLED, 1, 10",
         "FILLED,           1, 9",
