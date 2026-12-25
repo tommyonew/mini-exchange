@@ -52,7 +52,7 @@ public final class MatchingEngine {
         while (match.isPresent() && filled < taker.quantity()) {
             RestingOrder maker = match.get();
             if (maker.terms().accountId() == taker.accountId()) {
-                // Rule M6. It does not look for a maker behind this one, because that would skip the best price.
+                // Rule M6. The taker must not pass this maker to reach one behind it.
                 result.addCancel(new RestingOrder(place.orderId(), taker, filled, seq));
                 return;
             }
