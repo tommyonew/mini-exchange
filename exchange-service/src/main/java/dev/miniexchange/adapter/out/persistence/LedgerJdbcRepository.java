@@ -1,6 +1,7 @@
 package dev.miniexchange.adapter.out.persistence;
 
 import dev.miniexchange.application.port.out.PostLedgerPort;
+import dev.miniexchange.domain.exception.InsufficientFundsException;
 import dev.miniexchange.domain.ledger.Bucket;
 import dev.miniexchange.domain.ledger.Posting;
 import dev.miniexchange.domain.ledger.PostingLine;
@@ -99,7 +100,10 @@ public class LedgerJdbcRepository implements PostLedgerPort {
                 "availableChanges", numbers(changes.values(), BalanceChange::available),
                 "heldChanges", numbers(changes.values(), BalanceChange::held));
         jdbc.update(CREATE_MISSING_BALANCES, pairs);
-        jdbc.update(CHANGE_BALANCES, pairs);
+        int changedRows = jdbc.update(CHANGE_BALANCES, pairs);
+        if (changedRows < changes.size()) {
+            throw new InsufficientFundsException("Not enough available cash or shares");
+        }
     }
 
     /** The lines of each posting count from 1. */
