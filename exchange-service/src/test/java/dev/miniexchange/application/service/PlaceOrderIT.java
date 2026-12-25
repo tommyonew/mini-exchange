@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.application.port.in.OrderView;
 import dev.miniexchange.application.port.in.PlaceOrderResult;
+import dev.miniexchange.domain.exception.AccountNotFoundException;
 import dev.miniexchange.domain.exception.ClientOrderIdReusedException;
 import dev.miniexchange.domain.exception.InsufficientFundsException;
 import dev.miniexchange.domain.exception.SymbolNotFoundException;
@@ -156,6 +157,18 @@ class PlaceOrderIT extends IntegrationTest {
         assertThat(holds()).hasSize(2);
         assertThat(balances()).containsExactly("0 IDR -910000 0", "7 IDR 0 910000");
         assertThat(commands()).hasSize(1);
+    }
+
+    /** Account 8 exists and account 7 does not. */
+    @Test
+    void should_fail_when_account_is_unknown() {
+        steps.deposit(8, "IDR", 1_000_000);
+
+        assertThatThrownBy(() -> steps.placeOrder("a-1", BUY))
+                .isInstanceOf(AccountNotFoundException.class)
+                .hasMessageContaining("7");
+
+        assertOnlyTheDepositIsStored("0 IDR -1000000 0", "8 IDR 1000000 0");
     }
 
     @ParameterizedTest

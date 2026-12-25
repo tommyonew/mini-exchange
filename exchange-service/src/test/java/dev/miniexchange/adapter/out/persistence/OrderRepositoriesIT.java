@@ -1,10 +1,13 @@
 package dev.miniexchange.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.application.port.in.OrderView;
+import dev.miniexchange.application.port.in.PlaceOrderCommand;
 import dev.miniexchange.application.port.out.AppendOutboxPort;
 import dev.miniexchange.application.port.out.LoadOrderPort;
+import dev.miniexchange.application.port.out.SaveOrderPort;
 import dev.miniexchange.domain.matching.OrderCommand;
 import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
@@ -14,7 +17,10 @@ import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 
 /** The repositories of the intake against the real database. PlaceOrderIT tests them together. */
 class OrderRepositoriesIT extends IntegrationTest {
@@ -25,6 +31,27 @@ class OrderRepositoriesIT extends IntegrationTest {
     @BeforeEach
     void openAccounts() {
         jdbc.update("INSERT INTO account (id, created_at) VALUES (7, now()), (8, now())");
+    }
+
+    @Nested
+    class Insert {
+
+        @Autowired
+        private SaveOrderPort orders;
+
+        /** Only an unknown account is an error of the client. The service checks the symbol before it inserts. */
+        @ParameterizedTest
+        @CsvSource({"NOPE, orders_symbol_fkey", "LONGER-THAN-12, value too long"})
+        void should_stay_an_unexpected_error_when_something_else_breaks(String symbol, String message) {
+            PlaceOrderCommand order =
+                    new PlaceOrderCommand("a-1", new OrderTerms(7, symbol, Side.SELL, 9_000, 300));
+
+            assertThatThrownBy(() -> orders.insertIfAbsent(order, ACCEPTED))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining(message);
+
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Long.class)).isZero();
+        }
     }
 
     @Nested
