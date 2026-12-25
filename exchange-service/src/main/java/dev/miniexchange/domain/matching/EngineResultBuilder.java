@@ -6,12 +6,14 @@ import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.domain.order.Trade;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
-/** Collects what one batch does, in the order in which it happens. */
+/** Collects what one batch does. The order changes have the order of the first touch, so a result never varies. */
 final class EngineResultBuilder {
 
-    private final List<OrderChange> orderChanges = new ArrayList<>();
+    private final Map<Long, OrderChange> lastChanges = new LinkedHashMap<>();
     private final List<Trade> trades = new ArrayList<>();
     private final List<Posting> postings = new ArrayList<>();
 
@@ -23,11 +25,12 @@ final class EngineResultBuilder {
                 : Postings.trade(trade, maker, taker));
     }
 
+    /** A later change of the same order replaces the earlier one. */
     void addChange(OrderChange change) {
-        orderChanges.add(change);
+        lastChanges.put(change.orderId(), change);
     }
 
     EngineResult build() {
-        return new EngineResult(orderChanges, trades, postings);
+        return new EngineResult(List.copyOf(lastChanges.values()), trades, postings);
     }
 }
