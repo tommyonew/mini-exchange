@@ -5,10 +5,13 @@ import dev.miniexchange.domain.matching.OrderChange;
 import dev.miniexchange.domain.order.Trade;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.IncorrectUpdateSemanticsDataAccessException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -24,6 +27,15 @@ public class EngineJournalJdbcRepository implements EngineJournalPort {
             INSERT INTO processed_event (event_id, partition_id, seq, processed_at)
             SELECT e.event_id, :partitionId, :firstSeq + e.position - 1, :now
             FROM unnest(:eventIds::text[]) WITH ORDINALITY AS e(event_id, position);
+            """;
+
+    private static final String SAVE_ORDER_CHANGES = """
+            UPDATE orders o
+            SET status = n.status, filled_quantity = n.filled, engine_seq = n.seq,
+                processed_at = COALESCE(o.processed_at, :now)
+            FROM unnest(:orderIds::bigint[], :statuses::text[], :filled::bigint[], :seqs::bigint[])
+                AS n(id, status, filled, seq)
+            WHERE o.id = n.id;
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -45,9 +57,25 @@ public class EngineJournalJdbcRepository implements EngineJournalPort {
 
     @Override
     public void saveOrderChanges(List<OrderChange> changes, Instant at) {
+        Long[] orderIds = longs(changes, OrderChange::orderId);
+        int changed = jdbc.update(SAVE_ORDER_CHANGES, Map.of(
+                "orderIds", orderIds,
+                "statuses", changes.stream().map(change -> change.status().name()).toArray(String[]::new),
+                "filled", longs(changes, OrderChange::filledQuantity),
+                "seqs", longs(changes, OrderChange::seq),
+                "now", Timestamp.from(at)));
+        if (changed != changes.size()) {
+            throw new IncorrectUpdateSemanticsDataAccessException(
+                    "Changed %d of %d orders. A message may belong to another database, see trap T16. Orders: %s"
+                            .formatted(changed, changes.size(), Arrays.toString(orderIds)));
+        }
     }
 
     @Override
     public void saveTrades(List<Trade> trades, Instant at) {
+    }
+
+    private static <T> Long[] longs(List<T> rows, Function<T, Long> column) {
+        return rows.stream().map(column).toArray(Long[]::new);
     }
 }
