@@ -140,6 +140,19 @@ class MatchingEngineTest {
         }
 
         @Test
+        void should_keep_symbols_apart() {
+            engine.apply(List.of(
+                    place(12, new OrderTerms(BOB, "KAPA", Side.SELL, 8_000, 100)), sell(11, 9_000, 100)), 41);
+
+            List<Trade> trades = engine.apply(List.of(buy(13, 9_000, 100),
+                    place(14, new OrderTerms(ALICE, "KAPA", Side.BUY, 9_000, 100))), 43).trades();
+
+            assertThat(trades).containsExactly(
+                    new Trade(3, 43, 1, "IOTA", 11, 13, 9_000, 100),
+                    new Trade(3, 44, 1, "KAPA", 12, 14, 8_000, 100));
+        }
+
+        @Test
         void should_return_one_change_when_order_is_touched_twice_in_a_batch() {
             EngineResult result = engine.apply(
                     List.of(sell(13, 9_000, 100), buy(12, 9_000, 30), buy(11, 9_000, 40)), 41);
@@ -179,6 +192,28 @@ class MatchingEngineTest {
                     new PostingLine(BOB, "IDR", Bucket.AVAILABLE, 910_000),
                     new PostingLine(BOB, "IOTA", Bucket.HELD, -100),
                     new PostingLine(ALICE, "IOTA", Bucket.AVAILABLE, 100))));
+        }
+    }
+
+    @Nested
+    class Restore {
+
+        @Test
+        void should_keep_place_and_fills_when_order_is_restored() {
+            MatchingEngine restored = MatchingEngine.restore(3, List.of(
+                    new LiveOrder(13, new OrderTerms(BOB, "KAPA", Side.SELL, 8_000, 100), 0, 15),
+                    new LiveOrder(12, new OrderTerms(BOB, "IOTA", Side.SELL, 9_000, 100), 40, 17),
+                    new LiveOrder(11, new OrderTerms(BOB, "IOTA", Side.SELL, 9_000, 100), 0, 19)));
+
+            EngineResult result = restored.apply(List.of(buy(14, 9_000, 90)), 41);
+
+            assertThat(result.trades()).containsExactly(
+                    new Trade(3, 41, 1, "IOTA", 12, 14, 9_000, 60),
+                    new Trade(3, 41, 2, "IOTA", 11, 14, 9_000, 30));
+            assertThat(result.orderChanges()).containsExactlyInAnyOrder(
+                    new OrderChange(12, OrderStatus.FILLED, 100, 17),
+                    new OrderChange(11, OrderStatus.PARTIALLY_FILLED, 30, 19),
+                    new OrderChange(14, OrderStatus.FILLED, 90, 41));
         }
     }
 
