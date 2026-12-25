@@ -3,6 +3,7 @@ package dev.miniexchange.application.service;
 import dev.miniexchange.application.port.in.DepositUseCase;
 import dev.miniexchange.application.port.out.PostLedgerPort;
 import dev.miniexchange.application.port.out.SaveDepositPort;
+import dev.miniexchange.domain.exception.DepositIdReusedException;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.ledger.Postings;
 import java.time.Clock;
@@ -25,9 +26,18 @@ public class DepositService implements DepositUseCase {
     @Transactional
     public boolean execute(Deposit deposit) {
         Instant now = clock.instant();
-        if (deposits.insertIfAbsent(deposit, now)) {
-            ledger.post(List.of(Postings.deposit(deposit)), now);
+        if (!deposits.insertIfAbsent(deposit, now)) {
+            requireSameContent(deposit, deposits.getById(deposit.depositId()));
+            return false;
         }
+        ledger.post(List.of(Postings.deposit(deposit)), now);
         return true;
+    }
+
+    private static void requireSameContent(Deposit repeated, Deposit stored) {
+        if (!repeated.equals(stored)) {
+            throw new DepositIdReusedException(
+                    "Deposit " + stored.depositId() + " is already stored with other content");
+        }
     }
 }

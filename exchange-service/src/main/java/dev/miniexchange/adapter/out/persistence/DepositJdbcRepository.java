@@ -2,6 +2,8 @@ package dev.miniexchange.adapter.out.persistence;
 
 import dev.miniexchange.application.port.out.SaveDepositPort;
 import dev.miniexchange.domain.ledger.Deposit;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
@@ -23,6 +25,10 @@ public class DepositJdbcRepository implements SaveDepositPort {
             ON CONFLICT (deposit_id) DO NOTHING;
             """;
 
+    private static final String FIND_DEPOSIT = """
+            SELECT deposit_id, account_id, asset, amount FROM deposit WHERE deposit_id = :depositId;
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     /** The account comes first, because the deposit refers to it. */
@@ -40,6 +46,12 @@ public class DepositJdbcRepository implements SaveDepositPort {
 
     @Override
     public Deposit getById(String depositId) {
-        throw new UnsupportedOperationException("Nothing reads a stored deposit yet");
+        return jdbc.queryForObject(FIND_DEPOSIT, Map.of("depositId", depositId),
+                (deposit, rowNumber) -> toDeposit(deposit));
+    }
+
+    private static Deposit toDeposit(ResultSet deposit) throws SQLException {
+        return new Deposit(deposit.getString("deposit_id"), deposit.getLong("account_id"), deposit.getString("asset"),
+                deposit.getLong("amount"));
     }
 }
