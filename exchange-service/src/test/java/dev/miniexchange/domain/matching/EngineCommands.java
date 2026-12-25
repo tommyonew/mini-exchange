@@ -27,4 +27,8 @@ final class EngineCommands {
     static OrderCommand place(long orderId, OrderTerms terms) {
         return new OrderCommand.Place("PLACE:" + orderId, orderId, terms);
     }
+
+    static OrderCommand cancel(long orderId) {
+        return new OrderCommand.Cancel("CANCEL:" + orderId, orderId);
+    }
 }

@@ -33,11 +33,10 @@ public final class MatchingEngine {
         EngineResultBuilder result = new EngineResultBuilder();
         long seq = firstSeq;
         for (OrderCommand command : commands) {
-            if (!(command instanceof OrderCommand.Place place)) {
-                throw new UnsupportedOperationException("the engine places orders only, not " + command);
+            if (command instanceof OrderCommand.Place place) {
+                place(place, seq, result);
+                seq++;
             }
-            place(place, seq, result);
-            seq++;
         }
         return result.build();
     }
