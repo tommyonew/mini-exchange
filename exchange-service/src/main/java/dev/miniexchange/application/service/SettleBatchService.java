@@ -44,14 +44,17 @@ public class SettleBatchService implements SettleBatchUseCase {
         if (processed == 0) {
             return new BatchOutcome(0, 0, batch.duplicates(), batch.tooEarly());
         }
-        EngineResult result = command.engine().apply(batch.accepted(), lastSeq + 1);
+        long firstSeq = lastSeq + 1;
+        long lastUsedSeq = lastSeq + processed;
         List<String> eventIds = batch.accepted().stream().map(OrderCommand::eventId).toList();
-        save(command.partitionId(), eventIds, lastSeq + 1, result);
-        partitions.advanceSequence(command.partitionId(), lastSeq + processed);
-        log.info("Partition {} settled numbers {} to {} in epoch {}: {}. Trades {}, duplicates {}, too early {}",
-                command.partitionId(), lastSeq + 1, lastSeq + processed, command.epoch(), eventIds,
-                result.trades().size(), batch.duplicates(), batch.tooEarly());
-        return new BatchOutcome(processed, result.trades().size(), batch.duplicates(), batch.tooEarly());
+        EngineResult result = command.engine().apply(batch.accepted(), firstSeq);
+        save(command.partitionId(), eventIds, firstSeq, result);
+        partitions.advanceSequence(command.partitionId(), lastUsedSeq);
+        BatchOutcome outcome =
+                new BatchOutcome(processed, result.trades().size(), batch.duplicates(), batch.tooEarly());
+        log.info("Partition {} settled {} as numbers {} to {} in epoch {}: {}",
+                command.partitionId(), eventIds, firstSeq, lastUsedSeq, command.epoch(), outcome);
+        return outcome;
     }
 
     private void save(int partitionId, List<String> eventIds, long firstSeq, EngineResult result) {
