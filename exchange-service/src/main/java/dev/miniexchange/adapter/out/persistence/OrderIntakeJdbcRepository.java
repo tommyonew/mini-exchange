@@ -1,0 +1,40 @@
+package dev.miniexchange.adapter.out.persistence;
+
+import dev.miniexchange.application.port.in.PlaceOrderCommand;
+import dev.miniexchange.application.port.out.SaveOrderPort;
+import dev.miniexchange.domain.order.OrderTerms;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+@RequiredArgsConstructor
+public class OrderIntakeJdbcRepository implements SaveOrderPort {
+
+    private static final String INSERT_ORDER = """
+            INSERT INTO orders (account_id, client_order_id, symbol, side, limit_price, quantity, accepted_at)
+            VALUES (:accountId, :clientOrderId, :symbol, :side, :limitPrice, :quantity, :now)
+            ON CONFLICT (account_id, client_order_id) DO NOTHING
+            RETURNING id;
+            """;
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    /** Waits while another transaction stores the same client order id. */
+    @Override
+    public Optional<Long> insertIfAbsent(PlaceOrderCommand order, Instant acceptedAt) {
+        OrderTerms terms = order.terms();
+        return jdbc.queryForList(INSERT_ORDER, Map.of(
+                "accountId", terms.accountId(),
+                "clientOrderId", order.clientOrderId(),
+                "symbol", terms.symbol(),
+                "side", terms.side().name(),
+                "limitPrice", terms.limitPrice(),
+                "quantity", terms.quantity(),
+                "now", Timestamp.from(acceptedAt)), Long.class).stream().findFirst();
+    }
+}
