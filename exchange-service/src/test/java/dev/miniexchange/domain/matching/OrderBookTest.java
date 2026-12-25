@@ -54,6 +54,57 @@ class OrderBookTest {
         }
     }
 
+    @Nested
+    class Remove {
+
+        @ParameterizedTest
+        @EnumSource(Side.class)
+        void should_return_the_order_when_it_is_in_the_book(Side side) {
+            book.rest(order(11, side, 9_000, 1));
+
+            assertThat(book.remove(11).map(RestingOrder::orderId)).contains(11L);
+            assertThat(bestId(side)).isEmpty();
+        }
+
+        @ParameterizedTest
+        @EnumSource(Side.class)
+        void should_leave_the_others_when_order_is_not_the_best(Side side) {
+            book.rest(order(11, side, 9_000, 2));
+            book.rest(order(12, side, 9_000, 1));
+            book.rest(order(13, side, 9_000, 3));
+
+            book.remove(11);
+
+            assertThat(bestId(side)).contains(12L);
+            book.remove(12);
+            assertThat(bestId(side)).contains(13L);
+        }
+
+        @Test
+        void should_forget_price_when_last_order_leaves() {
+            book.rest(order(11, Side.SELL, 9_000, 2));
+            book.rest(order(12, Side.SELL, 9_000, 1));
+            book.rest(order(13, Side.SELL, 9_100, 3));
+
+            book.remove(12);
+            assertThat(bestId(Side.SELL)).contains(11L);
+            book.remove(11);
+            assertThat(bestId(Side.SELL)).contains(13L);
+            book.remove(13);
+            assertThat(bestId(Side.SELL)).isEmpty();
+        }
+
+        @Test
+        void should_return_nothing_when_order_already_left() {
+            book.rest(order(11, Side.BUY, 9_000, 2));
+            book.rest(order(12, Side.BUY, 9_000, 1));
+            book.remove(12);
+
+            assertThat(book.remove(12)).isEmpty();
+            assertThat(bestId(Side.BUY)).contains(11L);
+        }
+    }
+
     private Optional<Long> bestId(Side side) {
         return book.best(side).map(RestingOrder::orderId);
     }

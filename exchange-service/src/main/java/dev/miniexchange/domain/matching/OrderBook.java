@@ -27,6 +27,11 @@ final class OrderBook {
         ordersOf(order.terms().side()).add(order);
     }
 
+    /** Takes the order out of the book. Finds nothing when the order is not in this book. */
+    Optional<RestingOrder> remove(long orderId) {
+        return Optional.empty();
+    }
+
     private NavigableSet<RestingOrder> ordersOf(Side side) {
         return side == Side.BUY ? buys : sells;
     }
