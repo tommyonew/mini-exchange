@@ -140,6 +140,18 @@ class MatchingEngineTest {
         }
 
         @Test
+        void should_return_one_change_when_order_is_touched_twice_in_a_batch() {
+            EngineResult result = engine.apply(
+                    List.of(sell(13, 9_000, 100), buy(12, 9_000, 30), buy(11, 9_000, 40)), 41);
+
+            assertThat(result.trades()).hasSize(2);
+            assertThat(result.orderChanges()).containsExactly(
+                    new OrderChange(13, OrderStatus.PARTIALLY_FILLED, 70, 41),
+                    new OrderChange(12, OrderStatus.FILLED, 30, 42),
+                    new OrderChange(11, OrderStatus.FILLED, 40, 43));
+        }
+
+        @Test
         void should_give_trade_and_postings_of_the_example_when_alice_buys_from_bob() {
             MatchingEngine partitionZero = MatchingEngine.restore(0, List.of());
             partitionZero.apply(List.of(place(1, new OrderTerms(BOB, "ALFA", Side.SELL, 9_000, 100))), 1);
