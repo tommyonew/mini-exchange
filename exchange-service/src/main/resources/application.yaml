@@ -1,0 +1,66 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics         # the drills and the load test read the counters here
+spring:
+  jackson:
+    deserialization:
+      accept-float-as-int: false        # a price of 9100.7 is an error, not 9100
+      fail-on-numbers-for-enums: true   # "side": 0 is an error, not BUY
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:15432/exchange
+    username: exchange
+    password: exchange                  # local database only
+    hikari:
+      maximum-pool-size: 20
+      connection-timeout: 3000          # milliseconds, a request fails soon when PostgreSQL is down
+      data-source-properties:
+        options: -c idle_in_transaction_session_timeout=10000
+  task:
+    scheduling:
+      pool:
+        size: 3                         # a slow relay must not stop the sweeper and the backlog timer
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: 127.0.0.1:19092
+    admin:
+      fail-fast: true                   # the start creates the topic, so Kafka must run first
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 3000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+    consumer:
+      group-id: exchange-engine
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: ${exchange.engine.batch-size}
+      properties:
+        group.instance.id: ${EXCHANGE_INSTANCE:exchange-1}
+        session.timeout.ms: 10000
+        heartbeat.interval.ms: 3000
+    listener:
+      type: batch
+      ack-mode: manual
+      concurrency: 4
+exchange:
+  engine:
+    batch-size: 1                       # start value of the load test, raised only after a measurement
+  relay:
+    tick: 10ms
+    batch-size: 500
+  sweeper:
+    tick: 60s
+    cut-off: 5m
+  backlog:
+    tick: 1s
+    limit: 20000
