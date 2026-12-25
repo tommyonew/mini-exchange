@@ -1,18 +1,23 @@
 package dev.miniexchange.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.application.port.in.PartitionClaim;
+import dev.miniexchange.application.port.out.EngineJournalPort;
 import dev.miniexchange.application.port.out.EnginePartitionPort;
 import dev.miniexchange.domain.matching.LiveOrder;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.IntegrationTest;
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
@@ -23,13 +28,19 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** The statements of section 4.8 against the real database. */
 class EngineRepositoriesIT extends IntegrationTest {
 
+    private static final Instant FIRST_BATCH = Instant.parse("2026-12-25T09:00:00.000001Z");
+
     @Autowired
     private EnginePartitionPort partitions;
+
+    @Autowired
+    private EngineJournalPort journal;
 
     @Autowired
     private TransactionTemplate transaction;
@@ -138,6 +149,50 @@ class EngineRepositoriesIT extends IntegrationTest {
             } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
                 throw new IllegalStateException("The other thread did not come", e);
             }
+        }
+    }
+
+    @Nested
+    class ProcessedEvents {
+
+        @Test
+        void should_find_only_processed_ids() {
+            insertProcessedEvent("PLACE:1", 0, 1);
+            insertProcessedEvent("PLACE:2", 0, 2);
+            insertProcessedEvent("CANCEL:1", 3, 1);
+
+            assertThat(journal.findProcessed(Set.of("PLACE:1", "CANCEL:1", "CANCEL:2", "PLACE:3")))
+                    .containsExactlyInAnyOrder("PLACE:1", "CANCEL:1");
+        }
+
+        @Test
+        void should_number_events_from_first_seq() {
+            journal.saveProcessed(3, List.of("PLACE:12", "CANCEL:9", "PLACE:10"), 42, FIRST_BATCH);
+
+            assertThat(rows("processed_event", "seq"))
+                    .extracting("event_id", "partition_id", "seq", "processed_at")
+                    .containsExactly(
+                            tuple("PLACE:12", 3, 42L, Timestamp.from(FIRST_BATCH)),
+                            tuple("CANCEL:9", 3, 43L, Timestamp.from(FIRST_BATCH)),
+                            tuple("PLACE:10", 3, 44L, Timestamp.from(FIRST_BATCH)));
+        }
+
+        @Test
+        void should_refuse_second_copy_of_an_event() {
+            insertProcessedEvent("PLACE:1", 0, 1);
+
+            assertThatThrownBy(() -> journal.saveProcessed(0, List.of("PLACE:2", "PLACE:1"), 2, FIRST_BATCH))
+                    .isInstanceOf(DuplicateKeyException.class)
+                    .hasMessageContaining("processed_event_pkey");
+
+            assertThat(rows("processed_event", "seq")).extracting("event_id", "seq")
+                    .containsExactly(tuple("PLACE:1", 1L));
+        }
+
+        private void insertProcessedEvent(String eventId, int partitionId, long seq) {
+            jdbc.update("""
+                    INSERT INTO processed_event (event_id, partition_id, seq, processed_at) VALUES (?, ?, ?, now())
+                    """, eventId, partitionId, seq);
         }
     }
 
