@@ -48,6 +48,15 @@ public class LedgerJdbcRepository implements PostLedgerPort {
             ON CONFLICT DO NOTHING;
             """;
 
+    private static final String LOCK_BALANCES = """
+            -- 4. Lock the rows in one fixed order. Otherwise two transactions can wait for each other forever.
+            SELECT 1 FROM balance b
+            JOIN unnest(:accounts::bigint[], :assets::text[]) AS d(account_id, asset)
+              ON b.account_id = d.account_id AND b.asset = d.asset
+            ORDER BY b.account_id, b.asset
+            FOR UPDATE OF b;
+            """;
+
     private static final String CHANGE_BALANCES = """
             -- 5. Change the balances, but only where nothing goes below zero.
             UPDATE balance b
@@ -100,6 +109,7 @@ public class LedgerJdbcRepository implements PostLedgerPort {
                 "availableChanges", numbers(changes.values(), BalanceChange::available),
                 "heldChanges", numbers(changes.values(), BalanceChange::held));
         jdbc.update(CREATE_MISSING_BALANCES, pairs);
+        jdbc.query(LOCK_BALANCES, pairs, row -> { });
         int changedRows = jdbc.update(CHANGE_BALANCES, pairs);
         if (changedRows < changes.size()) {
             throw new InsufficientFundsException("Not enough available cash or shares");
