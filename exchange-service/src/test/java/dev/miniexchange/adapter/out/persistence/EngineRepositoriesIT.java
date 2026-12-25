@@ -2,21 +2,42 @@ package dev.miniexchange.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.awaitility.Awaitility.await;
 
+import dev.miniexchange.application.port.in.PartitionClaim;
 import dev.miniexchange.application.port.out.EnginePartitionPort;
+import dev.miniexchange.domain.matching.LiveOrder;
+import dev.miniexchange.domain.order.OrderTerms;
+import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.IntegrationTest;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** The statements of section 4.8 against the real database. */
 class EngineRepositoriesIT extends IntegrationTest {
 
     @Autowired
     private EnginePartitionPort partitions;
+
+    @Autowired
+    private TransactionTemplate transaction;
+
+    @BeforeEach
+    void openAccounts() {
+        jdbc.update("INSERT INTO account (id, created_at) VALUES (7, now()), (8, now())");
+    }
 
     @Nested
     class Partition {
@@ -53,6 +74,80 @@ class EngineRepositoriesIT extends IntegrationTest {
             assertThat(rows("engine_partition", "partition_id")).extracting("epoch", "last_seq")
                     .containsExactly(tuple(5L, 40L), tuple(6L, 90L), tuple(7L, 42L), tuple(8L, 43L));
         }
+    }
+
+    /** GAMA and DELT belong to partition 1, ALFA to partition 0. */
+    @Nested
+    class LiveOrders {
+
+        private final OrderTerms buy = new OrderTerms(7, "GAMA", Side.BUY, 9100, 10);
+        private final OrderTerms sell = new OrderTerms(8, "DELT", Side.SELL, 250, 300);
+
+        @Test
+        void should_load_only_live_orders_of_the_partition_in_sequence_order() {
+            insertOrder(buy, "ACCEPTED", 0, null);
+            long last = insertOrder(buy, "OPEN", 0, 30L);
+            insertOrder(buy, "FILLED", 10, 5L);
+            insertOrder(buy, "CANCELLED", 3, 6L);
+            long second = insertOrder(sell, "PARTIALLY_FILLED", 120, 12L);
+            insertOrder(new OrderTerms(7, "ALFA", Side.BUY, 9100, 10), "OPEN", 0, 7L);
+            long first = insertOrder(buy, "PARTIALLY_FILLED", 4, 9L);
+
+            assertThat(partitions.findLiveOrders(1)).containsExactly(
+                    new LiveOrder(first, buy, 4, 9),
+                    new LiveOrder(second, sell, 120, 12),
+                    new LiveOrder(last, buy, 0, 30));
+        }
+
+        /** The barrier lets the claim start only when the batch has the lock. */
+        @RepeatedTest(50)
+        void should_wait_for_running_batch_when_claiming() {
+            long orderId = insertOrder(buy, "ACCEPTED", 0, null);
+            CyclicBarrier batchHasTheLock = new CyclicBarrier(2);
+            CompletableFuture<PartitionClaim> claim = CompletableFuture.supplyAsync(() -> {
+                meet(batchHasTheLock);
+                return transaction.execute(newEngine ->
+                        new PartitionClaim(partitions.claim(1), partitions.findLiveOrders(1)));
+            });
+
+            transaction.executeWithoutResult(runningBatch -> {
+                partitions.lock(1, 0);
+                meet(batchHasTheLock);
+                awaitUntilThisTransactionBlocks(claim);
+                jdbc.update("UPDATE orders SET status = 'OPEN', engine_seq = 1 WHERE id = ?", orderId);
+                assertThat(claim).isNotDone();
+            });
+
+            assertThat(claim).succeedsWithin(Duration.ofSeconds(5))
+                    .isEqualTo(new PartitionClaim(1, List.of(new LiveOrder(orderId, buy, 0, 1))));
+        }
+
+        /** Awaitility asks in a thread of its own, so on a connection outside of this transaction. */
+        private void awaitUntilThisTransactionBlocks(CompletableFuture<?> claim) {
+            Integer batch = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+            await().atMost(Duration.ofSeconds(5)).pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5))
+                    .failFast("the claim did not wait for the batch", claim::isDone)
+                    .until(() -> jdbc.queryForObject("""
+                            SELECT count(*) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))
+                            """, Long.class, batch) == 1);
+        }
+
+        private void meet(CyclicBarrier barrier) {
+            try {
+                barrier.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
+                throw new IllegalStateException("The other thread did not come", e);
+            }
+        }
+    }
+
+    private long insertOrder(OrderTerms terms, String status, long filledQuantity, Long engineSeq) {
+        return jdbc.queryForObject("""
+                INSERT INTO orders (client_order_id, account_id, symbol, side, limit_price, quantity,
+                                    status, filled_quantity, engine_seq, accepted_at)
+                SELECT 'order-' || count(*), ?, ?, ?, ?, ?, ?, ?, ?, now() FROM orders RETURNING id
+                """, Long.class, terms.accountId(), terms.symbol(), terms.side().name(), terms.limitPrice(),
+                terms.quantity(), status, filledQuantity, engineSeq);
     }
 
     private List<Map<String, Object>> rows(String table, String order) {
