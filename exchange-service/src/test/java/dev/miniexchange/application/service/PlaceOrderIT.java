@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.application.port.in.OrderView;
 import dev.miniexchange.application.port.in.PlaceOrderResult;
+import dev.miniexchange.domain.exception.ClientOrderIdReusedException;
 import dev.miniexchange.domain.exception.InsufficientFundsException;
 import dev.miniexchange.domain.exception.SymbolNotFoundException;
 import dev.miniexchange.domain.order.OrderStatus;
@@ -26,6 +27,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +37,8 @@ class PlaceOrderIT extends IntegrationTest {
 
     /** Needs 910,000 rupiah. */
     private static final OrderTerms BUY = new OrderTerms(7, "ALFA", Side.BUY, 9_100, 100);
+
+    private static final Instant LATER = Instant.parse("2026-12-25T04:00:00Z");
 
     private static final int ROUNDS = 50;
     private static final int THREADS = 20;
@@ -86,6 +90,47 @@ class PlaceOrderIT extends IntegrationTest {
                 .contains("\"side\":\"SELL\"");
     }
 
+    /**
+     * Another account has an order with the same id and the same terms, and it must not be the answer. The engine has
+     * traded a part since then, so the answer must come from the database.
+     */
+    @Test
+    void should_return_stored_order_when_same_request_repeats() {
+        steps.deposit(8, "IDR", 1_000_000);
+        steps.placeOrder("a-1", new OrderTerms(8, "ALFA", Side.BUY, 9_100, 100));
+        steps.deposit(7, "IDR", 1_000_000);
+        long id = steps.placeOrder("a-1", BUY).order().orderId();
+        jdbc.update("""
+                UPDATE orders SET status = 'PARTIALLY_FILLED', filled_quantity = 40, engine_seq = 5,
+                                  processed_at = '2026-12-25T03:00:01.654321Z' WHERE id = ?
+                """, id);
+        List<String> stored = everything();
+        clock.set(LATER);
+
+        PlaceOrderResult repeated = steps.placeOrder("a-1", BUY);
+
+        assertThat(repeated).isEqualTo(new PlaceOrderResult(new OrderView(id, "a-1", BUY, 40,
+                OrderStatus.PARTIALLY_FILLED, Instant.parse("2026-12-25T03:00:00.123456Z"),
+                Instant.parse("2026-12-25T03:00:01.654321Z")), false));
+        assertThat(everything()).isEqualTo(stored);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BETA, BUY, 9100, 100", "ALFA, SELL, 9100, 100", "ALFA, BUY, 9101, 100", "ALFA, BUY, 9100, 99"})
+    void should_fail_when_client_order_id_has_other_terms(String symbol, Side side, long limitPrice, long quantity) {
+        steps.deposit(7, "IDR", 5_000_000);
+        steps.deposit(7, "ALFA", 500);
+        steps.placeOrder("a-1", BUY);
+        List<String> stored = everything();
+        clock.set(LATER);
+
+        assertThatThrownBy(() -> steps.placeOrder("a-1", new OrderTerms(7, symbol, side, limitPrice, quantity)))
+                .isInstanceOf(ClientOrderIdReusedException.class)
+                .hasMessageContaining("a-1");
+
+        assertThat(everything()).isEqualTo(stored);
+    }
+
     /** The buy misses one rupiah. The sell has no balance row, and the one that the ledger makes for it must go too. */
     @ParameterizedTest
     @EnumSource(Side.class)
@@ -122,6 +167,29 @@ class PlaceOrderIT extends IntegrationTest {
                 .isInstanceOf(SymbolNotFoundException.class);
 
         assertOnlyTheDepositIsStored("0 IDR -1000000 0", "7 IDR 1000000 0");
+    }
+
+    /** The account exists, so nothing makes the threads wait for each other before they meet at the order. */
+    @Test
+    void should_store_one_order_when_twenty_threads_send_the_same_id() throws Exception {
+        steps.deposit(7, "IDR", 1_000_000_000);
+        for (int round = 1; round <= ROUNDS; round++) {
+            String clientOrderId = "a-" + round;
+
+            List<Future<PlaceOrderResult>> answers = sendTogether(thread -> steps.placeOrder(clientOrderId, BUY));
+
+            assertThat(answers).as("answers of round %d", round)
+                    .extracting(answer -> answer.get().created())
+                    .hasSize(20).containsOnlyOnce(true).contains(false);
+            assertThat(answers).as("orders of round %d", round)
+                    .extracting(answer -> answer.get().order())
+                    .containsOnly(answers.get(0).get().order());
+        }
+
+        assertThat(orders()).hasSize(50);
+        assertThat(holds()).hasSize(100);
+        assertThat(commands()).hasSize(50);
+        assertThat(balances()).containsExactly("0 IDR -1000000000 0", "7 IDR 954500000 45500000");
     }
 
     /** Each order needs 1,000 rupiah and the account has 7,500. So 7 of the 20 orders fit. */

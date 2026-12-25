@@ -16,6 +16,7 @@ import dev.miniexchange.domain.order.OrderTerms;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -40,7 +41,12 @@ public class PlaceOrderService implements PlaceOrderUseCase {
         int partitionId = instruments.findPartition(terms.symbol())
                 .orElseThrow(() -> new SymbolNotFoundException("The symbol is unknown"));
         Instant now = clock.instant();
-        long orderId = newOrders.insertIfAbsent(command, now).orElseThrow();
+        Optional<Long> newId = newOrders.insertIfAbsent(command, now);
+        if (newId.isEmpty()) {
+            return new PlaceOrderResult(
+                    new OrderView(0, command.clientOrderId(), terms, 0, OrderStatus.ACCEPTED, now, null), false);
+        }
+        long orderId = newId.get();
         ledger.post(List.of(Postings.hold(orderId, terms)), now);
         outbox.appendIfAbsent(new OrderCommand.Place("PLACE:" + orderId, orderId, terms), terms.symbol(), partitionId,
                 now);
