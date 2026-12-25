@@ -1,9 +1,11 @@
 package dev.miniexchange.application.service;
 
 import dev.miniexchange.application.port.in.DepositUseCase;
+import dev.miniexchange.application.port.out.LoadInstrumentPort;
 import dev.miniexchange.application.port.out.PostLedgerPort;
 import dev.miniexchange.application.port.out.SaveDepositPort;
 import dev.miniexchange.domain.exception.DepositIdReusedException;
+import dev.miniexchange.domain.exception.SymbolNotFoundException;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.ledger.Postings;
 import java.time.Clock;
@@ -18,6 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class DepositService implements DepositUseCase {
 
+    private static final String CASH = "IDR";
+
+    private final LoadInstrumentPort instruments;
     private final SaveDepositPort deposits;
     private final PostLedgerPort ledger;
     private final Clock clock;
@@ -25,6 +30,7 @@ public class DepositService implements DepositUseCase {
     @Override
     @Transactional
     public boolean execute(Deposit deposit) {
+        requireKnownAsset(deposit.asset());
         Instant now = clock.instant();
         if (!deposits.insertIfAbsent(deposit, now)) {
             requireSameContent(deposit, deposits.getById(deposit.depositId()));
@@ -32,6 +38,12 @@ public class DepositService implements DepositUseCase {
         }
         ledger.post(List.of(Postings.deposit(deposit)), now);
         return true;
+    }
+
+    private void requireKnownAsset(String asset) {
+        if (!asset.equals(CASH) && instruments.findPartition(asset).isEmpty()) {
+            throw new SymbolNotFoundException("The asset is neither IDR nor a known symbol");
+        }
     }
 
     private static void requireSameContent(Deposit repeated, Deposit stored) {
