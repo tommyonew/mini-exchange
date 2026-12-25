@@ -35,7 +35,14 @@ CREATE TABLE orders (
     engine_seq       BIGINT,                                 -- set once by the engine; this is the time priority
     accepted_at      TIMESTAMPTZ NOT NULL,
     processed_at     TIMESTAMPTZ,
-    CONSTRAINT fk_orders_account   FOREIGN KEY (account_id) REFERENCES account (id)
+    CONSTRAINT fk_orders_account   FOREIGN KEY (account_id) REFERENCES account (id),
+    CONSTRAINT uq_orders_client_id UNIQUE (account_id, client_order_id),
+    CONSTRAINT ck_orders_status    CHECK (
+           (status = 'ACCEPTED'         AND engine_seq IS NULL     AND filled_quantity = 0)
+        OR (status = 'OPEN'             AND engine_seq IS NOT NULL AND filled_quantity = 0)
+        OR (status = 'PARTIALLY_FILLED' AND engine_seq IS NOT NULL AND filled_quantity > 0 AND filled_quantity < quantity)
+        OR (status = 'FILLED'           AND engine_seq IS NOT NULL AND filled_quantity = quantity)
+        OR (status = 'CANCELLED'        AND engine_seq IS NOT NULL AND filled_quantity >= 0 AND filled_quantity < quantity))
 );
 CREATE INDEX ix_orders_waiting ON orders (accepted_at)        WHERE status = 'ACCEPTED';
 CREATE INDEX ix_orders_book    ON orders (symbol, engine_seq) WHERE status IN ('OPEN', 'PARTIALLY_FILLED');
@@ -71,7 +78,8 @@ CREATE TABLE trade (
     price           BIGINT      NOT NULL CHECK (price > 0),
     quantity        BIGINT      NOT NULL CHECK (quantity > 0),
     executed_at     TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (partition_id, seq, fill_no)
+    PRIMARY KEY (partition_id, seq, fill_no),
+    CONSTRAINT uq_trade_pair UNIQUE (maker_order_id, taker_order_id)
 );
 
 CREATE TABLE ledger_txn (
