@@ -13,6 +13,7 @@ import dev.miniexchange.domain.matching.OrderChange;
 import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
+import dev.miniexchange.domain.order.Trade;
 import dev.miniexchange.support.IntegrationTest;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.IncorrectUpdateSemanticsDataAccessException;
+import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** The statements of section 4.8 against the real database. */
@@ -246,6 +248,29 @@ class EngineRepositoriesIT extends IntegrationTest {
 
             assertThat(rows("orders", "id")).extracting("id", "status", "engine_seq", "processed_at")
                     .containsExactly(tuple(orderId, "ACCEPTED", null, null));
+        }
+    }
+
+    @Nested
+    class Trades {
+
+        @Test
+        void should_save_every_trade() {
+            long firstMaker = insertOrder(buy, "FILLED", 10, 2L);
+            long secondMaker = insertOrder(buy, "PARTIALLY_FILLED", 6, 5L);
+            long taker = insertOrder(new OrderTerms(8, "GAMA", Side.SELL, 9000, 16), "FILLED", 16, 8L);
+            long otherMaker = insertOrder(sell, "FILLED", 300, 4L);
+            long otherTaker = insertOrder(new OrderTerms(7, "DELT", Side.BUY, 260, 300), "FILLED", 300, 11L);
+            List<Trade> trades = List.of(
+                    new Trade(1, 8, 1, "GAMA", firstMaker, taker, 9100, 10),
+                    new Trade(1, 8, 2, "GAMA", secondMaker, taker, 9050, 6),
+                    new Trade(1, 11, 1, "DELT", otherMaker, otherTaker, 250, 300));
+
+            journal.saveTrades(trades, FIRST_BATCH);
+
+            assertThat(jdbc.query("SELECT * FROM trade ORDER BY seq, fill_no", new DataClassRowMapper<>(Trade.class)))
+                    .containsExactlyElementsOf(trades);
+            assertThat(rows("trade", "seq")).extracting("executed_at").containsOnly(Timestamp.from(FIRST_BATCH));
         }
     }
 
