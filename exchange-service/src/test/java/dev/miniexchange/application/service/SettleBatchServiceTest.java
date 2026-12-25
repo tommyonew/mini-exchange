@@ -1,6 +1,15 @@
 package dev.miniexchange.application.service;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.miniexchange.application.port.in.SettleBatchCommand;
@@ -20,6 +29,7 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -53,6 +63,56 @@ class SettleBatchServiceTest {
         settle(place(1, Side.SELL, 100), cancel(2), cancel(1), cancel(3));
 
         verify(journal).findProcessed(Set.of("PLACE:1", "PLACE:2", "PLACE:3", "CANCEL:1", "CANCEL:2", "CANCEL:3"));
+    }
+
+    /** The ledger gets both trades in one call, because it locks the balances in order only inside one call. */
+    @Test
+    void should_run_the_steps_in_the_order_of_the_spec() {
+        settle(place(1, Side.SELL, 60), place(2, Side.SELL, 40), place(3, Side.BUY, 100));
+
+        InOrder steps = inOrder(partitions, journal, ledger);
+        steps.verify(partitions).lock(0, 5);
+        steps.verify(journal).findProcessed(anySet());
+        steps.verify(journal).saveProcessed(eq(0), eq(List.of("PLACE:1", "PLACE:2", "PLACE:3")), eq(41L), any());
+        steps.verify(journal).saveOrderChanges(argThat(changes -> changes.size() == 3), any());
+        steps.verify(journal).saveTrades(argThat(trades -> trades.size() == 2), any());
+        steps.verify(ledger).post(argThat(postings -> postings.size() == 2), any());
+        steps.verify(partitions).advanceSequence(0, 43);
+        verifyNoMoreInteractions(partitions, journal, ledger);
+    }
+
+    @Test
+    void should_save_no_trade_and_no_posting_when_order_only_rests() {
+        settle(place(1, Side.SELL, 100));
+
+        verify(journal).findProcessed(anySet());
+        verify(journal).saveProcessed(eq(0), eq(List.of("PLACE:1")), eq(41L), any());
+        verify(journal).saveOrderChanges(argThat(changes -> changes.size() == 1), any());
+        verifyNoMoreInteractions(journal);
+        verifyNoInteractions(ledger);
+    }
+
+    @Test
+    void should_save_nothing_when_no_command_is_left() {
+        when(journal.findProcessed(Set.of("PLACE:1"))).thenReturn(Set.of("PLACE:1"));
+
+        settle(place(1, Side.SELL, 100));
+
+        verify(partitions).lock(0, 5);
+        verify(journal).findProcessed(anySet());
+        verifyNoMoreInteractions(partitions, journal, ledger);
+    }
+
+    /** Trap T11. The driver would round .123456789 up to .123457. */
+    @Test
+    void should_cut_the_time_to_microseconds() {
+        settle(place(1, Side.SELL, 100), place(2, Side.BUY, 100));
+
+        Instant cut = Instant.parse("2026-12-25T09:00:00.123456Z");
+        verify(journal).saveProcessed(anyInt(), any(), anyLong(), eq(cut));
+        verify(journal).saveOrderChanges(any(), eq(cut));
+        verify(journal).saveTrades(any(), eq(cut));
+        verify(ledger).post(any(), eq(cut));
     }
 
     private void settle(OrderCommand... commands) {
