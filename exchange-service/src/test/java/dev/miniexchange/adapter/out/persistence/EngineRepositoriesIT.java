@@ -9,6 +9,8 @@ import dev.miniexchange.application.port.in.PartitionClaim;
 import dev.miniexchange.application.port.out.EngineJournalPort;
 import dev.miniexchange.application.port.out.EnginePartitionPort;
 import dev.miniexchange.domain.matching.LiveOrder;
+import dev.miniexchange.domain.matching.OrderChange;
+import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.IntegrationTest;
@@ -29,12 +31,18 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.IncorrectUpdateSemanticsDataAccessException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** The statements of section 4.8 against the real database. */
 class EngineRepositoriesIT extends IntegrationTest {
 
     private static final Instant FIRST_BATCH = Instant.parse("2026-12-25T09:00:00.000001Z");
+    private static final Instant SECOND_BATCH = Instant.parse("2026-12-25T09:00:01.000002Z");
+
+    /** GAMA and DELT belong to partition 1, ALFA to partition 0. */
+    private final OrderTerms buy = new OrderTerms(7, "GAMA", Side.BUY, 9100, 10);
+    private final OrderTerms sell = new OrderTerms(8, "DELT", Side.SELL, 250, 300);
 
     @Autowired
     private EnginePartitionPort partitions;
@@ -87,12 +95,8 @@ class EngineRepositoriesIT extends IntegrationTest {
         }
     }
 
-    /** GAMA and DELT belong to partition 1, ALFA to partition 0. */
     @Nested
     class LiveOrders {
-
-        private final OrderTerms buy = new OrderTerms(7, "GAMA", Side.BUY, 9100, 10);
-        private final OrderTerms sell = new OrderTerms(8, "DELT", Side.SELL, 250, 300);
 
         @Test
         void should_load_only_live_orders_of_the_partition_in_sequence_order() {
@@ -193,6 +197,55 @@ class EngineRepositoriesIT extends IntegrationTest {
             jdbc.update("""
                     INSERT INTO processed_event (event_id, partition_id, seq, processed_at) VALUES (?, ?, ?, now())
                     """, eventId, partitionId, seq);
+        }
+    }
+
+    @Nested
+    class OrderChanges {
+
+        @Test
+        void should_change_every_given_order_and_no_other() {
+            long resting = insertOrder(buy, "ACCEPTED", 0, null);
+            long waiting = insertOrder(buy, "ACCEPTED", 0, null);
+            long traded = insertOrder(sell, "OPEN", 0, 4L);
+
+            journal.saveOrderChanges(List.of(
+                    new OrderChange(traded, OrderStatus.PARTIALLY_FILLED, 120, 4),
+                    new OrderChange(resting, OrderStatus.OPEN, 0, 9)), FIRST_BATCH);
+
+            assertThat(rows("orders", "id"))
+                    .extracting("id", "status", "filled_quantity", "engine_seq", "processed_at")
+                    .containsExactly(
+                            tuple(resting, "OPEN", 0L, 9L, Timestamp.from(FIRST_BATCH)),
+                            tuple(waiting, "ACCEPTED", 0L, null, null),
+                            tuple(traded, "PARTIALLY_FILLED", 120L, 4L, Timestamp.from(FIRST_BATCH)));
+        }
+
+        @Test
+        void should_keep_first_processed_time_when_order_changes_again() {
+            long orderId = insertOrder(buy, "ACCEPTED", 0, null);
+
+            journal.saveOrderChanges(List.of(new OrderChange(orderId, OrderStatus.OPEN, 0, 9)), FIRST_BATCH);
+            journal.saveOrderChanges(List.of(new OrderChange(orderId, OrderStatus.FILLED, 10, 9)), SECOND_BATCH);
+
+            assertThat(rows("orders", "id")).extracting("status", "filled_quantity", "engine_seq", "processed_at")
+                    .containsExactly(tuple("FILLED", 10L, 9L, Timestamp.from(FIRST_BATCH)));
+        }
+
+        @Test
+        void should_fail_when_a_changed_order_does_not_exist() {
+            long orderId = insertOrder(buy, "ACCEPTED", 0, null);
+            List<OrderChange> changes = List.of(
+                    new OrderChange(orderId, OrderStatus.OPEN, 0, 9),
+                    new OrderChange(orderId + 1, OrderStatus.OPEN, 0, 10));
+
+            assertThatThrownBy(() -> transaction.executeWithoutResult(batch ->
+                    journal.saveOrderChanges(changes, FIRST_BATCH)))
+                    .isInstanceOf(IncorrectUpdateSemanticsDataAccessException.class)
+                    .hasMessageContaining("Changed 1 of 2 orders");
+
+            assertThat(rows("orders", "id")).extracting("id", "status", "engine_seq", "processed_at")
+                    .containsExactly(tuple(orderId, "ACCEPTED", null, null));
         }
     }
 
