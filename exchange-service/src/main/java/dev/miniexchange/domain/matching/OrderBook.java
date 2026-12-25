@@ -26,9 +26,12 @@ final class OrderBook {
         return orders.isEmpty() ? Optional.empty() : Optional.of(orders.first());
     }
 
+    /** Refuses an order whose id or place is taken. Otherwise one of the two would vanish without an error. */
     void rest(RestingOrder order) {
-        ordersById.put(order.orderId(), order);
-        ordersOf(order.terms().side()).add(order);
+        if (ordersById.putIfAbsent(order.orderId(), order) != null || !ordersOf(order.terms().side()).add(order)) {
+            throw new IllegalStateException("order " + order.orderId() + " with sequence number " + order.seq()
+                    + " meets an order with the same id or the same place");
+        }
     }
 
     /** Fills a part of the order or all of it. A full order leaves the book, any other keeps its place. */
