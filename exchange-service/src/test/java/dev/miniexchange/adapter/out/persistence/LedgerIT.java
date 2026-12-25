@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.application.port.out.PostLedgerPort;
+import dev.miniexchange.domain.exception.InsufficientFundsException;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.ledger.Posting;
 import dev.miniexchange.domain.ledger.Postings;
@@ -13,8 +14,12 @@ import dev.miniexchange.domain.order.Trade;
 import dev.miniexchange.support.IntegrationTest;
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.IllegalTransactionStateException;
@@ -75,6 +80,23 @@ class LedgerIT extends IntegrationTest {
                 "7 IDR 100000 0",
                 "8 ALFA 0 0",
                 "8 IDR 900000 0");
+    }
+
+    /** Alice gets 909,999 rupiah in the same call, and the balance of EXTERNAL is fine. */
+    @ParameterizedTest
+    @MethodSource("postingsThatNeedMore")
+    void should_write_nothing_when_balance_is_too_low(Posting tooMuch) {
+        assertThatThrownBy(() -> post(deposit("d-1", ALICE, "IDR", 909_999), tooMuch))
+                .isInstanceOf(InsufficientFundsException.class)
+                .hasMessage("Not enough available cash or shares");
+
+        assertNothingIsStored();
+    }
+
+    static Stream<Named<Posting>> postingsThatNeedMore() {
+        return Stream.of(
+                Named.of("one rupiah is missing", Postings.hold(1, buy(ALICE, 9_100, 100))),
+                Named.of("nothing is held", Postings.release(1, buy(ALICE, 9_100, 100), 1)));
     }
 
     @Test
