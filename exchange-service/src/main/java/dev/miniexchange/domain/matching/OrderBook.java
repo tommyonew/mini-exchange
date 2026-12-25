@@ -31,6 +31,10 @@ final class OrderBook {
         ordersOf(order.terms().side()).add(order);
     }
 
+    /** Fills a part of the order or all of it. A full order leaves the book, any other keeps its place. */
+    void fill(RestingOrder order, long quantity) {
+    }
+
     /** Takes the order out of the book. Finds nothing when the order is not in this book. */
     Optional<RestingOrder> remove(long orderId) {
         Optional<RestingOrder> removed = Optional.ofNullable(ordersById.remove(orderId));

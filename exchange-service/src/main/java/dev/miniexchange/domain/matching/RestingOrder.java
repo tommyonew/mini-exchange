@@ -29,6 +29,10 @@ final class RestingOrder {
         return filledQuantity;
     }
 
+    long openQuantity() {
+        return 0;
+    }
+
     long seq() {
         return seq;
     }

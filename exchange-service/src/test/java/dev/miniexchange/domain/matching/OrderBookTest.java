@@ -55,6 +55,48 @@ class OrderBookTest {
     }
 
     @Nested
+    class Fill {
+
+        @ParameterizedTest
+        @EnumSource(Side.class)
+        void should_keep_place_in_queue_when_partly_filled(Side side) {
+            RestingOrder first = order(12, side, 9_000, 1);
+            book.rest(order(11, side, 9_000, 2));
+            book.rest(first);
+
+            book.fill(first, 40);
+
+            assertThat(bestId(side)).contains(12L);
+            assertThat(first.filledQuantity()).isEqualTo(40);
+            assertThat(first.openQuantity()).isEqualTo(60);
+        }
+
+        @Test
+        void should_leave_the_book_when_nothing_is_open() {
+            RestingOrder first = order(12, Side.BUY, 9_000, 1);
+            book.rest(order(11, Side.BUY, 9_000, 2));
+            book.rest(first);
+
+            book.fill(first, 100);
+
+            assertThat(bestId(Side.BUY)).contains(11L);
+            assertThat(book.remove(12)).isEmpty();
+        }
+
+        @Test
+        void should_count_earlier_fills_when_order_comes_partly_filled() {
+            RestingOrder restored = new RestingOrder(11, new OrderTerms(7, "ALFA", Side.SELL, 9_000, 100), 40, 1);
+            book.rest(restored);
+
+            assertThat(restored.openQuantity()).isEqualTo(60);
+            book.fill(restored, 60);
+
+            assertThat(restored.filledQuantity()).isEqualTo(100);
+            assertThat(bestId(Side.SELL)).isEmpty();
+        }
+    }
+
+    @Nested
     class Remove {
 
         @ParameterizedTest
