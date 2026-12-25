@@ -1,12 +1,14 @@
 package dev.miniexchange.domain.ledger;
 
 import dev.miniexchange.domain.order.OrderTerms;
+import dev.miniexchange.domain.order.Side;
 import java.util.List;
 
 /** Builds the postings of section 3.4. Their lines have the order of its table. */
 public final class Postings {
 
     private static final long EXTERNAL = 0;
+    private static final String CASH = "IDR";
 
     private Postings() {
     }
@@ -18,6 +20,18 @@ public final class Postings {
     }
 
     public static Posting hold(long orderId, OrderTerms terms) {
-        return null;
+        String asset = heldAsset(terms);
+        long amount = heldAmount(terms, terms.quantity());
+        return new Posting(PostingKind.HOLD, "HOLD:" + orderId, List.of(
+                new PostingLine(terms.accountId(), asset, Bucket.AVAILABLE, -amount),
+                new PostingLine(terms.accountId(), asset, Bucket.HELD, amount)));
+    }
+
+    private static String heldAsset(OrderTerms terms) {
+        return terms.side() == Side.BUY ? CASH : terms.symbol();
+    }
+
+    private static long heldAmount(OrderTerms terms, long quantity) {
+        return terms.side() == Side.BUY ? Math.multiplyExact(terms.limitPrice(), quantity) : quantity;
     }
 }
