@@ -17,6 +17,7 @@ import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -42,7 +43,8 @@ public class PlaceOrderService implements PlaceOrderUseCase {
     public PlaceOrderResult execute(PlaceOrderCommand command) {
         int partitionId = instruments.findPartition(command.terms().symbol())
                 .orElseThrow(() -> new SymbolNotFoundException("The symbol is unknown"));
-        Instant now = clock.instant();
+        // PostgreSQL keeps microseconds, and the driver would round instead of cut.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         Optional<Long> newOrderId = newOrders.insertIfAbsent(command, now);
         if (newOrderId.isEmpty()) {
             return new PlaceOrderResult(findRepeated(command), false);
