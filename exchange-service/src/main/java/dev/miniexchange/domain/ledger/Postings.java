@@ -2,6 +2,7 @@ package dev.miniexchange.domain.ledger;
 
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
+import dev.miniexchange.domain.order.Trade;
 import java.util.List;
 
 /** Builds the postings of section 3.4. Their lines have the order of its table. */
@@ -33,6 +34,10 @@ public final class Postings {
         return new Posting(PostingKind.RELEASE, "RELEASE:" + orderId, List.of(
                 new PostingLine(terms.accountId(), asset, Bucket.HELD, -amount),
                 new PostingLine(terms.accountId(), asset, Bucket.AVAILABLE, amount)));
+    }
+
+    public static Posting trade(Trade trade, OrderTerms buyer, OrderTerms seller) {
+        return null;
     }
 
     private static String heldAsset(OrderTerms terms) {
