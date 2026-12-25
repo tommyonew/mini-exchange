@@ -111,12 +111,10 @@ class ArchitectureTest {
     void should_keep_adapters_apart() {
         noClasses().that().resideInAPackage(ADAPTERS)
                 .should(callAnotherAdapter())
-                .allowEmptyShould(true)
                 .check(CLASSES);
         noClasses().that().resideInAPackage(ADAPTERS)
                 .should().dependOnClassesThat(resideInAPackage("dev.miniexchange..").and(
                         resideOutsideOfPackages("dev.miniexchange.api..", DOMAIN, APPLICATION, ADAPTERS)))
-                .allowEmptyShould(true)
                 .check(CLASSES);
     }
 
@@ -127,7 +125,6 @@ class ArchitectureTest {
                         "dev.miniexchange.adapter.in.web..", "dev.miniexchange.adapter.in.event..",
                         "dev.miniexchange.adapter.in.schedule..", "dev.miniexchange.adapter.out.persistence..",
                         "dev.miniexchange.adapter.out.event..")
-                .allowEmptyShould(true)
                 .check(CLASSES);
     }
 
