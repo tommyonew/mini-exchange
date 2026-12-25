@@ -1,0 +1,124 @@
+package dev.miniexchange.adapter.out.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.miniexchange.application.port.out.PostLedgerPort;
+import dev.miniexchange.domain.ledger.Deposit;
+import dev.miniexchange.domain.ledger.Posting;
+import dev.miniexchange.domain.ledger.Postings;
+import dev.miniexchange.domain.order.OrderTerms;
+import dev.miniexchange.domain.order.Side;
+import dev.miniexchange.domain.order.Trade;
+import dev.miniexchange.support.IntegrationTest;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.support.TransactionTemplate;
+
+class LedgerIT extends IntegrationTest {
+
+    private static final long ALICE = 7;
+    private static final long BOB = 8;
+    private static final Instant AT = Instant.parse("2026-12-25T04:05:06.789012Z");
+
+    @Autowired
+    private PostLedgerPort ledger;
+
+    @Autowired
+    private TransactionTemplate transaction;
+
+    @BeforeEach
+    void openAccounts() {
+        jdbc.update("INSERT INTO account (id, created_at) VALUES (7, now()), (8, now())");
+    }
+
+    @Test
+    void should_write_lines_and_balances() {
+        post(deposit("d-1", ALICE, "IDR", 1_000_000));
+        post(Postings.hold(2, buy(ALICE, 9_100, 100)));
+
+        assertThat(transactions()).containsExactly(
+                "DEPOSIT:d-1 DEPOSIT 2026-12-25 04:05:06.789012",
+                "HOLD:2 HOLD 2026-12-25 04:05:06.789012");
+        assertThat(lines()).containsExactly(
+                "DEPOSIT:d-1 1 0 IDR AVAILABLE -1000000",
+                "DEPOSIT:d-1 2 7 IDR AVAILABLE 1000000",
+                "HOLD:2 1 7 IDR AVAILABLE -910000",
+                "HOLD:2 2 7 IDR HELD 910000");
+        assertThat(balances()).containsExactly(
+                "0 IDR -1000000 0",
+                "7 IDR 90000 910000");
+    }
+
+    /** The example of section 3.5, posted at once. */
+    @Test
+    void should_add_up_changes_when_one_account_is_in_many_postings() {
+        OrderTerms sell = new OrderTerms(BOB, "ALFA", Side.SELL, 9_000, 100);
+        OrderTerms buy = buy(ALICE, 9_100, 100);
+
+        post(deposit("d-1", ALICE, "IDR", 1_000_000),
+                deposit("d-2", BOB, "ALFA", 100),
+                Postings.hold(1, sell),
+                Postings.hold(2, buy),
+                Postings.trade(new Trade(0, 2, 1, "ALFA", 1, 2, 9_000, 100), buy, sell));
+
+        assertThat(lines()).hasSize(13);
+        assertThat(balances()).containsExactly(
+                "0 ALFA -100 0",
+                "0 IDR -1000000 0",
+                "7 ALFA 100 0",
+                "7 IDR 100000 0",
+                "8 ALFA 0 0",
+                "8 IDR 900000 0");
+    }
+
+    @Test
+    void should_refuse_when_reference_was_posted_before() {
+        post(deposit("d-1", ALICE, "IDR", 1_000_000));
+
+        assertThatThrownBy(() -> post(deposit("d-2", BOB, "IDR", 500), deposit("d-1", ALICE, "IDR", 1_000_000)))
+                .isInstanceOf(DuplicateKeyException.class)
+                .hasMessageContaining("ledger_txn_pkey");
+
+        assertThat(transactions()).containsExactly("DEPOSIT:d-1 DEPOSIT 2026-12-25 04:05:06.789012");
+        assertThat(lines()).hasSize(2);
+        assertThat(balances()).containsExactly(
+                "0 IDR -1000000 0",
+                "7 IDR 1000000 0");
+    }
+
+    private void post(Posting... postings) {
+        transaction.executeWithoutResult(status -> ledger.post(List.of(postings), AT));
+    }
+
+    private static Posting deposit(String depositId, long accountId, String asset, long amount) {
+        return Postings.deposit(new Deposit(depositId, accountId, asset, amount));
+    }
+
+    private static OrderTerms buy(long accountId, long limitPrice, long quantity) {
+        return new OrderTerms(accountId, "ALFA", Side.BUY, limitPrice, quantity);
+    }
+
+    private List<String> transactions() {
+        return jdbc.queryForList("""
+                SELECT concat_ws(' ', ref, kind, created_at AT TIME ZONE 'UTC') FROM ledger_txn ORDER BY ref
+                """, String.class);
+    }
+
+    private List<String> lines() {
+        return jdbc.queryForList("""
+                SELECT concat_ws(' ', txn_ref, line_no, account_id, asset, bucket, amount)
+                FROM ledger_entry ORDER BY txn_ref, line_no
+                """, String.class);
+    }
+
+    private List<String> balances() {
+        return jdbc.queryForList("""
+                SELECT concat_ws(' ', account_id, asset, available, held) FROM balance ORDER BY account_id, asset
+                """, String.class);
+    }
+}
