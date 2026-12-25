@@ -10,6 +10,7 @@ import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.ledger.Postings;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,8 @@ public class DepositService implements DepositUseCase {
     @Transactional
     public boolean execute(Deposit deposit) {
         requireKnownAsset(deposit.asset());
-        Instant now = clock.instant();
+        // PostgreSQL keeps microseconds, and the driver would round instead of cut.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (!deposits.insertIfAbsent(deposit, now)) {
             requireSameContent(deposit, deposits.getById(deposit.depositId()));
             return false;
