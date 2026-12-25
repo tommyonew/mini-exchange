@@ -10,13 +10,14 @@ import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.support.IntegrationTest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Named;
@@ -98,37 +99,51 @@ class DepositIT extends IntegrationTest {
                 Named.of("another amount", new Deposit("d-1", 7, "IDR", 1_000_001)));
     }
 
-    /** Every round has a new account, so the threads also meet when they open it. */
+    /**
+     * Each round sends two deposits to one account. For the first one the account is new, so the threads wait for each
+     * other when they open it. For the second one it exists, so they meet at the deposit itself.
+     */
     @Test
     void should_deposit_once_when_ten_threads_send_the_same_id() {
         for (int round = 1; round <= ROUNDS; round++) {
-            Deposit deposit = new Deposit("d-" + round, 100 + round, "IDR", 500);
-
-            assertThat(sendTogether(deposit))
-                    .as("answers of round %d", round)
-                    .extracting(Future::get)
-                    .containsExactlyInAnyOrder(
-                            true, false, false, false, false, false, false, false, false, false);
+            for (Deposit deposit : List.of(
+                    new Deposit("first-" + round, 100 + round, "IDR", 500),
+                    new Deposit("second-" + round, 100 + round, "IDR", 300))) {
+                assertThat(sendTogether(Collections.nCopies(THREADS, deposit)))
+                        .as("answers to %s", deposit)
+                        .extracting(Future::get)
+                        .hasSize(10).containsOnlyOnce("new").containsOnly("new", "repeated");
+            }
         }
 
         assertThat(accounts()).hasSize(50);
-        assertThat(storedDeposits()).hasSize(50);
-        assertThat(ledger()).hasSize(100);
-        assertThat(balances()).hasSize(51).first().isEqualTo("0 IDR -25000 0");
-        assertThat(balances()).filteredOn(balance -> balance.endsWith(" IDR 500 0")).hasSize(50);
+        assertThat(storedDeposits()).hasSize(100);
+        assertThat(ledger()).hasSize(200);
+        assertThat(balances()).hasSize(51).contains("0 IDR -40000 0")
+                .filteredOn(balance -> balance.endsWith(" IDR 800 0")).hasSize(50);
     }
 
-    /** Starts all threads at the same moment and waits until each one has an answer. */
-    private List<Future<Boolean>> sendTogether(Deposit deposit) {
-        CyclicBarrier start = new CyclicBarrier(THREADS);
-        List<Future<Boolean>> answers = IntStream.range(0, THREADS)
-                .mapToObj(thread -> threads.submit(() -> {
-                    start.await(10, TimeUnit.SECONDS);
-                    return deposits.execute(deposit);
-                }))
-                .toList();
-        assertThat(answers).allSatisfy(answer -> assertThat(answer).succeedsWithin(Duration.ofSeconds(10)));
-        return answers;
+    /** All accounts are new. The nine that come too late stay unknown. */
+    @Test
+    void should_store_one_deposit_when_ten_threads_send_the_same_id_for_different_accounts() {
+        for (int round = 1; round <= ROUNDS; round++) {
+            String depositId = "d-" + round;
+            List<Deposit> sameId = LongStream.range(100 * round, 100 * round + THREADS)
+                    .mapToObj(accountId -> new Deposit(depositId, accountId, "IDR", 500))
+                    .toList();
+
+            assertThat(sendTogether(sameId))
+                    .as("answers of round %d", round)
+                    .extracting(Future::get)
+                    .hasSize(10).containsOnlyOnce("new").containsOnly("new", "refused");
+        }
+
+        List<Long> owners = jdbc.queryForList("SELECT account_id FROM deposit ORDER BY account_id", Long.class);
+        assertThat(owners).hasSize(50);
+        assertThat(jdbc.queryForList("SELECT id FROM account WHERE id <> 0 ORDER BY id", Long.class)).isEqualTo(owners);
+        assertThat(ledger()).hasSize(100);
+        assertThat(balances()).hasSize(51).contains("0 IDR -25000 0")
+                .containsAll(owners.stream().map(accountId -> accountId + " IDR 500 0").toList());
     }
 
     /** The account is new, and it stays unknown. */
@@ -142,6 +157,28 @@ class DepositIT extends IntegrationTest {
         assertThat(storedDeposits()).isEmpty();
         assertThat(ledger()).isEmpty();
         assertThat(balances()).isEmpty();
+    }
+
+    /** Starts one thread for each deposit at the same moment and waits until each one has an answer. */
+    private List<Future<String>> sendTogether(List<Deposit> sameId) {
+        CyclicBarrier start = new CyclicBarrier(sameId.size());
+        List<Future<String>> answers = sameId.stream()
+                .map(deposit -> threads.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return answerTo(deposit);
+                }))
+                .toList();
+        assertThat(answers).allSatisfy(answer -> assertThat(answer).succeedsWithin(Duration.ofSeconds(10)));
+        return answers;
+    }
+
+    /** Only the expected error is an answer. Any other one fails the test. */
+    private String answerTo(Deposit deposit) {
+        try {
+            return deposits.execute(deposit) ? "new" : "repeated";
+        } catch (DepositIdReusedException e) {
+            return "refused";
+        }
     }
 
     private void assertOnlyTheFirstDepositIsStored() {

@@ -18,7 +18,9 @@ class GetBalancesIT extends IntegrationTest {
 
     @BeforeEach
     void openAccounts() {
-        jdbc.update("INSERT INTO account (id, created_at) VALUES (7, now()), (8, now())");
+        jdbc.update("""
+                INSERT INTO account (id, created_at) VALUES (7, '2026-12-25T03:00:00Z'), (8, '2026-12-25T03:00:00Z')
+                """);
     }
 
     /** The rows are not stored in the order of the list. The list also has an asset that is used up. */
