@@ -12,9 +12,18 @@ import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.domain.order.Trade;
 import dev.miniexchange.support.IntegrationTest;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -31,6 +40,10 @@ class LedgerIT extends IntegrationTest {
     private static final long BOB = 8;
     private static final Instant AT = Instant.parse("2026-12-25T04:05:06.789012Z");
 
+    private static final int ROUNDS = 50;
+
+    private final ExecutorService threads = Executors.newCachedThreadPool();
+
     @Autowired
     private PostLedgerPort ledger;
 
@@ -40,6 +53,11 @@ class LedgerIT extends IntegrationTest {
     @BeforeEach
     void openAccounts() {
         jdbc.update("INSERT INTO account (id, created_at) VALUES (7, now()), (8, now())");
+    }
+
+    @AfterEach
+    void stopThreads() {
+        threads.shutdownNow();
     }
 
     @Test
@@ -120,6 +138,68 @@ class LedgerIT extends IntegrationTest {
                 .isInstanceOf(IllegalTransactionStateException.class);
 
         assertNothingIsStored();
+    }
+
+    /**
+     * One thread posts from the first account to the last one, the other thread from the last to the first.
+     * They meet twice: while the balance rows are created, and when the rows exist.
+     */
+    @Test
+    void should_not_deadlock_when_two_threads_post_crossing_accounts() {
+        fillBalances();
+        for (long round = 1; round <= ROUNDS; round++) {
+            List<Long> accounts = LongStream.range(100 * round, 100 * round + 20).boxed().toList();
+            List<Long> crossing = accounts.stream().sorted(Comparator.reverseOrder()).toList();
+
+            postTogether(List.of(
+                    accounts.stream().map(account -> deposit("a-" + account, account, "IDR", 100)).toList(),
+                    crossing.stream().map(account -> deposit("b-" + account, account, "IDR", 100)).toList()));
+            postTogether(List.of(
+                    accounts.stream().map(account -> Postings.hold(account, buy(account, 10, 4))).toList(),
+                    crossing.stream().map(account -> Postings.hold(100_000 + account, buy(account, 10, 4))).toList()));
+        }
+
+        assertThat(jdbc.queryForList("""
+                SELECT concat_ws(' ', available, held) FROM balance WHERE account_id BETWEEN 100 AND 9999
+                """, String.class)).hasSize(1_000).containsOnly("120 80");
+    }
+
+    @Test
+    void should_lose_no_change_when_eight_threads_post_to_one_account() {
+        post(deposit("d-1", ALICE, "IDR", 1_000_000));
+
+        for (int round = 0; round < ROUNDS; round++) {
+            postTogether(LongStream.rangeClosed(8L * round + 1, 8L * round + 8)
+                    .mapToObj(orderId -> List.of(Postings.hold(orderId, buy(ALICE, 100, 10))))
+                    .toList());
+        }
+
+        assertThat(transactions()).hasSize(401);
+        assertThat(balances()).containsExactly(
+                "0 IDR -1000000 0",
+                "7 IDR 600000 400000");
+    }
+
+    /**
+     * PostgreSQL reads a small table from the start to the end, so both threads would lock its rows in the same order
+     * by luck. In a large table it looks up one account after the other.
+     */
+    private void fillBalances() {
+        jdbc.update("INSERT INTO account (id, created_at) SELECT id, now() FROM generate_series(100, 30000) id");
+        jdbc.update("INSERT INTO balance (account_id, asset) SELECT id, 'IDR' FROM generate_series(10000, 30000) id");
+    }
+
+    /** Starts one thread for each list at the same moment. Each thread posts its list in its own transaction. */
+    private void postTogether(List<List<Posting>> batches) {
+        CyclicBarrier start = new CyclicBarrier(batches.size());
+        List<Future<Object>> posts = batches.stream()
+                .map(batch -> threads.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    post(batch.toArray(Posting[]::new));
+                    return null;
+                }))
+                .toList();
+        assertThat(posts).allSatisfy(post -> assertThat(post).succeedsWithin(Duration.ofSeconds(10)));
     }
 
     private void post(Posting... postings) {
