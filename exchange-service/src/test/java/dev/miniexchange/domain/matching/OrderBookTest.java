@@ -7,6 +7,8 @@ import dev.miniexchange.domain.order.Side;
 import java.util.Optional;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** The sequence numbers do not follow the order ids. So a test sees when the book mixes them up. */
 class OrderBookTest {
@@ -32,6 +34,16 @@ class OrderBookTest {
             book.rest(order(13, Side.SELL, 9_100, 2));
 
             assertThat(bestId(Side.SELL)).contains(11L);
+        }
+
+        @ParameterizedTest
+        @EnumSource(Side.class)
+        void should_return_lowest_sequence_first_when_prices_are_equal(Side side) {
+            book.rest(order(11, side, 9_000, 2));
+            book.rest(order(12, side, 9_000, 1));
+            book.rest(order(13, side, 9_000, 3));
+
+            assertThat(bestId(side)).contains(12L);
         }
 
         @Test
