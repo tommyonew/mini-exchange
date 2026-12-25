@@ -17,7 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Section 4.5. Every error leaves the transaction, so that it takes the account and the deposit back with it. */
+/** Section 4.5. No error is caught inside the transaction. So a failed deposit leaves no account and no deposit row. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
