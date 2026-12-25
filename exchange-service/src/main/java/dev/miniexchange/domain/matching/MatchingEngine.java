@@ -59,12 +59,12 @@ public final class MatchingEngine {
             result.addChange(changeOf(maker));
             match = bestMatch(book, taker);
         }
-        RestingOrder rest = new RestingOrder(place.orderId(), taker, filled, seq);
+        RestingOrder placed = new RestingOrder(place.orderId(), taker, filled, seq);
         // A full order in the book would stay the best one forever.
-        if (rest.openQuantity() > 0) {
-            book.rest(rest);
+        if (placed.openQuantity() > 0) {
+            book.rest(placed);
         }
-        result.addChange(changeOf(rest));
+        result.addChange(changeOf(placed));
     }
 
     private OrderBook bookOf(String symbol) {
