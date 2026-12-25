@@ -2,6 +2,8 @@ package dev.miniexchange.domain.matching;
 
 import dev.miniexchange.domain.order.Side;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.NavigableSet;
 import java.util.Optional;
 import java.util.TreeSet;
@@ -16,6 +18,7 @@ final class OrderBook {
             new TreeSet<>(LOWEST_PRICE.reversed().thenComparingLong(RestingOrder::seq));
     private final NavigableSet<RestingOrder> sells =
             new TreeSet<>(LOWEST_PRICE.thenComparingLong(RestingOrder::seq));
+    private final Map<Long, RestingOrder> ordersById = new HashMap<>();
 
     /** The order that trades first: the best price, and at one price the lowest sequence number. */
     Optional<RestingOrder> best(Side side) {
@@ -24,12 +27,15 @@ final class OrderBook {
     }
 
     void rest(RestingOrder order) {
+        ordersById.put(order.orderId(), order);
         ordersOf(order.terms().side()).add(order);
     }
 
     /** Takes the order out of the book. Finds nothing when the order is not in this book. */
     Optional<RestingOrder> remove(long orderId) {
-        return Optional.empty();
+        Optional<RestingOrder> removed = Optional.ofNullable(ordersById.remove(orderId));
+        removed.ifPresent(order -> ordersOf(order.terms().side()).remove(order));
+        return removed;
     }
 
     private NavigableSet<RestingOrder> ordersOf(Side side) {
