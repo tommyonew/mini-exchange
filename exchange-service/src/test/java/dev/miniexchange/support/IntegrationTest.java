@@ -59,7 +59,7 @@ public abstract class IntegrationTest {
      * It keeps the id counters: Kafka may still hold a message with an id of an earlier test (trap T16).
      */
     @BeforeEach
-    void reset() {
+    final void reset() {
         clock.set(TestClock.START);
         jdbc.execute("""
                 TRUNCATE account, deposit, orders, outbox, processed_event, trade, ledger_txn, ledger_entry, balance
