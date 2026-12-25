@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.application.port.out.PostLedgerPort;
 import dev.miniexchange.domain.exception.InsufficientFundsException;
+import dev.miniexchange.domain.ledger.Bucket;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.ledger.Posting;
+import dev.miniexchange.domain.ledger.PostingKind;
+import dev.miniexchange.domain.ledger.PostingLine;
 import dev.miniexchange.domain.ledger.Postings;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
@@ -28,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -115,6 +119,22 @@ class LedgerIT extends IntegrationTest {
         return Stream.of(
                 Named.of("one rupiah is missing", Postings.hold(1, buy(ALICE, 9_100, 100))),
                 Named.of("nothing is held", Postings.release(1, buy(ALICE, 9_100, 100), 1)));
+    }
+
+    /** Only the two changes of Alice do not fit together. Without the check, the sum would wrap around to -2. */
+    @ParameterizedTest
+    @EnumSource(Bucket.class)
+    void should_refuse_when_changes_do_not_fit_in_a_long(Bucket bucket) {
+        Posting first = new Posting(PostingKind.TRADE, "TRADE:0:1:1", List.of(
+                new PostingLine(ALICE, "IDR", bucket, Long.MAX_VALUE),
+                new PostingLine(0, "IDR", Bucket.AVAILABLE, -Long.MAX_VALUE)));
+        Posting second = new Posting(PostingKind.TRADE, "TRADE:0:1:2", List.of(
+                new PostingLine(ALICE, "IDR", bucket, Long.MAX_VALUE),
+                new PostingLine(BOB, "IDR", Bucket.AVAILABLE, -Long.MAX_VALUE)));
+
+        assertThatThrownBy(() -> post(first, second)).isInstanceOf(ArithmeticException.class);
+
+        assertNothingIsStored();
     }
 
     @Test
