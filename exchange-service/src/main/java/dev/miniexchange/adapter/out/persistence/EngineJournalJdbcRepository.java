@@ -38,6 +38,15 @@ public class EngineJournalJdbcRepository implements EngineJournalPort {
             WHERE o.id = n.id;
             """;
 
+    private static final String SAVE_TRADES = """
+            INSERT INTO trade (partition_id, seq, fill_no, symbol, maker_order_id, taker_order_id, price, quantity,
+                               executed_at)
+            SELECT :partitionId, t.seq, t.fill_no, t.symbol, t.maker, t.taker, t.price, t.quantity, :now
+            FROM unnest(:seqs::bigint[], :fillNos::int[], :symbols::text[], :makers::bigint[], :takers::bigint[],
+                        :prices::bigint[], :quantities::bigint[])
+              AS t(seq, fill_no, symbol, maker, taker, price, quantity);
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     @Override
@@ -73,6 +82,18 @@ public class EngineJournalJdbcRepository implements EngineJournalPort {
 
     @Override
     public void saveTrades(List<Trade> trades, Instant at) {
+        // One engine makes all trades of a batch, so they all have the same partition.
+        int partitionId = trades.get(0).partitionId();
+        jdbc.update(SAVE_TRADES, Map.of(
+                "partitionId", partitionId,
+                "seqs", longs(trades, Trade::seq),
+                "fillNos", trades.stream().map(Trade::fillNo).toArray(Integer[]::new),
+                "symbols", trades.stream().map(Trade::symbol).toArray(String[]::new),
+                "makers", longs(trades, Trade::makerOrderId),
+                "takers", longs(trades, Trade::takerOrderId),
+                "prices", longs(trades, Trade::price),
+                "quantities", longs(trades, Trade::quantity),
+                "now", Timestamp.from(at)));
     }
 
     private static <T> Long[] longs(List<T> rows, Function<T, Long> column) {
