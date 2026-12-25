@@ -12,8 +12,10 @@ final class OrderBook {
     private static final Comparator<RestingOrder> LOWEST_PRICE =
             Comparator.comparingLong(order -> order.terms().limitPrice());
 
-    private final NavigableSet<RestingOrder> buys = new TreeSet<>(LOWEST_PRICE.reversed());
-    private final NavigableSet<RestingOrder> sells = new TreeSet<>(LOWEST_PRICE);
+    private final NavigableSet<RestingOrder> buys =
+            new TreeSet<>(LOWEST_PRICE.reversed().thenComparingLong(RestingOrder::seq));
+    private final NavigableSet<RestingOrder> sells =
+            new TreeSet<>(LOWEST_PRICE.thenComparingLong(RestingOrder::seq));
 
     /** The order that trades first: the best price, and at one price the lowest sequence number. */
     Optional<RestingOrder> best(Side side) {
