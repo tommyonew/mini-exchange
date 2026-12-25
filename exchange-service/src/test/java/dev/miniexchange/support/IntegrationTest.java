@@ -1,8 +1,17 @@
 package dev.miniexchange.support;
 
 import dev.miniexchange.ExchangeApplication;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -11,6 +20,7 @@ import org.testcontainers.lifecycle.Startables;
 
 /** The base class of every *IT: the whole service with a real PostgreSQL and a real Kafka. */
 @SpringBootTest(classes = ExchangeApplication.class, webEnvironment = WebEnvironment.RANDOM_PORT)
+@Import(IntegrationTest.TestClock.class)
 public abstract class IntegrationTest {
 
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.16");
@@ -21,11 +31,50 @@ public abstract class IntegrationTest {
         Startables.deepStart(POSTGRES, KAFKA).join();
     }
 
+    /** The clock of the service. It starts at the same time in every test. */
+    @Autowired
+    protected TestClock clock;
+
+    @Autowired
+    protected JdbcTemplate jdbc;
+
     @DynamicPropertySource
     static void useContainers(DynamicPropertyRegistry properties) {
         properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+    }
+
+    @BeforeEach
+    void reset() {
+    }
+
+    /** Stands still until a test sets it. */
+    @Primary
+    public static class TestClock extends Clock {
+
+        private static final Instant START = Instant.parse("2026-12-25T03:00:00.123456Z");
+
+        private volatile Instant now = START;
+
+        public void set(Instant time) {
+            now = time;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            throw new UnsupportedOperationException("The service uses UTC only");
+        }
     }
 }
