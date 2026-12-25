@@ -1,16 +1,31 @@
 package dev.miniexchange.domain.matching;
 
 import dev.miniexchange.domain.order.Side;
+import java.util.Comparator;
+import java.util.NavigableSet;
 import java.util.Optional;
+import java.util.TreeSet;
 
 /** The open orders of one symbol. It keeps them in the order of rule M2 of section 3.2 and makes no trades. */
 final class OrderBook {
 
+    private static final Comparator<RestingOrder> LOWEST_PRICE =
+            Comparator.comparingLong(order -> order.terms().limitPrice());
+
+    private final NavigableSet<RestingOrder> buys = new TreeSet<>(LOWEST_PRICE.reversed());
+    private final NavigableSet<RestingOrder> sells = new TreeSet<>(LOWEST_PRICE);
+
     /** The order that trades first: the best price, and at one price the lowest sequence number. */
     Optional<RestingOrder> best(Side side) {
-        return Optional.empty();
+        NavigableSet<RestingOrder> orders = ordersOf(side);
+        return orders.isEmpty() ? Optional.empty() : Optional.of(orders.first());
     }
 
     void rest(RestingOrder order) {
+        ordersOf(order.terms().side()).add(order);
+    }
+
+    private NavigableSet<RestingOrder> ordersOf(Side side) {
+        return side == Side.BUY ? buys : sells;
     }
 }
