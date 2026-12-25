@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.application.port.in.DepositUseCase;
 import dev.miniexchange.domain.exception.DepositIdReusedException;
+import dev.miniexchange.domain.exception.SymbolNotFoundException;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.support.IntegrationTest;
 import java.time.Duration;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -127,6 +129,19 @@ class DepositIT extends IntegrationTest {
                 .toList();
         assertThat(answers).allSatisfy(answer -> assertThat(answer).succeedsWithin(Duration.ofSeconds(10)));
         return answers;
+    }
+
+    /** The account is new, and it stays unknown. */
+    @ParameterizedTest
+    @ValueSource(strings = {"NOPE", "alfa", "idr", "IDR ", ""})
+    void should_fail_when_asset_is_unknown(String asset) {
+        assertThatThrownBy(() -> deposits.execute(new Deposit("d-1", 7, asset, 1_000_000)))
+                .isInstanceOf(SymbolNotFoundException.class);
+
+        assertThat(accounts()).isEmpty();
+        assertThat(storedDeposits()).isEmpty();
+        assertThat(ledger()).isEmpty();
+        assertThat(balances()).isEmpty();
     }
 
     private void assertOnlyTheFirstDepositIsStored() {
