@@ -3,6 +3,7 @@ package dev.miniexchange.domain.ledger;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.domain.order.Trade;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Builds the postings of section 3.4. Their lines have the order of its table. */
@@ -37,7 +38,19 @@ public final class Postings {
     }
 
     public static Posting trade(Trade trade, OrderTerms buyer, OrderTerms seller) {
-        return null;
+        long quantity = trade.quantity();
+        long paid = Math.multiplyExact(trade.price(), quantity);
+        long saved = Math.multiplyExact(Math.subtractExact(buyer.limitPrice(), trade.price()), quantity);
+        List<PostingLine> lines = new ArrayList<>(List.of(
+                new PostingLine(buyer.accountId(), CASH, Bucket.HELD, -heldAmount(buyer, quantity)),
+                new PostingLine(seller.accountId(), CASH, Bucket.AVAILABLE, paid),
+                new PostingLine(seller.accountId(), trade.symbol(), Bucket.HELD, -quantity),
+                new PostingLine(buyer.accountId(), trade.symbol(), Bucket.AVAILABLE, quantity)));
+        if (saved != 0) {
+            lines.add(new PostingLine(buyer.accountId(), CASH, Bucket.AVAILABLE, saved));
+        }
+        String ref = "TRADE:" + trade.partitionId() + ":" + trade.seq() + ":" + trade.fillNo();
+        return new Posting(PostingKind.TRADE, ref, lines);
     }
 
     private static String heldAsset(OrderTerms terms) {
