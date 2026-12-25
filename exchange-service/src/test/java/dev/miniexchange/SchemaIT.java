@@ -86,6 +86,69 @@ class SchemaIT extends IntegrationTest {
         assertThat(rows(table)).isNotEmpty().isEqualTo(before);
     }
 
+    @Test
+    void should_refuse_second_order_when_client_order_id_repeats() {
+        insertOrder(7, "a");
+        insertOrder(7, "b");
+        insertOrder(8, "a");
+
+        assertThatThrownBy(() -> insertOrder(7, "a")).hasMessageContaining("uq_orders_client_id");
+
+        assertThat(rows("orders")).hasSize(3);
+    }
+
+    @Test
+    void should_refuse_second_trade_when_same_two_orders_meet_again() {
+        long maker = insertOrder(7, "maker");
+        long otherMaker = insertOrder(7, "other-maker");
+        long taker = insertOrder(8, "taker");
+        insertTrade(1, maker, taker);
+        insertTrade(2, otherMaker, taker);
+
+        assertThatThrownBy(() -> insertTrade(3, maker, taker)).hasMessageContaining("uq_trade_pair");
+
+        assertThat(rows("trade")).extracting(trade -> trade.get("seq")).containsExactly(1L, 2L);
+    }
+
+    /** The order asks for 10 shares. */
+    @ParameterizedTest
+    @CsvSource({
+        "ACCEPTED,         ,  1",
+        "OPEN,             1, 1",
+        "PARTIALLY_FILLED, 1, 0",
+        "PARTIALLY_FILLED, 1, 10",
+        "FILLED,           1, 9",
+        "FILLED,           1, 11",
+        "CANCELLED,        1, -1",
+        "CANCELLED,        1, 10"})
+    void should_refuse_status_when_filled_quantity_does_not_fit(String status, Long engineSeq, long filledQuantity) {
+        insertOrder(7, "a");
+
+        assertThatThrownBy(() -> updateOrder(status, engineSeq, filledQuantity))
+                .hasMessageContaining("ck_orders_status");
+
+        assertThat(rows("orders")).singleElement()
+                .extracting("status", "engine_seq", "filled_quantity").containsExactly("ACCEPTED", null, 0L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "OPEN,             1, 0",
+        "PARTIALLY_FILLED, 1, 1",
+        "PARTIALLY_FILLED, 1, 9",
+        "FILLED,           1, 10",
+        "CANCELLED,        1, 0",
+        "CANCELLED,        1, 9"})
+    void should_accept_status_when_filled_quantity_fits(String status, Long engineSeq, long filledQuantity) {
+        insertOrder(7, "a");
+
+        assertThatCode(() -> updateOrder(status, engineSeq, filledQuantity)).doesNotThrowAnyException();
+
+        assertThat(rows("orders")).singleElement()
+                .extracting("status", "engine_seq", "filled_quantity")
+                .containsExactly(status, engineSeq, filledQuantity);
+    }
+
     private List<Map<String, Object>> rows(String table) {
         return jdbc.queryForList("SELECT * FROM " + table);
     }
@@ -103,6 +166,11 @@ class SchemaIT extends IntegrationTest {
                 INSERT INTO orders (account_id, client_order_id, symbol, side, limit_price, quantity, accepted_at)
                 VALUES (?, ?, 'ALFA', 'BUY', 9100, 10, now()) RETURNING id
                 """, Long.class, accountId, clientOrderId);
+    }
+
+    private void updateOrder(String status, Long engineSeq, long filledQuantity) {
+        jdbc.update("UPDATE orders SET status = ?, engine_seq = ?, filled_quantity = ?",
+                status, engineSeq, filledQuantity);
     }
 
     private void insertTrade(long seq, long makerOrderId, long takerOrderId) {
