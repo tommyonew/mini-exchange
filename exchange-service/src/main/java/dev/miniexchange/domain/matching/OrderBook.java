@@ -33,6 +33,10 @@ final class OrderBook {
 
     /** Fills a part of the order or all of it. A full order leaves the book, any other keeps its place. */
     void fill(RestingOrder order, long quantity) {
+        order.fill(quantity);
+        if (order.openQuantity() == 0) {
+            remove(order.orderId());
+        }
     }
 
     /** Takes the order out of the book. Finds nothing when the order is not in this book. */
