@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 class LedgerIT extends IntegrationTest {
@@ -91,6 +92,14 @@ class LedgerIT extends IntegrationTest {
                 "7 IDR 1000000 0");
     }
 
+    @Test
+    void should_refuse_when_no_transaction_is_active() {
+        assertThatThrownBy(() -> ledger.post(List.of(deposit("d-1", ALICE, "IDR", 1_000_000)), AT))
+                .isInstanceOf(IllegalTransactionStateException.class);
+
+        assertNothingIsStored();
+    }
+
     private void post(Posting... postings) {
         transaction.executeWithoutResult(status -> ledger.post(List.of(postings), AT));
     }
@@ -101,6 +110,12 @@ class LedgerIT extends IntegrationTest {
 
     private static OrderTerms buy(long accountId, long limitPrice, long quantity) {
         return new OrderTerms(accountId, "ALFA", Side.BUY, limitPrice, quantity);
+    }
+
+    private void assertNothingIsStored() {
+        assertThat(transactions()).isEmpty();
+        assertThat(lines()).isEmpty();
+        assertThat(balances()).isEmpty();
     }
 
     private List<String> transactions() {
