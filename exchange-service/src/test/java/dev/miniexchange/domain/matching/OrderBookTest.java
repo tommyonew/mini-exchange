@@ -1,6 +1,7 @@
 package dev.miniexchange.domain.matching;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
@@ -51,6 +52,28 @@ class OrderBookTest {
             book.rest(order(11, Side.BUY, 9_000, 1));
 
             assertThat(bestId(Side.SELL)).isEmpty();
+        }
+    }
+
+    @Nested
+    class Rest {
+
+        @Test
+        void should_refuse_order_when_its_id_is_in_the_book() {
+            book.rest(order(11, Side.BUY, 9_000, 1));
+
+            assertThatIllegalStateException()
+                    .isThrownBy(() -> book.rest(order(11, Side.SELL, 9_100, 2)))
+                    .withMessageContaining("11");
+        }
+
+        @Test
+        void should_refuse_order_when_its_place_in_the_queue_is_taken() {
+            book.rest(order(11, Side.BUY, 9_000, 1));
+
+            assertThatIllegalStateException()
+                    .isThrownBy(() -> book.rest(order(12, Side.BUY, 9_000, 1)))
+                    .withMessageContaining("12");
         }
     }
 
