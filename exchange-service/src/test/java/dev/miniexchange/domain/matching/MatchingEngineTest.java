@@ -77,6 +77,59 @@ class MatchingEngineTest {
         }
 
         @Test
+        void should_rest_the_remainder_when_maker_is_smaller() {
+            engine.apply(List.of(sell(12, 9_000, 40)), 41);
+
+            EngineResult result = engine.apply(List.of(buy(11, 9_100, 100)), 42);
+
+            assertThat(result.trades()).containsExactly(new Trade(3, 42, 1, "IOTA", 12, 11, 9_000, 40));
+            assertThat(result.orderChanges()).containsExactlyInAnyOrder(
+                    new OrderChange(12, OrderStatus.FILLED, 40, 41),
+                    new OrderChange(11, OrderStatus.PARTIALLY_FILLED, 40, 42));
+            assertThat(engine.apply(List.of(sell(13, 9_100, 60)), 43).orderChanges()).containsExactlyInAnyOrder(
+                    new OrderChange(11, OrderStatus.FILLED, 100, 42),
+                    new OrderChange(13, OrderStatus.FILLED, 60, 43));
+        }
+
+        @Test
+        void should_leave_the_rest_of_the_maker_in_the_book_when_taker_is_smaller() {
+            engine.apply(List.of(buy(12, 9_100, 100)), 41);
+
+            EngineResult result = engine.apply(List.of(sell(11, 9_000, 40)), 42);
+
+            assertThat(result.trades()).containsExactly(new Trade(3, 42, 1, "IOTA", 12, 11, 9_100, 40));
+            assertThat(result.orderChanges()).containsExactlyInAnyOrder(
+                    new OrderChange(12, OrderStatus.PARTIALLY_FILLED, 40, 41),
+                    new OrderChange(11, OrderStatus.FILLED, 40, 42));
+            assertThat(engine.apply(List.of(sell(13, 9_100, 100)), 43).trades())
+                    .containsExactly(new Trade(3, 43, 1, "IOTA", 12, 13, 9_100, 60));
+        }
+
+        @Test
+        void should_take_makers_in_price_then_time_order_when_taker_is_large() {
+            engine.apply(List.of(sell(14, 9_050, 10), sell(13, 9_000, 20), sell(12, 9_050, 30),
+                    sell(11, 9_101, 40)), 41);
+
+            EngineResult result = engine.apply(List.of(buy(15, 9_100, 100)), 45);
+
+            assertThat(result.trades()).extracting(Trade::makerOrderId, Trade::price, Trade::quantity)
+                    .containsExactly(tuple(13L, 9_000L, 20L), tuple(14L, 9_050L, 10L), tuple(12L, 9_050L, 30L));
+            assertThat(result.orderChanges()).contains(new OrderChange(15, OrderStatus.PARTIALLY_FILLED, 60, 45));
+        }
+
+        @Test
+        void should_number_fills_from_one() {
+            engine.apply(List.of(sell(13, 9_000, 10), sell(12, 9_000, 10), sell(11, 9_000, 10)), 41);
+
+            EngineResult result = engine.apply(List.of(buy(15, 9_000, 20), buy(14, 9_000, 10)), 44);
+
+            assertThat(result.trades()).extracting(Trade::seq, Trade::fillNo)
+                    .containsExactly(tuple(44L, 1), tuple(44L, 2), tuple(45L, 1));
+            assertThat(result.postings()).extracting(Posting::ref)
+                    .containsExactly("TRADE:3:44:1", "TRADE:3:44:2", "TRADE:3:45:1");
+        }
+
+        @Test
         void should_keep_the_number_of_the_maker_when_it_trades() {
             engine.apply(List.of(sell(12, 9_000, 100)), 41);
 
