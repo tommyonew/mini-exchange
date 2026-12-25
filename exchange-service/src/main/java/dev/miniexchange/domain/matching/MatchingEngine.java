@@ -37,18 +37,25 @@ public final class MatchingEngine {
 
     private void place(OrderCommand.Place place, long seq, EngineResultBuilder result) {
         OrderTerms taker = place.terms();
+        long filled = 0;
+        int fillNo = 0;
         Optional<RestingOrder> match = bestMatch(taker);
-        if (match.isPresent()) {
+        while (match.isPresent() && filled < taker.quantity()) {
             RestingOrder maker = match.get();
-            result.addTrade(new Trade(partitionId, seq, 1, taker.symbol(), maker.orderId(), place.orderId(),
-                    maker.terms().limitPrice(), taker.quantity()), taker, maker.terms());
-            book.fill(maker, taker.quantity());
-            result.addChange(new OrderChange(maker.orderId(), OrderStatus.FILLED, maker.filledQuantity(), maker.seq()));
-            result.addChange(new OrderChange(place.orderId(), OrderStatus.FILLED, taker.quantity(), seq));
-        } else {
-            book.rest(new RestingOrder(place.orderId(), taker, 0, seq));
-            result.addChange(new OrderChange(place.orderId(), OrderStatus.OPEN, 0, seq));
+            long quantity = Math.min(taker.quantity() - filled, maker.openQuantity());
+            filled += quantity;
+            fillNo++;
+            result.addTrade(new Trade(partitionId, seq, fillNo, taker.symbol(), maker.orderId(), place.orderId(),
+                    maker.terms().limitPrice(), quantity), taker, maker.terms());
+            book.fill(maker, quantity);
+            result.addChange(changeOf(maker));
+            match = bestMatch(taker);
         }
+        RestingOrder rest = new RestingOrder(place.orderId(), taker, filled, seq);
+        if (rest.openQuantity() > 0) {
+            book.rest(rest);
+        }
+        result.addChange(changeOf(rest));
     }
 
     /** The best order of the other side, if the buyer pays at least what the seller asks. */
@@ -56,5 +63,15 @@ public final class MatchingEngine {
         return taker.side() == Side.BUY
                 ? book.best(Side.SELL).filter(maker -> maker.terms().limitPrice() <= taker.limitPrice())
                 : book.best(Side.BUY).filter(maker -> maker.terms().limitPrice() >= taker.limitPrice());
+    }
+
+    private static OrderChange changeOf(RestingOrder order) {
+        OrderStatus status = OrderStatus.PARTIALLY_FILLED;
+        if (order.openQuantity() == 0) {
+            status = OrderStatus.FILLED;
+        } else if (order.filledQuantity() == 0) {
+            status = OrderStatus.OPEN;
+        }
+        return new OrderChange(order.orderId(), status, order.filledQuantity(), order.seq());
     }
 }
