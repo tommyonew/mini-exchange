@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Matches the orders of one partition by rules M1 to M5 and M7 of section 3.2. Equal commands give equal results. */
+/** Matches the orders of one partition by rules M1 to M7 of section 3.2. The same commands give the same result. */
 public final class MatchingEngine {
 
     private final int partitionId;
@@ -51,6 +51,11 @@ public final class MatchingEngine {
         Optional<RestingOrder> match = bestMatch(book, taker);
         while (match.isPresent() && filled < taker.quantity()) {
             RestingOrder maker = match.get();
+            if (maker.terms().accountId() == taker.accountId()) {
+                // Rule M6. It does not look for a maker behind this one, because that would skip the best price.
+                result.addCancel(new RestingOrder(place.orderId(), taker, filled, seq));
+                return;
+            }
             long quantity = Math.min(taker.quantity() - filled, maker.openQuantity());
             filled = Math.addExact(filled, quantity);
             fillNo++;
