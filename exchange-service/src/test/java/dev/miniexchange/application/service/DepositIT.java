@@ -4,10 +4,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.application.port.in.DepositUseCase;
+import dev.miniexchange.domain.exception.DepositIdReusedException;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.support.IntegrationTest;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -15,9 +29,20 @@ import org.springframework.dao.DuplicateKeyException;
 class DepositIT extends IntegrationTest {
 
     private static final Deposit DEPOSIT = new Deposit("d-1", 7, "IDR", 1_000_000);
+    private static final Instant LATER = Instant.parse("2026-12-25T04:00:00Z");
+
+    private static final int ROUNDS = 50;
+    private static final int THREADS = 10;
+
+    private final ExecutorService threads = Executors.newFixedThreadPool(THREADS);
 
     @Autowired
     private DepositUseCase deposits;
+
+    @AfterEach
+    void stopThreads() {
+        threads.shutdownNow();
+    }
 
     @Test
     void should_store_deposit_and_balance_when_new() {
@@ -39,6 +64,69 @@ class DepositIT extends IntegrationTest {
         assertThat(storedDeposits()).isEmpty();
         assertThat(ledger()).containsExactly("DEPOSIT:d-1 DEPOSIT 2026-01-01 00:00:00");
         assertThat(balances()).isEmpty();
+    }
+
+    @Test
+    void should_change_nothing_when_same_deposit_repeats() {
+        deposits.execute(DEPOSIT);
+        clock.set(LATER);
+
+        assertThat(deposits.execute(DEPOSIT)).isFalse();
+
+        assertOnlyTheFirstDepositIsStored();
+    }
+
+    @ParameterizedTest
+    @MethodSource("depositsWithTheSameId")
+    void should_fail_when_deposit_id_has_other_content(Deposit other) {
+        deposits.execute(DEPOSIT);
+        clock.set(LATER);
+
+        assertThatThrownBy(() -> deposits.execute(other))
+                .isInstanceOf(DepositIdReusedException.class)
+                .hasMessageContaining("d-1");
+
+        assertOnlyTheFirstDepositIsStored();
+    }
+
+    static Stream<Named<Deposit>> depositsWithTheSameId() {
+        return Stream.of(
+                Named.of("another account", new Deposit("d-1", 8, "IDR", 1_000_000)),
+                Named.of("another asset", new Deposit("d-1", 7, "ALFA", 1_000_000)),
+                Named.of("another amount", new Deposit("d-1", 7, "IDR", 1_000_001)));
+    }
+
+    /** Every round has a new account, so the threads also meet when they open it. */
+    @Test
+    void should_deposit_once_when_ten_threads_send_the_same_id() {
+        for (int round = 1; round <= ROUNDS; round++) {
+            Deposit deposit = new Deposit("d-" + round, 100 + round, "IDR", 500);
+
+            assertThat(sendTogether(deposit))
+                    .as("answers of round %d", round)
+                    .extracting(Future::get)
+                    .containsExactlyInAnyOrder(
+                            true, false, false, false, false, false, false, false, false, false);
+        }
+
+        assertThat(accounts()).hasSize(50);
+        assertThat(storedDeposits()).hasSize(50);
+        assertThat(ledger()).hasSize(100);
+        assertThat(balances()).hasSize(51).first().isEqualTo("0 IDR -25000 0");
+        assertThat(balances()).filteredOn(balance -> balance.endsWith(" IDR 500 0")).hasSize(50);
+    }
+
+    /** Starts all threads at the same moment and waits until each one has an answer. */
+    private List<Future<Boolean>> sendTogether(Deposit deposit) {
+        CyclicBarrier start = new CyclicBarrier(THREADS);
+        List<Future<Boolean>> answers = IntStream.range(0, THREADS)
+                .mapToObj(thread -> threads.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return deposits.execute(deposit);
+                }))
+                .toList();
+        assertThat(answers).allSatisfy(answer -> assertThat(answer).succeedsWithin(Duration.ofSeconds(10)));
+        return answers;
     }
 
     private void assertOnlyTheFirstDepositIsStored() {
