@@ -1,0 +1,12 @@
+# Nothing runs by itself. Each integration test decides when a job runs.
+spring:
+  kafka:
+    listener:
+      auto-startup: false
+exchange:
+  relay:
+    tick: 1d
+  sweeper:
+    tick: 1d
+  backlog:
+    tick: 1d
