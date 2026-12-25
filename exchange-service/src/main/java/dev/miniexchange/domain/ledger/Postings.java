@@ -28,7 +28,11 @@ public final class Postings {
     }
 
     public static Posting release(long orderId, OrderTerms terms, long openQuantity) {
-        return null;
+        String asset = heldAsset(terms);
+        long amount = heldAmount(terms, openQuantity);
+        return new Posting(PostingKind.RELEASE, "RELEASE:" + orderId, List.of(
+                new PostingLine(terms.accountId(), asset, Bucket.HELD, -amount),
+                new PostingLine(terms.accountId(), asset, Bucket.AVAILABLE, amount)));
     }
 
     private static String heldAsset(OrderTerms terms) {
