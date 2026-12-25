@@ -1,15 +1,33 @@
 package dev.miniexchange.application.service;
 
 import dev.miniexchange.application.port.in.DepositUseCase;
+import dev.miniexchange.application.port.out.PostLedgerPort;
+import dev.miniexchange.application.port.out.SaveDepositPort;
 import dev.miniexchange.domain.ledger.Deposit;
+import dev.miniexchange.domain.ledger.Postings;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Section 4.5. */
 @Service
+@RequiredArgsConstructor
 public class DepositService implements DepositUseCase {
 
+    private final SaveDepositPort deposits;
+    private final PostLedgerPort ledger;
+    private final Clock clock;
+
     @Override
+    @Transactional
     public boolean execute(Deposit deposit) {
-        return false;
+        Instant now = clock.instant();
+        if (deposits.insertIfAbsent(deposit, now)) {
+            ledger.post(List.of(Postings.deposit(deposit)), now);
+        }
+        return true;
     }
 }
