@@ -4,21 +4,28 @@ import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.domain.order.Trade;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
-/** Matches the orders of one partition by rules M1 to M5 of section 3.2. */
+/** Matches the orders of one partition by rules M1 to M5 of section 3.2. The same commands give the same result. */
 public final class MatchingEngine {
 
     private final int partitionId;
-    private final OrderBook book = new OrderBook();
+    private final Map<String, OrderBook> booksBySymbol = new HashMap<>();
 
     private MatchingEngine(int partitionId) {
         this.partitionId = partitionId;
     }
 
     public static MatchingEngine restore(int partitionId, List<LiveOrder> liveOrdersBySeq) {
-        return new MatchingEngine(partitionId);
+        MatchingEngine engine = new MatchingEngine(partitionId);
+        for (LiveOrder live : liveOrdersBySeq) {
+            engine.bookOf(live.terms().symbol())
+                    .rest(new RestingOrder(live.orderId(), live.terms(), live.filledQuantity(), live.seq()));
+        }
+        return engine;
     }
 
     /** The first command gets firstSeq, the next one firstSeq + 1, and so on. */
@@ -37,29 +44,35 @@ public final class MatchingEngine {
 
     private void place(OrderCommand.Place place, long seq, EngineResultBuilder result) {
         OrderTerms taker = place.terms();
+        OrderBook book = bookOf(taker.symbol());
         long filled = 0;
         int fillNo = 0;
-        Optional<RestingOrder> match = bestMatch(taker);
+        Optional<RestingOrder> match = bestMatch(book, taker);
         while (match.isPresent() && filled < taker.quantity()) {
             RestingOrder maker = match.get();
             long quantity = Math.min(taker.quantity() - filled, maker.openQuantity());
-            filled += quantity;
+            filled = Math.addExact(filled, quantity);
             fillNo++;
             result.addTrade(new Trade(partitionId, seq, fillNo, taker.symbol(), maker.orderId(), place.orderId(),
                     maker.terms().limitPrice(), quantity), taker, maker.terms());
             book.fill(maker, quantity);
             result.addChange(changeOf(maker));
-            match = bestMatch(taker);
+            match = bestMatch(book, taker);
         }
         RestingOrder rest = new RestingOrder(place.orderId(), taker, filled, seq);
+        // A full order in the book would stay the best one forever.
         if (rest.openQuantity() > 0) {
             book.rest(rest);
         }
         result.addChange(changeOf(rest));
     }
 
+    private OrderBook bookOf(String symbol) {
+        return booksBySymbol.computeIfAbsent(symbol, newSymbol -> new OrderBook());
+    }
+
     /** The best order of the other side, if the buyer pays at least what the seller asks. */
-    private Optional<RestingOrder> bestMatch(OrderTerms taker) {
+    private static Optional<RestingOrder> bestMatch(OrderBook book, OrderTerms taker) {
         return taker.side() == Side.BUY
                 ? book.best(Side.SELL).filter(maker -> maker.terms().limitPrice() <= taker.limitPrice())
                 : book.best(Side.BUY).filter(maker -> maker.terms().limitPrice() >= taker.limitPrice());
