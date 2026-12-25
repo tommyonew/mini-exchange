@@ -1,6 +1,7 @@
 package dev.miniexchange.domain.ledger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
@@ -59,6 +60,37 @@ class PostingsTest {
             assertThat(posting).isEqualTo(new Posting(PostingKind.HOLD, "HOLD:2", List.of(
                     new PostingLine(ALICE, "IDR", Bucket.AVAILABLE, -910_000),
                     new PostingLine(ALICE, "IDR", Bucket.HELD, 910_000))));
+        }
+    }
+
+    @Nested
+    class Releases {
+
+        @Test
+        void should_release_only_the_open_rest() {
+            Posting posting = Postings.release(2, ALICE_BUYS, 40);
+
+            assertThat(posting).isEqualTo(new Posting(PostingKind.RELEASE, "RELEASE:2", List.of(
+                    new PostingLine(ALICE, "IDR", Bucket.HELD, -364_000),
+                    new PostingLine(ALICE, "IDR", Bucket.AVAILABLE, 364_000))));
+        }
+
+        @Test
+        void should_release_shares_when_side_is_sell() {
+            Posting posting = Postings.release(1, BOB_SELLS, 30);
+
+            assertThat(posting).isEqualTo(new Posting(PostingKind.RELEASE, "RELEASE:1", List.of(
+                    new PostingLine(BOB, "ALFA", Bucket.HELD, -30),
+                    new PostingLine(BOB, "ALFA", Bucket.AVAILABLE, 30))));
+        }
+
+        /** Without a check, 4 times this quantity wraps around to exactly 4. */
+        @Test
+        void should_refuse_release_when_the_amount_does_not_fit_in_a_long() {
+            OrderTerms terms = new OrderTerms(ALICE, "ALFA", Side.BUY, 4, 100);
+
+            assertThatExceptionOfType(ArithmeticException.class)
+                    .isThrownBy(() -> Postings.release(2, terms, 4_611_686_018_427_387_905L));
         }
     }
 }

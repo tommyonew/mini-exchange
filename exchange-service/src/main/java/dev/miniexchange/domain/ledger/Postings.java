@@ -27,6 +27,10 @@ public final class Postings {
                 new PostingLine(terms.accountId(), asset, Bucket.HELD, amount)));
     }
 
+    public static Posting release(long orderId, OrderTerms terms, long openQuantity) {
+        return null;
+    }
+
     private static String heldAsset(OrderTerms terms) {
         return terms.side() == Side.BUY ? CASH : terms.symbol();
     }
