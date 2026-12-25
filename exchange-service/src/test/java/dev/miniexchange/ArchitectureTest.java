@@ -73,7 +73,6 @@ class ArchitectureTest {
     void should_keep_domain_free_of_frameworks() {
         classes().that().resideInAPackage(DOMAIN)
                 .should().onlyDependOnClassesThat().resideInAnyPackage("java..", DOMAIN)
-                .allowEmptyShould(true)
                 .check(CLASSES);
     }
 
@@ -81,16 +80,13 @@ class ArchitectureTest {
     void should_keep_order_and_ledger_unaware_of_later_domain_packages() {
         noClasses().that().resideInAPackage(ORDER)
                 .should().dependOnClassesThat(resideInAPackage(DOMAIN).and(resideOutsideOfPackages(ORDER)))
-                .allowEmptyShould(true)
                 .check(CLASSES);
         noClasses().that().resideInAPackage(LEDGER)
                 .should().dependOnClassesThat(resideInAPackage(DOMAIN).and(resideOutsideOfPackages(ORDER, LEDGER)))
-                .allowEmptyShould(true)
                 .check(CLASSES);
         noClasses().that().resideInAPackage(MATCHING)
                 .should().dependOnClassesThat(
                         resideInAPackage(DOMAIN).and(resideOutsideOfPackages(ORDER, LEDGER, MATCHING)))
-                .allowEmptyShould(true)
                 .check(CLASSES);
     }
 
@@ -98,7 +94,6 @@ class ArchitectureTest {
     void should_have_no_circles_between_domain_packages() {
         slices().matching("dev.miniexchange.domain.(*)..")
                 .should().beFreeOfCycles()
-                .allowEmptyShould(true)
                 .check(CLASSES);
     }
 
