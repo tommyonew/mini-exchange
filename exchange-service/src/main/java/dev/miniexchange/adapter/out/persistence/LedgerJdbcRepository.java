@@ -16,6 +16,8 @@ import java.util.function.ToLongFunction;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** The only writer of the ledger and the balances (section 4.3). */
 @Repository
@@ -59,9 +61,17 @@ public class LedgerJdbcRepository implements PostLedgerPort {
 
     @Override
     public void post(List<Posting> postings, Instant at) {
+        requireTransaction();
         insertTransactions(postings, at);
         insertLines(postings);
         changeBalances(addUpChanges(postings));
+    }
+
+    /** Without a transaction, each statement would commit alone, and half a posting could be stored. */
+    private static void requireTransaction() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalTransactionStateException("The ledger is written only inside a transaction");
+        }
     }
 
     private void insertTransactions(List<Posting> postings, Instant at) {
