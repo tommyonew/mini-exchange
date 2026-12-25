@@ -2,6 +2,7 @@ package dev.miniexchange.domain.matching;
 
 import dev.miniexchange.domain.ledger.Posting;
 import dev.miniexchange.domain.ledger.Postings;
+import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.domain.order.Trade;
@@ -23,6 +24,12 @@ final class EngineResultBuilder {
         postings.add(taker.side() == Side.BUY
                 ? Postings.trade(trade, taker, maker)
                 : Postings.trade(trade, maker, taker));
+    }
+
+    /** A cancelled order always gives back the hold of its open rest, so nobody can add one without the other. */
+    void addCancel(RestingOrder order) {
+        addChange(new OrderChange(order.orderId(), OrderStatus.CANCELLED, order.filledQuantity(), order.seq()));
+        postings.add(Postings.release(order.orderId(), order.terms(), order.openQuantity()));
     }
 
     /** A later change of the same order replaces the earlier one. */

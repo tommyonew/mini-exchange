@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Matches the orders of one partition by rules M1 to M5 of section 3.2. The same commands give the same result. */
+/** Matches the orders of one partition by rules M1 to M5 and M7 of section 3.2. Equal commands give equal results. */
 public final class MatchingEngine {
 
     private final int partitionId;
@@ -35,8 +35,10 @@ public final class MatchingEngine {
         for (OrderCommand command : commands) {
             if (command instanceof OrderCommand.Place place) {
                 place(place, seq, result);
-                seq++;
+            } else {
+                cancel(command.orderId(), result);
             }
+            seq++;
         }
         return result.build();
     }
@@ -64,6 +66,13 @@ public final class MatchingEngine {
             book.rest(placed);
         }
         result.addChange(changeOf(placed));
+    }
+
+    /** A cancel has no symbol. An order is in one book at most, so the order of the books does not matter. */
+    private void cancel(long orderId, EngineResultBuilder result) {
+        for (OrderBook book : booksBySymbol.values()) {
+            book.remove(orderId).ifPresent(result::addCancel);
+        }
     }
 
     private OrderBook bookOf(String symbol) {
