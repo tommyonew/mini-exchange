@@ -141,7 +141,7 @@ class OrderPublicControllerTest {
     @Nested
     class Cancel {
 
-        /** The order is read after the cancel is stored. So the reply shows a state that is not older than the cancel. */
+        /** The order is read after the cancel is stored. So the reply is never older than the cancel. */
         @Test
         void should_return_202_when_cancel_is_stored() {
             given(requestCancel.execute(123)).willReturn(CancelOutcome.STORED);
