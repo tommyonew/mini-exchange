@@ -120,14 +120,14 @@ public final class TrafficClient implements AutoCloseable {
         int number = journal.write(request);
         Reply reply = new Unknown("The client failed");
         try {
-            reply = exchange(request);
+            reply = waitForReply(request);
         } finally {
             journal.write(number, reply);
         }
         return reply;
     }
 
-    private Reply exchange(Request request) throws InterruptedException {
+    private Reply waitForReply(Request request) throws InterruptedException {
         CompletableFuture<HttpResponse<String>> answer = http.sendAsync(toHttp(request), BodyHandlers.ofString());
         try {
             return meaningOf(answer.get(timeLimit.toMillis(), TimeUnit.MILLISECONDS));
