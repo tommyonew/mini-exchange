@@ -8,8 +8,12 @@ import org.springframework.kafka.config.TopicBuilder;
 @Configuration
 public class KafkaConfig {
 
+    private static final int PARTITIONS = 4;
+    private static final int REPLICAS = 1;
+
+    /** The service creates this topic when it starts. The name stands only here, so an adapter asks for this bean. */
     @Bean
     NewTopic orderCommandTopic() {
-        return TopicBuilder.name("order-command").build();
+        return TopicBuilder.name("order-command").partitions(PARTITIONS).replicas(REPLICAS).build();
     }
 }
