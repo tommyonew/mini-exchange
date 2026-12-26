@@ -1,12 +1,22 @@
 package dev.miniexchange.adapter.in.web;
 
+import static dev.miniexchange.adapter.in.web.WebTestSetup.assertError;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import dev.miniexchange.application.port.in.DepositUseCase;
+import dev.miniexchange.domain.exception.DepositIdReusedException;
+import dev.miniexchange.domain.exception.ExchangeException;
+import dev.miniexchange.domain.exception.SymbolNotFoundException;
 import dev.miniexchange.domain.ledger.Deposit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -41,6 +51,20 @@ class DepositInternalControllerTest {
 
         assertThat(deposit(DEPOSIT)).hasStatus(200).hasContentType(APPLICATION_JSON)
                 .bodyJson().isStrictlyEqualTo(DEPOSIT);
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void should_return_the_status_of_the_spec(ExchangeException error, int status, String code) {
+        given(deposits.execute(any())).willThrow(error);
+
+        assertError(deposit(DEPOSIT), status, code, "The reason");
+    }
+
+    static Stream<Arguments> should_return_the_status_of_the_spec() {
+        return Stream.of(
+                arguments(new SymbolNotFoundException("The reason"), 404, "SYMBOL_NOT_FOUND"),
+                arguments(new DepositIdReusedException("The reason"), 409, "DEPOSIT_ID_REUSED"));
     }
 
     private MvcTestResult deposit(String json) {
