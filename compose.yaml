@@ -38,8 +38,9 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       # The broker would make a missing topic with one partition.
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-      # There is only one service, so the first start does not wait three seconds for others.
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Enough for the four threads of one service to join together. The default of three seconds makes the first start
+      # slower. So does 0: then the first thread starts alone, and the others wait for its next heartbeat.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 500
       KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
     ports:
       - 127.0.0.1:19092:19092

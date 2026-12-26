@@ -52,7 +52,7 @@ class CrashPointDrill {
     @ParameterizedTest(name = "seed {0}")
     @MethodSource("seeds")
     void should_lose_nothing_when_service_dies_at_K2(long seed) throws Exception {
-        int calls = 400 + new Random(seed).nextInt(400);
+        int calls = 600 + new Random(seed).nextInt(400);
         DrillRound round = new DrillRound("K2", seed, infrastructure);
         try (round) {
             ServiceProcess first = round.startService("--drill.crash.point=K2", "--drill.crash.calls=" + calls);
@@ -64,7 +64,7 @@ class CrashPointDrill {
                     "crash at K2 after " + calls + " new orders, stored are " + orders);
             List<String> stored = findWithHoldAndCommand(request);
             round.prove(stored.size() == 1,
-                    "the request with " + request + " died. Before the restart, its hold, its command and: " + stored);
+                    "died: " + request + ". Stored with hold and command before the restart: " + stored);
 
             round.startService();
             await("a reply for " + request).atMost(LIMIT)
