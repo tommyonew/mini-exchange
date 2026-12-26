@@ -44,9 +44,9 @@ class JournalCheckIT extends IntegrationTest {
 
         assertThat(read().orders()).containsExactlyInAnyOrder(
                 new StoredOrder(buy, new PlaceOrderRequest(7L, "a-1", "ALFA", OrderSide.BUY, 9_100L, 100L),
-                        OrderStatus.ACCEPTED),
+                        OrderStatus.ACCEPTED, false),
                 new StoredOrder(sell, new PlaceOrderRequest(8L, "b-1", "ALFA", OrderSide.SELL, 9_300L, 50L),
-                        OrderStatus.PARTIALLY_FILLED));
+                        OrderStatus.PARTIALLY_FILLED, false));
     }
 
     /**

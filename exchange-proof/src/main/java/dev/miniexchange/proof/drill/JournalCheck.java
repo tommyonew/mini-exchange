@@ -38,7 +38,8 @@ public final class JournalCheck {
     public record Finding(String check, String detail) {
     }
 
-    public record StoredOrder(long orderId, PlaceOrderRequest order, OrderStatus status) {
+    /** The last value says whether the engine has processed a cancel command for the order. */
+    public record StoredOrder(long orderId, PlaceOrderRequest order, OrderStatus status, boolean cancelProcessed) {
     }
 
     /** One moment of the database. It is drained when no command is pending, section 4.7. */
@@ -69,7 +70,7 @@ public final class JournalCheck {
             PlaceOrderRequest order = new PlaceOrderRequest(row.getLong("account_id"),
                     row.getString("client_order_id"), row.getString("symbol"), OrderSide.valueOf(row.getString("side")),
                     row.getLong("limit_price"), row.getLong("quantity"));
-            return new StoredOrder(row.getLong("id"), order, OrderStatus.valueOf(row.getString("status")));
+            return new StoredOrder(row.getLong("id"), order, OrderStatus.valueOf(row.getString("status")), false);
         }
     }
 

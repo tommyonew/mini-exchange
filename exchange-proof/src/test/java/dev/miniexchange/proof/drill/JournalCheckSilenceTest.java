@@ -5,11 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.proof.drill.ClientJournal.Place;
+import dev.miniexchange.proof.drill.ClientJournal.Reply;
 import dev.miniexchange.proof.drill.JournalCheck.Database;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** What a correct service may do must never be reported. And no check gives an answer while it cannot know it. */
 class JournalCheckSilenceTest extends JournalCheckSetup {
@@ -99,9 +102,42 @@ class JournalCheckSilenceTest extends JournalCheckSetup {
 
             assertThat(reported()).isEmpty();
         }
+
+        static Stream<Reply> repliesToACancel() {
+            return Stream.of(stored(5, ORDER), ALREADY_FILLED, BACKLOG_FULL, SERVER_ERROR, NO_REPLY);
+        }
+
+        /** The service may have stored the request before its reply went wrong or got lost. */
+        @ParameterizedTest
+        @MethodSource("repliesToACancel")
+        void should_stay_silent_when_a_client_asked_for_the_cancel(Reply reply) {
+            sent(ORDER, stored(5, ORDER));
+            sentCancel(ORDER, 5, reply);
+            isInDatabaseAfterACancelCommand(5, ORDER, OrderStatus.CANCELLED);
+
+            assertThat(reported()).isEmpty();
+        }
+
+        /** The engine cancelled the order by itself, so there is no cancel command and no request. */
+        @Test
+        void should_stay_silent_when_rule_M6_cancelled_the_order() {
+            sent(ORDER, stored(5, ORDER));
+            isInDatabase(5, ORDER, OrderStatus.CANCELLED);
+
+            assertThat(reported()).isEmpty();
+        }
+
+        /** C7 is only about cancelled orders. By rule M7 this command changed nothing. */
+        @Test
+        void should_stay_silent_when_a_cancel_without_a_request_came_after_the_order_was_filled() {
+            sent(ORDER, stored(5, ORDER));
+            isInDatabaseAfterACancelCommand(5, ORDER, OrderStatus.FILLED);
+
+            assertThat(reported()).isEmpty();
+        }
     }
 
-    /** C4 and C5 speak about the time after draining. The other four hold at any time without traffic. */
+    /** C4 and C5 speak about the time after draining. The other five hold at any time without traffic. */
     @Nested
     class BeforeDraining {
 
@@ -130,6 +166,17 @@ class JournalCheckSilenceTest extends JournalCheckSetup {
             isInDatabase(6, OTHER_ACCOUNT, OrderStatus.OPEN);
 
             assertThat(reportedBeforeDraining()).containsExactly("C3", "C6");
+        }
+
+        /** The command of the second order still waits. That is no reason to be silent about the first one. */
+        @Test
+        void should_report_C7_before_draining() {
+            sent(ORDER, stored(5, ORDER));
+            sent(OTHER_ACCOUNT, stored(6, OTHER_ACCOUNT));
+            isInDatabaseAfterACancelCommand(5, ORDER, OrderStatus.CANCELLED);
+            isInDatabase(6, OTHER_ACCOUNT, OrderStatus.ACCEPTED);
+
+            assertThat(reportedBeforeDraining()).containsExactly("C7");
         }
 
         @Test
