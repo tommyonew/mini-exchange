@@ -31,7 +31,7 @@ public class KafkaConfig {
 
     @Bean
     FixedBackOff orderCommandBackOff() {
-        return new FixedBackOff();
+        return new FixedBackOff(Duration.ofSeconds(1).toMillis(), FixedBackOff.UNLIMITED_ATTEMPTS);
     }
 
     /**
@@ -40,8 +40,7 @@ public class KafkaConfig {
      */
     @Bean
     DefaultErrorHandler orderCommandErrorHandler(BackOff orderCommandBackOff) {
-        DefaultErrorHandler handler = new DefaultErrorHandler(
-                new FixedBackOff(Duration.ofSeconds(1).toMillis(), FixedBackOff.UNLIMITED_ATTEMPTS));
+        DefaultErrorHandler handler = new DefaultErrorHandler(orderCommandBackOff);
         handler.setClassifications(Map.of(), true);
         return handler;
     }
