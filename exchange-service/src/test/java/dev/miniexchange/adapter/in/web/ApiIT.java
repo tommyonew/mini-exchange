@@ -6,6 +6,7 @@ import dev.miniexchange.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.json.BasicJsonTester;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -97,6 +98,31 @@ class ApiIT extends IntegrationTest {
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Long.class)).isZero();
         assertThat(reply.getStatusCode().value()).isEqualTo(406);
+    }
+
+    /** The repeat tells the truth about the first request, and an error keeps its reply. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ISO-8859-1", "UTF-16", "UTF-32", "windows-1252"})
+    void should_answer_the_order_and_its_repeat_when_client_names_another_charset(String charset) {
+        assertReply(post("/internal/api/v1/deposits", DEPOSIT), 201, DEPOSIT);
+        RequestEntity<String> request = RequestEntity.post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON)
+                .header("Accept", "application/json;charset=" + charset).body(ORDER);
+
+        ResponseEntity<String> placed = http.exchange(request, String.class);
+        ResponseEntity<String> repeated = http.exchange(request, String.class);
+        ResponseEntity<String> unknown = http.exchange(RequestEntity.get("/api/v1/orders/0")
+                .header("Accept", "application/json;charset=" + charset).build(), String.class);
+
+        String order = """
+                { "orderId": %d, "accountId": 7, "clientOrderId": "a-1", "symbol": "ALFA", "side": "BUY",
+                  "limitPrice": 9100, "quantity": 100, "filledQuantity": 0, "status": "ACCEPTED",
+                  "acceptedAt": "2026-12-25T03:00:00.123456Z", "processedAt": null }"""
+                .formatted(jdbc.queryForObject("SELECT id FROM orders", Long.class));
+        assertReply(placed, 201, order);
+        assertReply(repeated, 200, order);
+        assertReply(unknown, 404, """
+                { "code": "ORDER_NOT_FOUND", "message": "Order 0 does not exist",
+                  "timestamp": "2026-12-25T03:00:00.123456Z" }""");
     }
 
     private ResponseEntity<String> get(String path) {
