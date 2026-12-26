@@ -63,6 +63,21 @@ class ReplayCommandsIT extends ReplayCheckSetup {
                 processed(1, 0, "ALFA", filledSell, cancelPayload(filledSell, "ALFA"))));
     }
 
+    /** The engine of the other partition does the same with these two commands, so only the partition is wrong. */
+    @Test
+    void should_report_a_difference_when_an_order_was_processed_in_another_partition() {
+        change("UPDATE processed_event SET partition_id = 1 WHERE event_id = ?", "PLACE:" + cancelledSell);
+        change("UPDATE processed_event SET partition_id = 1 WHERE event_id = ?", "CANCEL:" + cancelledSell);
+
+        String place = placePayload(cancelledSell, 9_500);
+        String cancel = cancelPayload(cancelledSell, "ALFA");
+        assertThat(replay.replay()).containsExactly(
+                new Difference("command PLACE:" + cancelledSell, processed(0, 0, "ALFA", cancelledSell, place),
+                        processed(1, 0, "ALFA", cancelledSell, place)),
+                new Difference("command CANCEL:" + cancelledSell, processed(0, 0, "ALFA", cancelledSell, cancel),
+                        processed(1, 0, "ALFA", cancelledSell, cancel)));
+    }
+
     /** Rule M9: the engine must skip this cancel, because it has not seen the order. */
     @Test
     void should_report_a_difference_when_a_cancel_was_processed_before_its_order() {
