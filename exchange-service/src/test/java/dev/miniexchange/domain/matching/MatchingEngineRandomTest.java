@@ -8,11 +8,13 @@ import dev.miniexchange.domain.ledger.Bucket;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.ledger.Posting;
 import dev.miniexchange.domain.ledger.Postings;
+import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.domain.order.Trade;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -94,6 +96,35 @@ class MatchingEngineRandomTest {
                 ledger.apply(posting);
                 assertThat(ledger.totals()).as("after %s", posting).isEqualTo(deposited);
             }
+        });
+    }
+
+    @Test
+    void should_give_the_same_result_when_restored_at_a_random_moment() {
+        List<LiveOrder> restoredOrders = new ArrayList<>();
+        forEachSeed(random -> {
+            List<List<OrderCommand>> batches = cut(randomCommands(random), random);
+            // Not close to the start or the end: the book could be empty, or almost nothing would come after it.
+            int moment = batches.size() / 4 + random.nextInt(batches.size() / 2);
+            EngineRun undisturbed = settleAll(batches.subList(0, moment));
+            EngineRun restored = settleAll(batches.subList(0, moment));
+            restoredOrders.addAll(restored.restoreEngine());
+            for (List<OrderCommand> batch : batches.subList(moment, batches.size())) {
+                assertThat(restored.settle(batch)).as("batch %d, restored after %d", restored.batches, moment)
+                        .isEqualTo(undisturbed.settle(batch));
+            }
+        });
+        assertThat(restoredOrders).hasSizeGreaterThan(10 * SEEDS).anyMatch(order -> order.filledQuantity() > 0);
+    }
+
+    @Test
+    void should_give_the_same_result_when_batches_are_cut_differently() {
+        forEachSeed(random -> {
+            List<OrderCommand> commands = randomCommands(random);
+            // One by one, every second copy comes in a later batch. All together, it comes in the same batch.
+            EngineRun oneByOne = settleAll(commands.stream().map(List::of).toList());
+            assertSameResult(settleAll(cut(commands, random)), oneByOne);
+            assertSameResult(settleAll(List.of(commands)), oneByOne);
         });
     }
 
@@ -186,6 +217,15 @@ class MatchingEngineRandomTest {
         }
     }
 
+    private static void assertSameResult(EngineRun run, EngineRun expected) {
+        assertThat(run.duplicates).as("duplicates").isEqualTo(expected.duplicates);
+        assertThat(run.tooEarly).as("too early").isEqualTo(expected.tooEarly);
+        assertThat(run.processed).as("sequence number of each command").isEqualTo(expected.processed);
+        assertThat(run.trades).as("trades").isEqualTo(expected.trades);
+        assertThat(run.orders).as("last state of each order").isEqualTo(expected.orders);
+        assertThat(run.postingsByRef()).as("postings").isEqualTo(expected.postingsByRef());
+    }
+
     /** One settled batch. The postings are the holds of its new orders and then the postings of the engine. */
     private record Settled(FilteredBatch filtered, EngineResult result, List<Posting> postings) {
     }
@@ -193,10 +233,14 @@ class MatchingEngineRandomTest {
     /** Does TX-1 and TX-2 for one partition. Maps take the place of the tables. */
     private static final class EngineRun {
         private final Map<Long, OrderTerms> terms = new HashMap<>();
+        private final Map<Long, OrderChange> orders = new HashMap<>();
         private final Map<String, Long> processed = new HashMap<>();
         private final List<Posting> postings = new ArrayList<>();
-        private final MatchingEngine engine = MatchingEngine.restore(PARTITION, List.of());
+        private final List<Trade> trades = new ArrayList<>();
+        private MatchingEngine engine = MatchingEngine.restore(PARTITION, List.of());
         private int batches;
+        private int duplicates;
+        private int tooEarly;
 
         private Settled settle(List<OrderCommand> batch) {
             batches++;
@@ -208,6 +252,10 @@ class MatchingEngineRandomTest {
             List<OrderCommand> accepted = filtered.accepted();
             EngineResult result = accepted.isEmpty() ? NO_RESULT : engine.apply(accepted, processed.size() + 1);
             accepted.forEach(command -> processed.put(command.eventId(), processed.size() + 1L));
+            duplicates += filtered.duplicates();
+            tooEarly += filtered.tooEarly();
+            result.orderChanges().forEach(change -> orders.put(change.orderId(), change));
+            trades.addAll(result.trades());
             added.addAll(result.postings());
             postings.addAll(added);
             return new Settled(filtered, result, added);
@@ -221,6 +269,23 @@ class MatchingEngineRandomTest {
                 }
             }
             return holds;
+        }
+
+        /** Builds the engine again as section 4.8 does it: from the last stored state of each order. */
+        private List<LiveOrder> restoreEngine() {
+            List<LiveOrder> liveOrders = orders.values().stream()
+                    .filter(order -> List.of(OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED).contains(order.status()))
+                    .sorted(Comparator.comparing(OrderChange::seq))
+                    .map(order -> new LiveOrder(
+                            order.orderId(), terms.get(order.orderId()), order.filledQuantity(), order.seq()))
+                    .toList();
+            engine = MatchingEngine.restore(PARTITION, liveOrders);
+            return liveOrders;
+        }
+
+        /** Fails when a reference comes twice, as the primary key of ledger_txn does. */
+        private Map<String, Posting> postingsByRef() {
+            return postings.stream().collect(Collectors.toMap(Posting::ref, posting -> posting));
         }
 
         private void assertPriceIsWithinLimits(Trade trade) {
