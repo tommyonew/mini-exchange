@@ -27,6 +27,7 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -42,7 +43,7 @@ import lombok.RequiredArgsConstructor;
  * and the whole reply. The pause is the time before a request is sent again.
  */
 @RequiredArgsConstructor
-public final class TrafficClient {
+public final class TrafficClient implements AutoCloseable {
 
     /** A reply with a missing field is not a reply of the exchange. Otherwise a missing order id would be 0. */
     private static final ObjectMapper JSON = JsonMapper.builder().addModule(new JavaTimeModule())
@@ -58,6 +59,15 @@ public final class TrafficClient {
     private final ClientJournal journal;
     private final Duration timeLimit;
     private final Duration pause;
+
+    /** Each generator gets its own thread. The traffic goes on until close. */
+    public void start(List<OrderGenerator> clients) {
+    }
+
+    /** Ends the traffic. After it no request is under way. */
+    @Override
+    public void close() throws InterruptedException, ExecutionException {
+    }
 
     /** After a missing reply or a 500 it sends the same request again, section 5.2. */
     public Reply send(Request request) throws InterruptedException {
