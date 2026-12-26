@@ -2,6 +2,7 @@ package dev.miniexchange.proof.drill;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
@@ -64,6 +65,29 @@ class InfrastructureCleanupDrill {
 
         assertThat(containers()).as("containers").isEmpty();
         assertThat(commands()).as("commands that still run").isEmpty();
+    }
+
+    /** The start goes on without the JVM. After the removal, it would create the second container. */
+    @Test
+    void should_leave_no_container_when_the_drill_is_killed_during_the_start() throws Exception {
+        Path file = writeFileThatNeeds(Duration.ofSeconds(4));
+        Process drill = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                System.getProperty("java.class.path"), Starter.class.getName(), file.toString())
+                .redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
+        await("the first container").atMost(Duration.ofSeconds(30)).until(() -> containers().size() == 1);
+
+        drill.destroyForcibly();
+
+        await("the end of all commands").atMost(Duration.ofSeconds(30)).until(() -> commands().isEmpty());
+        assertThat(containers()).isEmpty();
+    }
+
+    /** The JVM of a drill that has not got further than its first line. */
+    static class Starter {
+
+        public static void main(String[] file) throws Exception {
+            new Infrastructure(Path.of(file[0]), Duration.ofMinutes(1));
+        }
     }
 
     /** Its data can be the only trace of an error. */
