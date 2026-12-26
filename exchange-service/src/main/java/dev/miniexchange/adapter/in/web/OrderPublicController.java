@@ -8,6 +8,9 @@ import dev.miniexchange.application.port.in.GetOrderUseCase;
 import dev.miniexchange.application.port.in.PlaceOrderResult;
 import dev.miniexchange.application.port.in.PlaceOrderUseCase;
 import dev.miniexchange.application.port.in.RequestCancelUseCase;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +27,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class OrderPublicController {
 
+    private static final String CLIENT_ORDER_ID = "[A-Za-z0-9_-]{1,64}";
+
     private final PlaceOrderUseCase placeOrder;
     private final RequestCancelUseCase requestCancel;
     private final GetOrderUseCase getOrder;
@@ -31,7 +36,7 @@ public class OrderPublicController {
     private final ExchangeWebMapper mapper;
 
     @PostMapping
-    public ResponseEntity<OrderResponse> place(@RequestBody PlaceOrderRequest request) {
+    public ResponseEntity<OrderResponse> place(@Valid @RequestBody PlaceOrderRequest request) {
         PlaceOrderResult result = placeOrder.execute(mapper.toCommand(request));
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(mapper.toResponse(result.order()));
@@ -51,7 +56,8 @@ public class OrderPublicController {
     }
 
     @GetMapping
-    public OrderResponse find(@RequestParam long accountId, @RequestParam String clientOrderId) {
+    public OrderResponse find(@RequestParam @Min(1) long accountId,
+                              @RequestParam @Pattern(regexp = CLIENT_ORDER_ID) String clientOrderId) {
         return mapper.toResponse(findOrder.execute(accountId, clientOrderId));
     }
 }

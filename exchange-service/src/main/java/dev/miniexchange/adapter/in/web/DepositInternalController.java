@@ -4,6 +4,7 @@ import dev.miniexchange.api.DepositRequest;
 import dev.miniexchange.api.DepositResponse;
 import dev.miniexchange.application.port.in.DepositUseCase;
 import dev.miniexchange.domain.ledger.Deposit;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,7 +23,7 @@ public class DepositInternalController {
 
     /** A repeated deposit has the same content as the stored one, so both replies show the request. */
     @PostMapping
-    public ResponseEntity<DepositResponse> deposit(@RequestBody DepositRequest request) {
+    public ResponseEntity<DepositResponse> deposit(@Valid @RequestBody DepositRequest request) {
         Deposit deposit = mapper.toDeposit(request);
         boolean created = deposits.execute(deposit);
         return ResponseEntity.status(created ? HttpStatus.CREATED : HttpStatus.OK).body(mapper.toResponse(deposit));
