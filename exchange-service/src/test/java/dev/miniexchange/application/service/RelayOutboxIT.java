@@ -1,13 +1,22 @@
 package dev.miniexchange.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doCallRealMethod;
 
+import dev.miniexchange.adapter.out.event.OrderCommandKafkaProducer;
 import dev.miniexchange.application.port.in.RelayOutboxUseCase;
+import dev.miniexchange.application.port.out.PublishCommandsPort;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.ExchangeSteps;
 import dev.miniexchange.support.IntegrationTest;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -15,11 +24,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
@@ -27,8 +38,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.kafka.KafkaException;
+import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** The relay of section 4.6 between the real PostgreSQL and the real Kafka. */
@@ -50,7 +67,16 @@ class RelayOutboxIT extends IntegrationTest {
     private ConsumerFactory<String, String> consumers;
 
     @Autowired
-    private KafkaAdmin kafka;
+    private KafkaAdmin admin;
+
+    @Autowired
+    private KafkaTemplate<String, String> kafka;
+
+    @Autowired
+    private ProducerFactory<String, String> producers;
+
+    @MockitoSpyBean
+    private PublishCommandsPort commands;
 
     @BeforeEach
     void openAccounts() {
@@ -136,6 +162,55 @@ class RelayOutboxIT extends IntegrationTest {
         assertThat(relay.execute()).isEqualTo(1);
     }
 
+    /** Kafka refuses every message of this topic. The client cuts its packets and tries again until its time is up. */
+    @Test
+    void should_mark_nothing_when_kafka_does_not_confirm() {
+        fillOutbox(500);
+        NewTopic topic = TopicBuilder.name("never-confirmed").partitions(1).config("max.message.bytes", "1").build();
+        admin.createOrModifyTopics(topic);
+
+        assertThatItFailsInTimeAndMarksNothing(kafka, topic);
+
+        doCallRealMethod().when(commands).publish(any());
+        assertThat(relay.execute()).isEqualTo(500);
+        assertThat(unsentRows()).isZero();
+    }
+
+    /** Each send may block for three seconds. So a full batch must end at its first row. */
+    @Test
+    void should_mark_nothing_when_broker_does_not_answer() throws IOException {
+        fillOutbox(500);
+        ServerSocket silentBroker = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        KafkaTemplate<String, String> toSilentBroker = new KafkaTemplate<>(producers,
+                Map.of("bootstrap.servers", "127.0.0.1:" + silentBroker.getLocalPort()));
+        try (silentBroker) {
+            assertThatItFailsInTimeAndMarksNothing(toSilentBroker, new NewTopic(TOPIC, 4, (short) 1));
+        } finally {
+            toSilentBroker.destroy();
+        }
+    }
+
+    /** Failure K3 of section 5.5. */
+    @Test
+    void should_send_again_when_it_stopped_before_marking() {
+        String payload = payload(place(7, "a-1", "ALFA"));
+        jdbc.execute("ALTER TABLE outbox ADD CONSTRAINT ck_refuse_every_mark CHECK (published_at IS NULL)");
+        try {
+            assertThatThrownBy(relay::execute).isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("ck_refuse_every_mark");
+        } finally {
+            jdbc.execute("ALTER TABLE outbox DROP CONSTRAINT ck_refuse_every_mark");
+        }
+        assertThat(messages()).extracting(ConsumerRecord::value).containsExactly(payload);
+        assertThat(unsentRows()).isEqualTo(1);
+        assertThat(relayLocks()).isZero();
+
+        assertThat(relay.execute()).isEqualTo(1);
+
+        assertThat(messages()).extracting(ConsumerRecord::value).containsExactly(payload, payload);
+        assertThat(unsentRows()).isZero();
+    }
+
     /** Kafka keeps the last number of a producer only when idempotence is on. The number keeps a retry in its place. */
     @Test
     void should_number_the_messages_when_it_sends() throws Exception {
@@ -143,10 +218,32 @@ class RelayOutboxIT extends IntegrationTest {
         relay.execute();
 
         TopicPartition partition = new TopicPartition(TOPIC, 3);
-        try (Admin admin = Admin.create(kafka.getConfigurationProperties())) {
-            assertThat(admin.describeProducers(List.of(partition)).partitionResult(partition).get().activeProducers())
+        try (Admin client = Admin.create(admin.getConfigurationProperties())) {
+            assertThat(client.describeProducers(List.of(partition)).partitionResult(partition).get().activeProducers())
                     .isNotEmpty().allSatisfy(producer -> assertThat(producer.lastSequence()).isNotNegative());
         }
+    }
+
+    /** Section 5.4: at most 3 + 5 seconds, because PostgreSQL ends an idle transaction after 10 seconds. */
+    private void assertThatItFailsInTimeAndMarksNothing(KafkaTemplate<String, String> template, NewTopic topic) {
+        PublishCommandsPort producer =
+                new OrderCommandKafkaProducer(template, topic, Duration.ofSeconds(3), Duration.ofSeconds(5));
+        doAnswer(call -> {
+            producer.publish(call.getArgument(0));
+            return null;
+        }).when(commands).publish(any());
+
+        assertThat(CompletableFuture.supplyAsync(relay::execute)).failsWithin(Duration.ofSeconds(8))
+                .withThrowableOfType(ExecutionException.class).havingCause().isInstanceOf(KafkaException.class);
+
+        assertThat(unsentRows()).isEqualTo(500);
+        assertThat(relayLocks()).isZero();
+        assertThat(messages()).isEmpty();
+    }
+
+    private long relayLocks() {
+        return jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 4201",
+                Long.class);
     }
 
     private long place(long accountId, String clientOrderId, String symbol) {
