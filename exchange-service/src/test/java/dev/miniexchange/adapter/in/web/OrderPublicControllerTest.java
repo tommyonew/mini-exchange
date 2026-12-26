@@ -1,12 +1,14 @@
 package dev.miniexchange.adapter.in.web;
 
 import static dev.miniexchange.adapter.in.web.WebTestSetup.assertError;
+import static dev.miniexchange.adapter.in.web.WebTestSetup.assertUnknown;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import dev.miniexchange.application.port.in.CancelOutcome;
@@ -40,6 +42,7 @@ import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -205,6 +208,73 @@ class OrderPublicControllerTest {
             given(findOrder.execute(anyLong(), any())).willThrow(new OrderNotFoundException("The reason"));
 
             assertError(http.get().uri("/api/v1/orders" + search).exchange(), 404, "ORDER_NOT_FOUND", "The reason");
+        }
+    }
+
+    @Nested
+    class Unexpected {
+
+        private static final RuntimeException DATABASE_IS_DOWN =
+                new DataAccessResourceFailureException("SELECT * FROM orders failed");
+
+        @Test
+        void should_hide_details_when_error_is_unexpected() {
+            given(placeOrder.execute(any())).willThrow(DATABASE_IS_DOWN);
+            given(getOrder.execute(123)).willThrow(DATABASE_IS_DOWN);
+            given(findOrder.execute(7, "a-1")).willThrow(DATABASE_IS_DOWN);
+
+            assertUnknown(place(BUY_REQUEST));
+            assertUnknown(http.get().uri("/api/v1/orders/123").exchange());
+            assertUnknown(http.get().uri("/api/v1/orders?accountId=7&clientOrderId=a-1").exchange());
+        }
+
+        /** The cancel is stored, and only the read after it fails. So the reply may not say that nothing is stored. */
+        @Test
+        void should_return_500_when_order_cannot_be_read_after_the_cancel() {
+            given(requestCancel.execute(123)).willReturn(CancelOutcome.STORED);
+            given(getOrder.execute(123)).willThrow(DATABASE_IS_DOWN);
+
+            assertUnknown(cancel());
+        }
+    }
+
+    /** Requests that fit no endpoint. Spring answers them before a controller is asked. */
+    @Nested
+    class NoEndpoint {
+
+        @Test
+        void should_keep_404_and_405_of_spring() {
+            assertThat(http.get().uri("/api/v1/nothing")).hasStatus(404);
+            assertThat(http.get().uri("/api/v1/orders/123/nothing")).hasStatus(404);
+            assertThat(http.delete().uri("/api/v1/orders/123")).hasStatus(405).hasHeader("Allow", "GET");
+            assertThat(http.get().uri("/api/v1/orders/123/cancel")).hasStatus(405).hasHeader("Allow", "POST");
+        }
+
+        /** A YAML reader comes with springdoc. It does not know the rules of section 5.4 and would cut 9100.7. */
+        @ParameterizedTest
+        @ValueSource(strings = {"text/plain", "application/yaml", "application/x-www-form-urlencoded"})
+        void should_return_415_when_body_is_not_sent_as_json(String type) {
+            assertThat(http.post().uri("/api/v1/orders").header("Content-Type", type).content("""
+                    accountId: 7
+                    clientOrderId: a-1
+                    symbol: ALFA
+                    side: BUY
+                    limitPrice: 9100.7
+                    quantity: 100
+                    """)).hasStatus(415);
+
+            verifyNoInteractions(placeOrder);
+        }
+
+        /** A 4xx reply says that nothing is stored. So Spring has to refuse before the use case runs. */
+        @ParameterizedTest
+        @ValueSource(strings = {"text/plain", "application/yaml", "wrong"})
+        void should_return_406_and_store_nothing_when_client_does_not_accept_json(String type) {
+            assertThat(http.post().uri("/api/v1/orders").header("Accept", type).contentType(APPLICATION_JSON)
+                    .content(BUY_REQUEST)).hasStatus(406);
+            assertThat(http.post().uri("/api/v1/orders/123/cancel").header("Accept", type)).hasStatus(406);
+
+            verifyNoInteractions(placeOrder, requestCancel);
         }
     }
 

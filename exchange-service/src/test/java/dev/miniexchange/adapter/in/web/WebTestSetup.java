@@ -35,6 +35,11 @@ class WebTestSetup {
                 .formatted(code, message));
     }
 
+    /** The reply 500 of section 5.2. It is the same for every error, so it shows nothing of the service. */
+    static void assertUnknown(MvcTestResult reply) {
+        assertError(reply, 500, "INTERNAL_ERROR", "The result is unknown. Send the same request again");
+    }
+
     /** The same request with another value in one field. The value is JSON. */
     static String change(String request, String field, String value) throws JsonProcessingException {
         ObjectNode changed = (ObjectNode) JSON.readTree(request);

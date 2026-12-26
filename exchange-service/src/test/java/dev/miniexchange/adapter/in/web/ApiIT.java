@@ -78,6 +78,27 @@ class ApiIT extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM deposit", Long.class)).isZero();
     }
 
+    /** The reply of a request that fits no endpoint comes from Spring. */
+    @Test
+    void should_keep_the_status_of_spring_when_no_endpoint_fits() {
+        assertThat(get("/api/v1/nothing").getStatusCode().value()).isEqualTo(404);
+        assertThat(http.exchange(RequestEntity.delete("/api/v1/orders/1").build(), String.class).getStatusCode().value())
+                .isEqualTo(405);
+        assertThat(http.exchange(RequestEntity.post("/api/v1/orders").contentType(MediaType.TEXT_PLAIN).body(ORDER),
+                String.class).getStatusCode().value()).isEqualTo(415);
+    }
+
+    @Test
+    void should_store_nothing_when_client_does_not_accept_json() {
+        assertReply(post("/internal/api/v1/deposits", DEPOSIT), 201, DEPOSIT);
+
+        ResponseEntity<String> reply = http.exchange(RequestEntity.post("/api/v1/orders")
+                .contentType(MediaType.APPLICATION_JSON).accept(MediaType.TEXT_PLAIN).body(ORDER), String.class);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Long.class)).isZero();
+        assertThat(reply.getStatusCode().value()).isEqualTo(406);
+    }
+
     private ResponseEntity<String> get(String path) {
         return http.getForEntity(path, String.class);
     }

@@ -1,6 +1,7 @@
 package dev.miniexchange.adapter.in.web;
 
 import static dev.miniexchange.adapter.in.web.WebTestSetup.assertError;
+import static dev.miniexchange.adapter.in.web.WebTestSetup.assertUnknown;
 import static dev.miniexchange.adapter.in.web.WebTestSetup.change;
 import static dev.miniexchange.adapter.in.web.WebTestSetup.remove;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -124,6 +126,24 @@ class DepositInternalControllerTest {
         DEPOSIT + "}", DEPOSIT + DEPOSIT, "{ \"amount\": 1, \"amount\": 2 }"})
     void should_return_400_when_body_is_not_json(String body) {
         assertRefused(body, "The body is missing or is not a valid JSON object");
+    }
+
+    @Test
+    void should_hide_details_when_error_is_unexpected() {
+        given(deposits.execute(any())).willThrow(new DataAccessResourceFailureException("INSERT INTO deposit failed"));
+
+        assertUnknown(deposit(DEPOSIT));
+    }
+
+    /** Spring refuses both before the use case runs, so nothing is stored. */
+    @Test
+    void should_return_415_or_406_and_store_nothing_when_client_does_not_use_json() {
+        assertThat(http.post().uri("/internal/api/v1/deposits").header("Content-Type", "application/yaml")
+                .content("{ depositId: d-1, accountId: 7, asset: IDR, amount: 1000000.7 }")).hasStatus(415);
+        assertThat(http.post().uri("/internal/api/v1/deposits").header("Accept", "text/plain")
+                .contentType(APPLICATION_JSON).content(DEPOSIT)).hasStatus(406);
+
+        verifyNoInteractions(deposits);
     }
 
     private void assertNotAllowed(String json, String field) {

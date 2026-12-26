@@ -1,6 +1,7 @@
 package dev.miniexchange.adapter.in.web;
 
 import static dev.miniexchange.adapter.in.web.WebTestSetup.assertError;
+import static dev.miniexchange.adapter.in.web.WebTestSetup.assertUnknown;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -16,6 +17,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
@@ -60,6 +62,13 @@ class AccountPublicControllerTest {
     @ValueSource(strings = {"abc", "7.5", "9223372036854775808"})
     void should_return_400_when_account_id_is_not_a_number(String accountId) {
         assertNotAllowed(accountId);
+    }
+
+    @Test
+    void should_hide_details_when_error_is_unexpected() {
+        given(getBalances.execute(7)).willThrow(new DataAccessResourceFailureException("SELECT * FROM balance failed"));
+
+        assertUnknown(http.get().uri("/api/v1/accounts/7/balances").exchange());
     }
 
     private void assertNotAllowed(String accountId) {
