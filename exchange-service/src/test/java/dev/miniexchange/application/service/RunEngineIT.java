@@ -3,6 +3,7 @@ package dev.miniexchange.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.list;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
@@ -17,9 +18,16 @@ import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.ExchangeSteps;
 import dev.miniexchange.support.IntegrationTest;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -130,6 +138,25 @@ class RunEngineIT extends IntegrationTest {
         assertThat(balances()).contains("7 ALFA 100 0", "7 IDR 10000 90000", "8 ALFA 0 0", "8 IDR 900000 0");
     }
 
+    /** Trap T18. Without the lock, the two threads would also take the partition from each other. */
+    @RepeatedTest(50)
+    void should_store_each_effect_once_when_two_threads_hold_the_same_batch() {
+        List<OrderCommand> batch = List.of(place(BOB, Side.SELL, 9_000, 100), place(ALICE, Side.BUY, 9_000, 40));
+        CyclicBarrier start = new CyclicBarrier(2);
+        Supplier<BatchOutcome> run = () -> {
+            meet(start);
+            return runEngine.execute(0, batch);
+        };
+
+        CompletableFuture<List<BatchOutcome>> both =
+                CompletableFuture.supplyAsync(run).thenCombine(CompletableFuture.supplyAsync(run), List::of);
+
+        assertThat(both).succeedsWithin(Duration.ofSeconds(10)).asInstanceOf(list(BatchOutcome.class))
+                .containsExactlyInAnyOrder(new BatchOutcome(2, 1, 0, 0), new BatchOutcome(0, 0, 2, 0));
+        assertThat(partition()).isEqualTo("epoch 1, last number 2");
+        assertThat(balances()).contains("7 ALFA 40 0", "7 IDR 640000 0", "8 ALFA 0 60", "8 IDR 360000 0");
+    }
+
     /** Only partitions 0 to 3 exist. The commands must not get lost, so they are not skipped. */
     @Test
     void should_fail_when_partition_is_unknown() {
@@ -159,6 +186,14 @@ class RunEngineIT extends IntegrationTest {
                     "SELECT pg_terminate_backend(?, 5000)", Boolean.class, backend)).thenAccept(ended ->
                     assertThat(ended).as("the connection is lost").isTrue()).join();
         }).doCallRealMethod().when(partitions).advanceSequence(anyInt(), anyLong());
+    }
+
+    private static void meet(CyclicBarrier barrier) {
+        try {
+            barrier.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
+            throw new IllegalStateException("The other thread did not come", e);
+        }
     }
 
     private OrderCommand place(long accountId, Side side, long limitPrice, long quantity) {

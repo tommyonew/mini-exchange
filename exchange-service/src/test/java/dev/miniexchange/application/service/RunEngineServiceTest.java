@@ -22,8 +22,17 @@ import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.domain.order.Trade;
 import dev.miniexchange.support.IntegrationTest.TestClock;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,6 +45,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class RunEngineServiceTest {
 
+    private static final Duration LIMIT = Duration.ofSeconds(5);
     private static final OrderCommand SELL = place(11, Side.SELL);
     private static final OrderCommand BUY = place(12, Side.BUY);
     private static final BatchOutcome ONE_RESTS = new BatchOutcome(1, 0, 0, 0);
@@ -133,6 +143,80 @@ class RunEngineServiceTest {
         service.execute(2, List.of(BUY));
 
         assertThat(settledBatches(1)).extracting(SettleBatchCommand::epoch).containsExactly(7L);
+    }
+
+    /** Trap T18. Each batch waits a moment for the other one. They can only meet when both are inside. */
+    @RepeatedTest(50)
+    void should_run_one_batch_at_a_time_when_two_threads_share_a_partition() {
+        CyclicBarrier start = new CyclicBarrier(2);
+        CyclicBarrier bothInside = new CyclicBarrier(2);
+        AtomicBoolean met = new AtomicBoolean();
+        when(settleBatch.execute(any())).thenAnswer(batch -> {
+            if (meet(bothInside, Duration.ofMillis(20))) {
+                met.set(true);
+            }
+            return ONE_RESTS;
+        });
+        Supplier<BatchOutcome> run = () -> {
+            meet(start, LIMIT);
+            return service.execute(2, List.of(SELL));
+        };
+
+        CompletableFuture<BatchOutcome> first = CompletableFuture.supplyAsync(run);
+        CompletableFuture<BatchOutcome> second = CompletableFuture.supplyAsync(run);
+
+        assertThat(first).succeedsWithin(LIMIT).isEqualTo(ONE_RESTS);
+        assertThat(second).succeedsWithin(LIMIT).isEqualTo(ONE_RESTS);
+        assertThat(met).as("two batches ran at the same time").isFalse();
+        verify(claimPartition).execute(2);
+    }
+
+    /** The batch of partition 0 stays inside until the one of partition 1 has finished. */
+    @Test
+    void should_not_wait_when_threads_use_different_partitions() {
+        CyclicBarrier firstIsInside = new CyclicBarrier(2);
+        CyclicBarrier secondHasFinished = new CyclicBarrier(2);
+        when(settleBatch.execute(any())).thenAnswer(batch -> {
+            if (batch.<SettleBatchCommand>getArgument(0).partitionId() == 0) {
+                meet(firstIsInside, LIMIT);
+                meet(secondHasFinished, LIMIT.multipliedBy(2));
+            }
+            return ONE_RESTS;
+        });
+        CompletableFuture<BatchOutcome> first =
+                CompletableFuture.supplyAsync(() -> service.execute(0, List.of(SELL)));
+        assertThat(meet(firstIsInside, LIMIT)).as("the first batch is inside").isTrue();
+
+        assertThat(CompletableFuture.supplyAsync(() -> service.execute(1, List.of(BUY))))
+                .succeedsWithin(LIMIT).isEqualTo(ONE_RESTS);
+
+        assertThat(first).as("the first batch").isNotDone();
+        assertThat(meet(secondHasFinished, LIMIT)).as("the first batch was still inside").isTrue();
+        assertThat(first).succeedsWithin(LIMIT).isEqualTo(ONE_RESTS);
+    }
+
+    /** The first call fails in the claim, the second one in the batch. A thread can always enter its own lock again. */
+    @Test
+    void should_let_another_thread_in_when_claim_and_batch_failed() {
+        when(claimPartition.execute(2)).thenThrow(new StackOverflowError("planted")).thenReturn(SECOND_CLAIM);
+        when(settleBatch.execute(any())).thenThrow(new StackOverflowError("planted")).thenReturn(ONE_TRADES);
+        assertThatThrownBy(() -> service.execute(2, List.of(BUY)));
+        assertThatThrownBy(() -> service.execute(2, List.of(BUY)));
+
+        assertThat(CompletableFuture.supplyAsync(() -> service.execute(2, List.of(BUY))))
+                .succeedsWithin(LIMIT).isEqualTo(ONE_TRADES);
+    }
+
+    /** False when the other thread does not come in time. */
+    private static boolean meet(CyclicBarrier barrier, Duration limit) {
+        try {
+            barrier.await(limit.toMillis(), TimeUnit.MILLISECONDS);
+            return true;
+        } catch (TimeoutException | BrokenBarrierException e) {
+            return false;
+        } catch (InterruptedException e) {
+            throw new IllegalStateException("The test was stopped", e);
+        }
     }
 
     private static List<Throwable> errors() {
