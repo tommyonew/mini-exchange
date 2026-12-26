@@ -85,7 +85,7 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
     }
 
-    /** Spring Kafka would skip the batch after the first error (trap T20). The second one would end its thread. */
+    /** Spring Kafka would skip the batch after the first error (trap T20). The second one would stop all threads. */
     @ParameterizedTest
     @MethodSource("errors")
     void should_try_same_batch_again_when_engine_fails(Throwable error) {
@@ -250,6 +250,16 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
                     .containsExactlyInAnyOrder(tuple("exchange-1-0", 1), tuple("exchange-1-1", 1),
                             tuple("exchange-1-2", 1), tuple("exchange-1-3", 1));
         }
+    }
+
+    /** Read from the lines that the Kafka client writes when a thread makes its consumer. Values of section 5.4. */
+    @Test
+    void should_read_one_command_at_a_time_and_be_gone_after_ten_seconds_when_listener_starts(CapturedOutput output) {
+        startListener();
+
+        assertThat(output.toString().lines().map(String::strip))
+                .filteredOn(line -> line.startsWith("max.poll.records =") || line.startsWith("session.timeout.ms ="))
+                .containsOnly("max.poll.records = 1", "session.timeout.ms = 10000");
     }
 
     private double commands(String result) {

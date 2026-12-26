@@ -126,7 +126,7 @@ class OrderCommandConsumerTest {
         verifyNoInteractions(acknowledgment);
     }
 
-    /** Spring Kafka stops the thread of a listener that throws an Error. Then the partition would stand still. */
+    /** Spring Kafka stops all four threads when one Error leaves the listener. Then every partition stands still. */
     @Test
     void should_never_throw_an_error_of_the_jvm_when_engine_does() {
         when(runEngine.execute(0, List.of(FIRST))).thenThrow(new StackOverflowError("planted"));
