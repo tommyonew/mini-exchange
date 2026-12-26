@@ -44,6 +44,7 @@ class AuditIT extends IntegrationTest {
     private long partlyFilledBuy;
     private long openSell;
     private long cancelledSell;
+    private long waitingBuy;
 
     /** ALFA belongs to partition 0. Its commands get the numbers 1 to 7, the last order still waits. */
     @BeforeEach
@@ -59,7 +60,7 @@ class AuditIT extends IntegrationTest {
         cancelledSell = place(BOB, Side.SELL, 9_500, 50);
         steps.requestCancel(cancelledSell);
         settleTheCommandsOfTheOutbox();
-        long waitingBuy = place(ALICE, Side.BUY, 8_000, 5);
+        waitingBuy = place(ALICE, Side.BUY, 8_000, 5);
 
         assertThat(rows("id, status, filled_quantity, engine_seq", "orders ORDER BY id")).containsExactly(
                 filledSell + " FILLED 100 1", filledBuy + " FILLED 100 2",
@@ -196,10 +197,29 @@ class AuditIT extends IntegrationTest {
         })).contains(new AuditFinding("I9", "partition 0"));
     }
 
+    /** The order agrees with the wrong number, and the partition still counts seven commands up to 7. */
+    @Test
+    void should_report_the_expected_query_when_a_number_0_hides_a_gap_in_the_sequence() {
+        assertThat(auditAfter(() -> {
+            change("UPDATE processed_event SET seq = 0 WHERE event_id = ?", "PLACE:" + openSell);
+            change("UPDATE orders SET engine_seq = 0 WHERE id = ?", openSell);
+        })).contains(new AuditFinding("I9", "partition 0"));
+    }
+
     @Test
     void should_report_the_expected_query_when_a_cancelled_order_is_open_again() {
         assertThat(auditAfter(() -> change("UPDATE orders SET status = 'OPEN' WHERE id = ?", cancelledSell)))
                 .contains(new AuditFinding("I10", "order " + cancelledSell));
+    }
+
+    /** The cancel got the next number, 8. The order still waits, so I9 expects no processed place command. */
+    @Test
+    void should_report_the_expected_query_when_a_cancel_was_processed_before_its_place_command() {
+        assertThat(auditAfter(() -> {
+            change("INSERT INTO processed_event (event_id, partition_id, seq, processed_at) VALUES (?, 0, 8, now())",
+                    "CANCEL:" + waitingBuy);
+            change("UPDATE engine_partition SET last_seq = 8 WHERE partition_id = 0");
+        })).contains(new AuditFinding("I10", "order " + waitingBuy));
     }
 
     /** The audit joins this transaction, which never commits. It is clean before the error and after the rollback. */
