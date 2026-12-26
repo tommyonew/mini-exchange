@@ -12,6 +12,9 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
@@ -59,6 +62,10 @@ public final class Infrastructure implements AutoCloseable {
             [ $# -eq 0 ] || docker compose --file "$0" down --volumes "$@"
             """;
 
+    /** Each command of a start and of a removal has a mark with the process id of its drill. */
+    private static final String MARK = "drill-%d-%s";
+    private static final Pattern MARK_FORMAT = Pattern.compile("drill-(\\d+)-[0-9a-f-]{36}");
+
     private final Path file;
     private final Process remover;
 
@@ -69,10 +76,11 @@ public final class Infrastructure implements AutoCloseable {
 
     Infrastructure(Path file, Duration startLimit) throws IOException, InterruptedException {
         this.file = file;
+        awaitOldRemovals(startLimit);
         log.info("Waits until PostgreSQL and Kafka of {} are healthy, at most {} seconds. The first time, Docker "
                 + "downloads about 390 MB", file, startLimit.toSeconds());
         // No service has this profile, so it changes nothing. It only marks the start of this drill.
-        String mark = "drill-" + UUID.randomUUID();
+        String mark = MARK.formatted(ProcessHandle.current().pid(), UUID.randomUUID());
         List<String> existing = compose(COMMAND_LIMIT, "ps", "--services", "--all").lines().toList();
         List<String> command = new ArrayList<>(List.of("sh", "-c", REMOVE_AT_THE_END, file.toString(), mark));
         Stream.of("postgres", "kafka").filter(service -> !existing.contains(service)).forEach(command::add);
@@ -86,6 +94,30 @@ public final class Infrastructure implements AutoCloseable {
                 throw e;
             }
         }
+    }
+
+    /**
+     * The containers of a killed drill are still there until its removal is over, and that takes at least 15 seconds
+     * after a kill during the start. This drill would take them for those of somebody else, and lose them in a round.
+     */
+    private static void awaitOldRemovals(Duration limit) throws InterruptedException {
+        CompletableFuture<?>[] removals = ProcessHandle.allProcesses().filter(Infrastructure::isFromAKilledDrill)
+                .map(ProcessHandle::onExit).toArray(CompletableFuture[]::new);
+        if (removals.length == 0) {
+            return;
+        }
+        log.info("A drill was killed. Waits until its containers are removed, at most {} seconds", limit.toSeconds());
+        try {
+            CompletableFuture.allOf(removals).get(limit.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new IllegalStateException("The containers of a killed drill are not removed after " + limit, e);
+        }
+    }
+
+    private static boolean isFromAKilledDrill(ProcessHandle command) {
+        return command.info().arguments().stream().flatMap(Stream::of).map(MARK_FORMAT::matcher)
+                .filter(Matcher::matches).map(mark -> Long.parseLong(mark.group(1)))
+                .anyMatch(drill -> ProcessHandle.of(drill).isEmpty());
     }
 
     /**
