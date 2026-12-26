@@ -1,14 +1,44 @@
 package dev.miniexchange.proof.drill;
 
 import java.io.IOException;
+import java.lang.ProcessBuilder.Redirect;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** PostgreSQL and Kafka from compose.yaml, section 6.3. */
+/**
+ * PostgreSQL and Kafka from compose.yaml, section 6.3. Containers that run already are used and left running. The
+ * others are started, and removed with their data at the end.
+ */
 public final class Infrastructure implements AutoCloseable {
 
-    /** Starts what does not run yet. */
+    private static final String FILE = findComposeFile().toString();
+    private static final long COMMAND_LIMIT_SECONDS = 120;
+
+    /**
+     * Removes the given services when its input ends. The input is a pipe from this JVM, so this also happens after a
+     * kill of the JVM. Without names, Docker would remove all services, so then it does nothing.
+     */
+    private static final String REMOVE_AT_THE_END = """
+            trap '' INT TERM HUP
+            cat
+            [ $# -eq 0 ] || docker compose --file "$0" down --volumes "$@"
+            """;
+
+    private final Process remover;
+
+    /** Returns when both are healthy. */
     public Infrastructure() throws IOException, InterruptedException {
+        List<String> running = compose("ps", "--services", "--status", "running").lines().toList();
+        List<String> command = new ArrayList<>(List.of("sh", "-c", REMOVE_AT_THE_END, FILE));
+        Stream.of("postgres", "kafka").filter(service -> !running.contains(service)).forEach(command::add);
+        remover = new ProcessBuilder(command).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
+        compose("up", "--detach", "--wait");
     }
 
     /** Gives a new connection each time. So it also works after a restart of PostgreSQL. */
@@ -16,8 +46,34 @@ public final class Infrastructure implements AutoCloseable {
         return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:15432/exchange", "exchange", "exchange");
     }
 
-    /** Removes what the constructor started. */
     @Override
     public void close() throws IOException, InterruptedException {
+        remover.getOutputStream().close();
+        if (!remover.waitFor(COMMAND_LIMIT_SECONDS, TimeUnit.SECONDS) || remover.exitValue() != 0) {
+            throw new IllegalStateException("The containers of " + FILE + " are not removed");
+        }
+    }
+
+    /** Runs docker compose and returns what it prints. */
+    private static String compose(String... arguments) throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(List.of("docker", "compose", "--file", FILE));
+        command.addAll(List.of(arguments));
+        Path output = Files.createTempFile("compose", ".txt");
+        try {
+            Process process = new ProcessBuilder(command)
+                    .redirectErrorStream(true).redirectOutput(output.toFile()).start();
+            if (!process.waitFor(COMMAND_LIMIT_SECONDS, TimeUnit.SECONDS) || process.exitValue() != 0) {
+                throw new IllegalStateException(command + " failed: " + Files.readString(output));
+            }
+            return Files.readString(output);
+        } finally {
+            Files.delete(output);
+        }
+    }
+
+    /** The tests run in the folder of their module, and the file is in the root of the repository. */
+    private static Path findComposeFile() {
+        return Stream.iterate(Path.of("").toAbsolutePath(), folder -> folder != null, Path::getParent)
+                .map(folder -> folder.resolve("compose.yaml")).filter(Files::exists).findFirst().orElseThrow();
     }
 }
