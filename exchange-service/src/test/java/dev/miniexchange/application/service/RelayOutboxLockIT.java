@@ -1,6 +1,7 @@
 package dev.miniexchange.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
@@ -11,15 +12,18 @@ import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.ExchangeSteps;
 import dev.miniexchange.support.IntegrationTest;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.common.TopicPartition;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** Section 4.6: the relay takes the lock first and reads after that. */
@@ -36,8 +40,18 @@ class RelayOutboxLockIT extends IntegrationTest {
     @Autowired
     private ConsumerFactory<String, String> consumers;
 
+    @Autowired
+    private KafkaTemplate<String, String> kafka;
+
     @MockitoSpyBean
     private RelayOutboxPort outbox;
+
+    /** A new producer asks Kafka for the topic first. On a busy computer, that can take longer than the relay waits. */
+    @BeforeEach
+    void waitUntilTheProducerKnowsTheTopic() {
+        await().atMost(Duration.ofSeconds(30)).ignoreExceptions()
+                .until(() -> kafka.partitionsFor("order-command").size() == 4);
+    }
 
     /**
      * The other relay makes a whole run right after this one has read the row. Without the lock, it would send the row

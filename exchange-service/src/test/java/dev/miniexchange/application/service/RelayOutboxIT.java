@@ -3,6 +3,7 @@ package dev.miniexchange.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
@@ -47,7 +48,7 @@ import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** The relay of section 4.6 between the real PostgreSQL and the real Kafka. */
+/** The relay of section 4.6 with the real Kafka. Its producer knows the topic before a test starts to measure. */
 @Timeout(60)
 class RelayOutboxIT extends IntegrationTest {
 
@@ -81,6 +82,7 @@ class RelayOutboxIT extends IntegrationTest {
     void openAccounts() {
         steps.deposit(7, "IDR", 1_000_000);
         steps.deposit(8, "IDR", 1_000_000);
+        await().atMost(Duration.ofSeconds(30)).ignoreExceptions().until(() -> kafka.partitionsFor(TOPIC).size() == 4);
     }
 
     /** ALFA and BETA share partition 0. The table holds the first row at its end, so only ORDER BY finds it first. */
