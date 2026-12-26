@@ -78,11 +78,9 @@ class GlobalExceptionHandlerTest {
 
         getOrder();
 
-        assertThat(log.getOut().lines().filter(line -> line.contains(" ERROR ")))
-                .singleElement().asString().contains("GET /api/v1/orders/123");
-        assertThat(log.getOut()).containsOnlyOnce("java.lang.IllegalStateException: The connection is closed")
+        assertThat(linesOfTheHandler(log)).singleElement().asString().contains(" ERROR ", "GET /api/v1/orders/123");
+        assertThat(log).containsOnlyOnce("java.lang.IllegalStateException: The connection is closed")
                 .contains("\tat " + OrderPublicController.class.getName());
-        assertThat(log.getErr()).isEmpty();
     }
 
     @Test
@@ -91,9 +89,14 @@ class GlobalExceptionHandlerTest {
 
         getOrder();
 
-        assertThat(log.getOut().lines()).singleElement().asString()
+        assertThat(linesOfTheHandler(log)).singleElement().asString()
                 .contains(" INFO ", "ORDER_NOT_FOUND", "Order 123 does not exist");
-        assertThat(log.getErr()).isEmpty();
+        assertThat(log).doesNotContain(" ERROR ", OrderNotFoundException.class.getName());
+    }
+
+    /** The output also has the start of Spring when this class runs alone. */
+    private static Stream<String> linesOfTheHandler(CapturedOutput log) {
+        return log.toString().lines().filter(line -> line.contains("GlobalExceptionHandler "));
     }
 
     private MvcTestResult getOrder() {
