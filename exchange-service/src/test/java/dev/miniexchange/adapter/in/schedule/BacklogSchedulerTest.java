@@ -1,6 +1,7 @@
 package dev.miniexchange.adapter.in.schedule;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.application.port.out.CountBacklogPort;
@@ -37,6 +38,9 @@ class BacklogSchedulerTest {
     private BacklogGuard backlog;
 
     @Autowired
+    private BacklogScheduler scheduler;
+
+    @Autowired
     private Database database;
 
     @Autowired
@@ -68,6 +72,17 @@ class BacklogSchedulerTest {
 
         database.answer = () -> 5;
         await().atMost(LIMIT).untilAsserted(() -> assertThat(backlog.waiting()).isEqualTo(5));
+    }
+
+    /** Spring logs an error only when the timer gets it. A swallowed error would hide that the count is old. */
+    @Test
+    void should_throw_the_error_on_when_the_count_failed() {
+        database.answer = () -> {
+            throw new DataAccessResourceFailureException("The database is down");
+        };
+
+        assertThatThrownBy(() -> scheduler.countBacklog()).isInstanceOf(DataAccessResourceFailureException.class)
+                .hasMessage("The database is down");
     }
 
     static class Database implements CountBacklogPort {

@@ -4,6 +4,7 @@ import dev.miniexchange.adapter.common.OrderCommandCodec;
 import dev.miniexchange.application.port.out.AppendOutboxPort;
 import dev.miniexchange.application.port.out.OutboxRow;
 import dev.miniexchange.application.port.out.RelayOutboxPort;
+import dev.miniexchange.application.port.out.ReopenPendingPort;
 import dev.miniexchange.domain.matching.OrderCommand;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 @RequiredArgsConstructor
-public class OutboxJdbcRepository implements AppendOutboxPort, RelayOutboxPort {
+public class OutboxJdbcRepository implements AppendOutboxPort, RelayOutboxPort, ReopenPendingPort {
 
     private static final String APPEND_COMMAND = """
             INSERT INTO outbox (event_id, order_id, partition_id, message_key, payload, created_at)
@@ -34,6 +35,15 @@ public class OutboxJdbcRepository implements AppendOutboxPort, RelayOutboxPort {
 
     private static final String MARK_PUBLISHED = """
             UPDATE outbox SET published_at = :now WHERE id = ANY(:ids::bigint[]);
+            """;
+
+    private static final String REOPEN_PENDING = """
+            UPDATE outbox x SET published_at = NULL
+            FROM orders o
+            WHERE o.id = x.order_id
+              AND o.status IN ('ACCEPTED', 'OPEN', 'PARTIALLY_FILLED')
+              AND NOT EXISTS (SELECT 1 FROM processed_event p WHERE p.event_id = x.event_id)
+              AND x.published_at < :publishedBefore;
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -65,5 +75,10 @@ public class OutboxJdbcRepository implements AppendOutboxPort, RelayOutboxPort {
     @Override
     public void markPublished(List<Long> ids, Instant at) {
         jdbc.update(MARK_PUBLISHED, Map.of("ids", ids.toArray(Long[]::new), "now", Timestamp.from(at)));
+    }
+
+    @Override
+    public int reopenPending(Instant publishedBefore) {
+        return jdbc.update(REOPEN_PENDING, Map.of("publishedBefore", Timestamp.from(publishedBefore)));
     }
 }
