@@ -1,6 +1,7 @@
 package dev.miniexchange.adapter.in.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.apache.kafka.clients.admin.Admin;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -103,6 +105,24 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         assertThat(processedEvents()).containsExactly("PLACE:" + orderId + " 0 1");
     }
 
+    /** Failure P4: another engine has taken partition 0, so the one of this service has an old epoch. */
+    @Test
+    void should_process_the_refused_batch_when_another_engine_had_the_partition() {
+        startListener();
+        long sell = place(BOB, "ALFA", Side.SELL, 9_000, 100);
+        relay.execute();
+        awaitThatPartition0IsRead();
+        jdbc.update("UPDATE engine_partition SET epoch = epoch + 1");
+        double errors = metric("exchange.engine.errors");
+
+        long buy = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        relay.execute();
+        awaitThatPartition0IsRead();
+
+        assertThat(metric("exchange.engine.errors") - errors).isEqualTo(1);
+        assertThat(orders()).containsExactly(sell + " PARTIALLY_FILLED 40 1", buy + " FILLED 40 2");
+    }
+
     /** Counts the lines of everybody, because Spring Kafka could log the same error once more. */
     @Test
     void should_log_the_error_once_when_the_batch_comes_again(CapturedOutput output) {
@@ -187,10 +207,27 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(orders()).contains(alfa + " OPEN 0 1"));
     }
 
-    /** Read in the same way as the drills and the load test read it. */
+    /** Trap T7: a thread that comes back with its old id gets its partition at once, also after a kill. */
+    @Test
+    void should_give_each_thread_a_fixed_id_and_one_partition_when_listener_starts() throws Exception {
+        startListener();
+
+        try (Admin admin = Admin.create(kafkaAdmin.getConfigurationProperties())) {
+            assertThat(admin.describeConsumerGroups(List.of("exchange-engine")).all().get().get("exchange-engine")
+                    .members()).extracting(thread -> thread.groupInstanceId().orElse("no id"),
+                            thread -> thread.assignment().topicPartitions().size())
+                    .containsExactlyInAnyOrder(tuple("exchange-1-0", 1), tuple("exchange-1-1", 1),
+                            tuple("exchange-1-2", 1), tuple("exchange-1-3", 1));
+        }
+    }
+
     private double commands(String result) {
-        ResponseEntity<JsonNode> metric = http.getForEntity(
-                "/actuator/metrics/exchange.commands?tag=result:" + result, JsonNode.class);
+        return metric("exchange.commands?tag=result:" + result);
+    }
+
+    /** Read in the same way as the drills and the load test read it. */
+    private double metric(String name) {
+        ResponseEntity<JsonNode> metric = http.getForEntity("/actuator/metrics/" + name, JsonNode.class);
         assertThat(metric.getStatusCode()).isEqualTo(HttpStatus.OK);
         return metric.getBody().at("/measurements/0/value").asDouble();
     }
