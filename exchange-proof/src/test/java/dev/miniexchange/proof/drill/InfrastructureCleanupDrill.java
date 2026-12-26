@@ -44,7 +44,7 @@ class InfrastructureCleanupDrill {
             """;
     private static final String SCRIPT = """
             #!/bin/sh
-            case "$*" in *" up "*) sleep %d ;; esac
+            case "$*" in *" up "*) "${0%%/*}/sleep" %d ;; esac
             """;
 
     @TempDir
@@ -105,6 +105,7 @@ class InfrastructureCleanupDrill {
     }
 
     private Path writeFileThatNeeds(Duration time) throws IOException {
+        Files.createSymbolicLink(folder.resolve("sleep"), Path.of("/bin/sleep"));
         Path script = Files.writeString(folder.resolve("slow.sh"), SCRIPT.formatted(time.toSeconds()));
         assertThat(script.toFile().setExecutable(true)).isTrue();
         return Files.writeString(folder.resolve("compose.yaml"), FILE.formatted(PROJECT, script));
@@ -115,10 +116,11 @@ class InfrastructureCleanupDrill {
         return docker("ps", "--all", "--quiet", "--filter", "label=com.docker.compose.project=" + PROJECT);
     }
 
-    /** Every process that was started with a file of this test: docker, its child compose, and the script. */
+    /** Every process with a file of this test: docker, its child compose, the script, and the sleep of the script. */
     private List<ProcessHandle> commands() {
-        return ProcessHandle.allProcesses().filter(process -> process.info().arguments().stream().flatMap(Stream::of)
-                .anyMatch(argument -> argument.startsWith(folder.toString()))).toList();
+        return ProcessHandle.allProcesses().filter(process -> Stream.concat(process.info().command().stream(),
+                        process.info().arguments().stream().flatMap(Stream::of))
+                .anyMatch(word -> word.contains(folder.toString()))).toList();
     }
 
     private static List<String> docker(String... arguments) throws Exception {
