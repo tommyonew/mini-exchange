@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -45,10 +46,30 @@ public final class DrillRound implements AutoCloseable {
     private static final Duration TRAFFIC_AFTER_THE_RESTART = Duration.ofSeconds(2);
     private static final Duration DRAIN_LIMIT = Duration.ofSeconds(60);
 
+    private static final Duration TRAFFIC_LIMIT = Duration.ofSeconds(60);
+    private static final String COUNT_TRADES = "SELECT count(*) FROM trade";
+    private static final String COUNT_CANCELS = """
+            SELECT count(*) FROM orders o JOIN processed_event p ON p.event_id = 'CANCEL:' || o.id
+            WHERE o.status = 'CANCELLED'
+            """;
+
+    /** Without this much, a round proves nothing. */
+    private record Needed(String what, int atLeast, LongSupplier count) {
+
+        boolean isMissing() {
+            return count.getAsLong() < atLeast;
+        }
+
+        @Override
+        public String toString() {
+            return what + ": " + count.getAsLong() + ", needed: " + atLeast;
+        }
+    }
+
     /** Far below a normal round, which has about 1,300 orders, 900 trades and 60 cancels. */
-    private static final int NEEDED_ORDERS = 100;
-    private static final int NEEDED_TRADES = 50;
-    private static final int NEEDED_CANCELS = 5;
+    private final List<Needed> needed = List.of(new Needed("confirmed orders", 100, this::confirmedOrders),
+            new Needed("trades", 50, () -> count(COUNT_TRADES)),
+            new Needed("cancels that worked", 5, () -> count(COUNT_CANCELS)));
 
     private final ClientJournal journal = new ClientJournal();
     private final TrafficClient client =
@@ -104,6 +125,12 @@ public final class DrillRound implements AutoCloseable {
 
     /** Waits until the traffic is enough for the checks. With slow containers, that takes longer. */
     public void awaitEnoughTraffic() throws InterruptedException {
+        long start = System.nanoTime();
+        while (needed.stream().anyMatch(Needed::isMissing)) {
+            if (lastService().diesWithin(PAUSE) || System.nanoTime() - start > TRAFFIC_LIMIT.toNanos()) {
+                throw new IllegalStateException("Not enough traffic: " + needed + ". Service: " + lastService());
+            }
+        }
     }
 
     /** Step 5: the clients go on for a while after the restart. */
@@ -134,12 +161,7 @@ public final class DrillRound implements AutoCloseable {
                 new AuditRunner(jdbc, new DataSourceTransactionManager(jdbc.getDataSource())).audit());
         proveNothingFound("journal", drained ? check.checkAfterDraining() : check.checkBeforeDraining());
         proveNothingFound("replay", new ReplayCheck(jdbc.getDataSource()).replay());
-        proveEnough("confirmed orders", confirmedOrders(), NEEDED_ORDERS);
-        proveEnough("trades", jdbc.queryForObject("SELECT count(*) FROM trade", Long.class), NEEDED_TRADES);
-        proveEnough("cancels that worked", jdbc.queryForObject("""
-                SELECT count(*) FROM orders o JOIN processed_event p ON p.event_id = 'CANCEL:' || o.id
-                WHERE o.status = 'CANCELLED'
-                """, Long.class), NEEDED_CANCELS);
+        needed.forEach(minimum -> prove(!minimum.isMissing(), minimum.toString()));
         lines.add("     first command after the last start: " + timeUntilTheEngineWentOn());
         checked = true;
     }
@@ -173,8 +195,8 @@ public final class DrillRound implements AutoCloseable {
         prove(findings.isEmpty(), check + ": " + findings);
     }
 
-    private void proveEnough(String what, long count, int needed) {
-        prove(count >= needed, what + ": " + count + ", needed: " + needed);
+    private long count(String sql) {
+        return jdbc.queryForObject(sql, Long.class);
     }
 
     /** A repeat of an order gets the same id, so it counts once. */
