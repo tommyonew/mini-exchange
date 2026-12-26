@@ -3,6 +3,7 @@ package dev.miniexchange.adapter.in.event;
 import dev.miniexchange.adapter.common.OrderCommandCodec;
 import dev.miniexchange.application.port.in.RunEngineUseCase;
 import dev.miniexchange.domain.matching.OrderCommand;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ public class OrderCommandConsumer {
 
     private final RunEngineUseCase runEngine;
     private final OrderCommandCodec codec;
+    private final MeterRegistry meters;
 
     @KafkaListener(topics = "#{orderCommandTopic.name()}")
     public void settleBatch(ConsumerRecords<String, String> batch, Acknowledgment acknowledgment) {

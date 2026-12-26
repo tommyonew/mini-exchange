@@ -9,6 +9,7 @@ import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.application.port.in.RelayOutboxUseCase;
 import dev.miniexchange.application.port.in.RunEngineUseCase;
 import dev.miniexchange.application.port.out.EnginePartitionPort;
@@ -36,6 +37,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -55,6 +59,9 @@ class OrderCommandConsumerIT extends IntegrationTest {
 
     /** Only stops a test that hangs. The disk of a Docker VM can stand still for many seconds. */
     private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
+
+    @Autowired
+    private TestRestTemplate http;
 
     @Autowired
     private KafkaListenerEndpointRegistry listeners;
@@ -172,6 +179,29 @@ class OrderCommandConsumerIT extends IntegrationTest {
         assertThat(processedEvents()).containsExactly("PLACE:" + orderId + " 0 1");
     }
 
+    /** The relay sends the sell and the buy again, as after a crash at K3. */
+    @Test
+    void should_apply_once_when_message_comes_twice() {
+        startListener();
+        long sell = place(BOB, "ALFA", Side.SELL, 9_000, 100);
+        long buy = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        double processed = commands("processed");
+        double duplicates = commands("duplicate");
+        relay.execute();
+        jdbc.update("UPDATE outbox SET published_at = NULL");
+        relay.execute();
+
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(messagesToDeliver()).isZero());
+
+        assertThat(commands("processed") - processed).isEqualTo(2);
+        assertThat(commands("duplicate") - duplicates).isEqualTo(2);
+        assertThat(orders()).containsExactly(sell + " PARTIALLY_FILLED 40 1", buy + " FILLED 40 2");
+        assertThat(processedEvents()).containsExactly("PLACE:" + sell + " 0 1", "PLACE:" + buy + " 0 2");
+        assertThat(rows("seq, quantity", "trade")).containsExactly("2 40");
+        assertThat(rows("account_id, asset, available, held", "balance WHERE account_id <> 0 ORDER BY 1"))
+                .containsExactly("7 ALFA 40 0", "7 IDR 640000 0", "8 ALFA 0 60", "8 IDR 360000 0");
+    }
+
     /** The other three orders come when partition 0 already fails. */
     @Test
     void should_keep_other_partitions_running_when_one_fails() {
@@ -193,6 +223,14 @@ class OrderCommandConsumerIT extends IntegrationTest {
 
         lastStep = InvocationOnMock::callRealMethod;
         await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(orders()).contains(alfa + " OPEN 0 1"));
+    }
+
+    /** Read in the same way as the drills and the load test read it. */
+    private double commands(String result) {
+        ResponseEntity<JsonNode> metric = http.getForEntity(
+                "/actuator/metrics/exchange.commands?tag=result:" + result, JsonNode.class);
+        assertThat(metric.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return metric.getBody().at("/measurements/0/value").asDouble();
     }
 
     private static Stream<Throwable> errors() {

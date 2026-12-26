@@ -1,8 +1,11 @@
 package dev.miniexchange.adapter.in.event;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
@@ -16,11 +19,18 @@ import dev.miniexchange.application.port.in.RunEngineUseCase;
 import dev.miniexchange.domain.matching.OrderCommand;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.MockClock;
+import io.micrometer.core.instrument.simple.SimpleConfig;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -53,11 +63,15 @@ class OrderCommandConsumerTest {
     @Mock
     private Acknowledgment acknowledgment;
 
+    private final MockClock clock = new MockClock();
+
+    private final MeterRegistry meters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, clock);
+
     private OrderCommandConsumer consumer;
 
     @BeforeEach
     void createConsumer() {
-        consumer = new OrderCommandConsumer(runEngine, CODEC);
+        consumer = new OrderCommandConsumer(runEngine, CODEC, meters);
         lenient().when(runEngine.execute(anyInt(), anyList())).thenReturn(ONE_RESTS);
     }
 
@@ -116,6 +130,66 @@ class OrderCommandConsumerTest {
 
         assertThatThrownBy(() -> consumer.settleBatch(batch(messages(0, FIRST)), acknowledgment))
                 .isInstanceOf(RuntimeException.class);
+    }
+
+    /** The drills read the metrics before the first command comes. */
+    @Test
+    void should_show_every_metric_with_zero_when_the_service_starts() {
+        assertThat(metrics()).containsOnly(
+                entry("exchange.commands result=processed", 0.0), entry("exchange.commands result=duplicate", 0.0),
+                entry("exchange.commands result=too_early", 0.0), entry("exchange.commands result=unreadable", 0.0),
+                entry("exchange.trades", 0.0), entry("exchange.engine.batch", 0.0),
+                entry("exchange.engine.errors", 0.0));
+    }
+
+    @Test
+    void should_count_what_the_engine_did_when_batches_have_committed() {
+        when(runEngine.execute(anyInt(), anyList()))
+                .thenReturn(new BatchOutcome(5, 7, 2, 1), new BatchOutcome(10, 20, 30, 40));
+
+        consumer.settleBatch(batch(messages(0, FIRST), messages(2, SECOND)), acknowledgment);
+
+        assertThat(metrics()).contains(
+                entry("exchange.commands result=processed", 15.0), entry("exchange.commands result=duplicate", 32.0),
+                entry("exchange.commands result=too_early", 41.0), entry("exchange.trades", 27.0),
+                entry("exchange.engine.batch", 2.0), entry("exchange.engine.errors", 0.0));
+    }
+
+    /** Partition 0 fails twice and partition 2 once. Nothing of these batches is stored. */
+    @Test
+    void should_count_only_the_errors_when_batches_have_failed() {
+        doThrow(new StackOverflowError("planted")).when(runEngine).execute(0, List.of(FIRST));
+        doThrow(new IllegalStateException("planted")).doReturn(ONE_RESTS).when(runEngine).execute(2, List.of(SECOND));
+        ConsumerRecords<String, String> batch = batch(messages(0, FIRST), messages(2, SECOND));
+
+        assertThatThrownBy(() -> consumer.settleBatch(batch, acknowledgment));
+        assertThat(metrics()).contains(entry("exchange.commands result=processed", 0.0),
+                entry("exchange.engine.batch", 0.0), entry("exchange.engine.errors", 2.0));
+
+        assertThatThrownBy(() -> consumer.settleBatch(batch, acknowledgment));
+        assertThat(metrics()).contains(entry("exchange.commands result=processed", 1.0),
+                entry("exchange.engine.batch", 1.0), entry("exchange.engine.errors", 3.0));
+    }
+
+    @Test
+    void should_measure_how_long_the_engine_needed() {
+        when(runEngine.execute(0, List.of(FIRST))).thenAnswer(call -> {
+            clock.add(Duration.ofMillis(30));
+            return ONE_RESTS;
+        });
+
+        consumer.settleBatch(batch(messages(0, FIRST)), acknowledgment);
+
+        assertThat(meters.find("exchange.engine.batch").timers())
+                .extracting(timer -> timer.totalTime(TimeUnit.MILLISECONDS)).containsExactly(30.0);
+    }
+
+    /** Each metric with its tags, and its value. For the timer it is the number of batches. */
+    private Map<String, Double> metrics() {
+        return meters.getMeters().stream().collect(Collectors.toMap(
+                meter -> meter.getId().getName() + meter.getId().getTags().stream()
+                        .map(tag -> " " + tag.getKey() + "=" + tag.getValue()).collect(Collectors.joining()),
+                meter -> meter.measure().iterator().next().getValue()));
     }
 
     private static Stream<Throwable> errors() {
