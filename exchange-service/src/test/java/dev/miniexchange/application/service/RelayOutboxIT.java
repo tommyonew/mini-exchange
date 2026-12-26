@@ -83,13 +83,14 @@ class RelayOutboxIT extends IntegrationTest {
         steps.deposit(8, "IDR", 1_000_000);
     }
 
-    /** ALFA and BETA share partition 0. After its change, the table holds the first row behind the other two. */
+    /** ALFA and BETA share partition 0. The table holds the first row at its end, so only ORDER BY finds it first. */
     @Test
     void should_send_in_id_order_and_mark_as_sent() {
         long first = place(7, "a-1", "ALFA");
         long second = place(7, "a-2", "BETA");
         long third = place(7, "a-3", "ALFA");
         jdbc.update("UPDATE outbox SET created_at = created_at WHERE order_id = ?", first);
+        jdbc.execute("ANALYZE outbox");
         clock.set(Instant.parse("2026-12-25T04:00:00.000001Z"));
 
         assertThat(relay.execute()).isEqualTo(3);
