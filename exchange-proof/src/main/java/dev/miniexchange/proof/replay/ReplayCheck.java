@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -131,7 +132,7 @@ public final class ReplayCheck {
             Optional.ofNullable(ordersByEventId.get(stored.eventId())).flatMap(order -> calledForBy(order, stored))
                     .ifPresent(needed -> replayed.put(nameOf(stored), needed));
             List<OrderCommand> sent = read(stored);
-            List<OrderCommand> accepted = CommandFilter.select(sent, processedIds).accepted();
+            List<OrderCommand> accepted = CommandFilter.select(sent, findKnown(sent, processedIds)).accepted();
             if (accepted.size() < sent.size()) {
                 replayed.put(nameOf(stored), "skipped by rule M8 or M9");
             }
@@ -141,6 +142,13 @@ public final class ReplayCheck {
             accepted.forEach(command -> processedIds.add(command.eventId()));
         }
         return replayed;
+    }
+
+    /** Only the ids that the filter asks for, as in the service. It copies the set, so all ids would take too long. */
+    private static Set<String> findKnown(List<OrderCommand> commands, Set<String> processedIds) {
+        return commands.stream()
+                .flatMap(command -> Stream.of(command.eventId(), PLACE_EVENT + command.orderId()))
+                .filter(processedIds::contains).collect(Collectors.toSet());
     }
 
     /** The service writes a row and its payload with the same time, so the time of the row belongs in the payload. */
