@@ -91,8 +91,7 @@ class InfrastructureCleanupDrill {
         killDrillDuringTheStart(writeFile(HANGS));
 
         await("the removal").atMost(LIMIT).until(() -> containers().isEmpty());
-        commands("/sleep").forEach(ProcessHandle::destroyForcibly);
-        await("the end of all commands").atMost(LIMIT).until(() -> commands("").isEmpty());
+        endScriptAndAwaitCommands();
         assertThat(containers()).isEmpty();
     }
 
@@ -105,7 +104,7 @@ class InfrastructureCleanupDrill {
         docker("create", "--label", LABEL + "project=" + PROJECT, "--label", LABEL + "service=kafka",
                 "--label", LABEL + "oneoff=False", "--label", LABEL + "config-hash=late", "postgres:16.16");
 
-        await("the end of all commands").atMost(LIMIT).until(() -> commands("").isEmpty());
+        endScriptAndAwaitCommands();
         assertThat(containers()).isEmpty();
     }
 
@@ -168,6 +167,12 @@ class InfrastructureCleanupDrill {
                 .redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
         await("the first container").atMost(LIMIT).until(() -> containers().size() == 1);
         drill.destroyForcibly().waitFor();
+    }
+
+    /** The script can be left over from the killed start. If the start still runs, it goes on now. */
+    private void endScriptAndAwaitCommands() {
+        commands("/sleep").forEach(ProcessHandle::destroyForcibly);
+        await("the end of all commands").atMost(LIMIT).until(() -> commands("").isEmpty());
     }
 
     private Path writeFile(Duration sleep) throws IOException {
