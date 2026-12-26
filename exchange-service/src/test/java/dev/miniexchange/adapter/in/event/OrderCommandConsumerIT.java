@@ -105,6 +105,37 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         assertThat(processedEvents()).containsExactly("PLACE:" + orderId + " 0 1");
     }
 
+    /**
+     * The Kafka client throws an error of its heartbeat out of its next call. Here Spring Kafka makes this call while
+     * the first order waits for its second attempt. The second order must not come first.
+     */
+    @Test
+    void should_not_pass_over_the_failed_batch_when_kafka_fails_during_the_wait(CapturedOutput output) {
+        lastStep = call -> {
+            lastStep = InvocationOnMock::callRealMethod;
+            stopTheHeartbeats();
+            throw new IllegalStateException("planted");
+        };
+        startListener();
+        long first = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        long second = place(ALICE, "ALFA", Side.BUY, 9_000, 10);
+        relay.execute();
+
+        awaitThatPartition0IsRead();
+
+        assertThat(output).as("the wait was broken off").contains("Error handler threw an exception");
+        assertThat(orders()).containsExactly(first + " OPEN 0 1", second + " OPEN 0 2");
+    }
+
+    private static void stopTheHeartbeats() throws InterruptedException {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().equals("kafka-coordinator-heartbeat-thread | exchange-engine")) {
+                thread.interrupt();
+                thread.join(HANG_LIMIT.toMillis());
+            }
+        }
+    }
+
     /** Failure P4: another engine has taken partition 0, so the one of this service has an old epoch. */
     @Test
     void should_process_the_refused_batch_when_another_engine_had_the_partition() {
