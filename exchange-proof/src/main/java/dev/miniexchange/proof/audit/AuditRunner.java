@@ -13,18 +13,19 @@ import org.springframework.transaction.PlatformTransactionManager;
 /** Runs the ten queries of audit.sql, section 6.1. */
 public class AuditRunner {
 
+    private static final List<String> IDS = List.of("I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9", "I10");
     private static final Pattern START_OF_A_QUERY = Pattern.compile("^(?=-- I)", Pattern.MULTILINE);
 
     private final JdbcOperations jdbc;
     private final List<Query> queries;
 
     public AuditRunner(JdbcOperations jdbc, PlatformTransactionManager transactions) {
-        this.jdbc = jdbc;
-        this.queries = START_OF_A_QUERY.splitAsStream(readFile()).map(Query::of).toList();
+        this(jdbc, transactions, readFile());
     }
 
     AuditRunner(JdbcOperations jdbc, PlatformTransactionManager transactions, String file) {
-        this(jdbc, transactions);
+        this.jdbc = jdbc;
+        this.queries = cut(file);
     }
 
     /** Correct data gives an empty list. */
@@ -35,6 +36,16 @@ public class AuditRunner {
     private Stream<AuditFinding> findings(Query query) {
         return jdbc.queryForList(query.sql(), String.class).stream()
                 .map(detail -> new AuditFinding(query.id(), detail));
+    }
+
+    /** A lost query would make the audit look clean, so a file with any other list of ids is an error. */
+    private static List<Query> cut(String file) {
+        List<Query> queries = START_OF_A_QUERY.splitAsStream(file).map(Query::of).toList();
+        List<String> ids = queries.stream().map(Query::id).toList();
+        if (!ids.equals(IDS)) {
+            throw new IllegalStateException("audit.sql must have the queries I1 to I10, but it has " + ids);
+        }
+        return queries;
     }
 
     private static String readFile() {
