@@ -1,6 +1,7 @@
 package dev.miniexchange.adapter.in.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -44,10 +45,12 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.support.Acknowledgment;
 
 /** What the consumer does with one batch. With the batch size of today, a real one never holds two partitions. */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class OrderCommandConsumerTest {
 
     private static final OrderCommandCodec CODEC = new OrderCommandCodec();
@@ -184,6 +187,58 @@ class OrderCommandConsumerTest {
                 .extracting(timer -> timer.totalTime(TimeUnit.MILLISECONDS)).containsExactly(30.0);
     }
 
+    /** The first message of a partition has the offset 40. */
+    @Test
+    void should_skip_and_count_when_message_cannot_be_read(CapturedOutput output) {
+        ConsumerRecords<String, String> batch = batch(
+                values(0, "no JSON", json(FIRST), null, json(SECOND)), values(2, json(FIRST).replace("PLACE:", "")));
+
+        assertThatCode(() -> consumer.settleBatch(batch, acknowledgment)).doesNotThrowAnyException();
+
+        verify(runEngine).execute(0, List.of(FIRST, SECOND));
+        verifyNoMoreInteractions(runEngine);
+        verify(acknowledgment).acknowledge();
+        assertThat(metrics()).contains(entry("exchange.commands result=unreadable", 3.0),
+                entry("exchange.commands result=processed", 1.0), entry("exchange.engine.errors", 0.0));
+        assertThat(linesWith(output, "is not a command")).satisfiesExactly(
+                line -> assertThat(line).contains(" WARN ", "order-command-0 at offset 40", "not JSON"),
+                line -> assertThat(line).contains(" WARN ", "order-command-0 at offset 42"),
+                line -> assertThat(line).contains(" WARN ", "order-command-2 at offset 40", "eventId"));
+    }
+
+    /** The engine can also throw an IllegalArgumentException. Its commands are good, so they are not skipped. */
+    @Test
+    void should_not_skip_when_the_engine_does_not_accept_an_argument() {
+        when(runEngine.execute(0, List.of(FIRST))).thenThrow(new IllegalArgumentException("planted"));
+
+        assertThatThrownBy(() -> consumer.settleBatch(batch(messages(0, FIRST)), acknowledgment))
+                .hasRootCauseMessage("planted");
+
+        verifyNoInteractions(acknowledgment);
+        assertThat(metrics()).contains(
+                entry("exchange.commands result=unreadable", 0.0), entry("exchange.engine.errors", 1.0));
+    }
+
+    /** Partition 2 fails twice. A message is skipped when Kafka does not deliver it again, and not before. */
+    @Test
+    void should_count_an_unreadable_message_once_when_its_batch_comes_again(CapturedOutput output) {
+        doThrow(new IllegalStateException("planted"), new IllegalStateException("planted")).doReturn(ONE_RESTS)
+                .when(runEngine).execute(2, List.of(SECOND));
+        ConsumerRecords<String, String> batch = batch(values(0, "no JSON"), messages(2, SECOND));
+        assertThatThrownBy(() -> consumer.settleBatch(batch, acknowledgment));
+        assertThatThrownBy(() -> consumer.settleBatch(batch, acknowledgment));
+        assertThat(metrics()).contains(entry("exchange.commands result=unreadable", 0.0));
+
+        assertThatCode(() -> consumer.settleBatch(batch, acknowledgment)).doesNotThrowAnyException();
+
+        assertThat(metrics()).contains(entry("exchange.commands result=unreadable", 1.0));
+        assertThat(linesWith(output, "is not a command")).hasSize(1);
+    }
+
+    private static List<String> linesWith(CapturedOutput output, String text) {
+        return output.toString().lines().filter(line -> line.contains(text)).toList();
+    }
+
     /** Each metric with its tags, and its value. For the timer it is the number of batches. */
     private Map<String, Double> metrics() {
         return meters.getMeters().stream().collect(Collectors.toMap(
@@ -206,8 +261,11 @@ class OrderCommandConsumerTest {
     }
 
     private static List<ConsumerRecord<String, String>> messages(int partition, OrderCommand... commands) {
-        return values(partition, Arrays.stream(commands)
-                .map(command -> CODEC.write(command, "ALFA", Instant.EPOCH)).toArray(String[]::new));
+        return values(partition, Arrays.stream(commands).map(OrderCommandConsumerTest::json).toArray(String[]::new));
+    }
+
+    private static String json(OrderCommand command) {
+        return CODEC.write(command, "ALFA", Instant.EPOCH);
     }
 
     /** The first message of a partition has the offset 40. */
