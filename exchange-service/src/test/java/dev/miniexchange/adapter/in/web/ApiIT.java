@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.miniexchange.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.json.BasicJsonTester;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -42,6 +44,38 @@ class ApiIT extends IntegrationTest {
         assertReply(get("/api/v1/orders?accountId=7&clientOrderId=a-1"), 200, order);
         assertReply(get("/api/v1/accounts/7/balances"), 200, """
                 [ { "asset": "IDR", "available": 90000, "held": 910000 } ]""");
+    }
+
+    /** The service reads JSON with the same rules as the tests of the controllers. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "'\"a-1\"'  | 5              | clientOrderId",
+        "9100       | '\"9100\"'     | limitPrice",
+        "9100       | 9100.7         | limitPrice",
+        "'\"BUY\"'  | 0              | side",
+        "'\"ALFA\"' | '\"\\u0000\"'   | symbol"})
+    void should_refuse_an_order_and_store_nothing_when_a_value_is_wrong(String value, String wrong, String field) {
+        assertReply(post("/internal/api/v1/deposits", DEPOSIT), 201, DEPOSIT);
+
+        ResponseEntity<String> reply = post("/api/v1/orders", ORDER.replace(value, wrong));
+
+        assertReply(reply, 400, """
+                { "code": "VALIDATION_FAILED", "message": "Missing or not allowed: %s",
+                  "timestamp": "2026-12-25T03:00:00.123456Z" }""".formatted(field));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox", Long.class)).isZero();
+        assertThat(jdbc.queryForList("SELECT ref FROM ledger_txn", String.class)).containsExactly("DEPOSIT:d-1");
+    }
+
+    @Test
+    void should_refuse_a_deposit_and_store_nothing_when_a_value_is_wrong() {
+        ResponseEntity<String> reply = post("/internal/api/v1/deposits", DEPOSIT.replace("IDR", "IDR\\u0000"));
+
+        assertReply(reply, 400, """
+                { "code": "VALIDATION_FAILED", "message": "Missing or not allowed: asset",
+                  "timestamp": "2026-12-25T03:00:00.123456Z" }""");
+        assertThat(jdbc.queryForList("SELECT id FROM account", Long.class)).containsExactly(0L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM deposit", Long.class)).isZero();
     }
 
     private ResponseEntity<String> get(String path) {

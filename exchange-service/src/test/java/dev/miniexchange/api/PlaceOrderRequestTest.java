@@ -82,4 +82,20 @@ class PlaceOrderRequestTest {
         assertThat(VALIDATOR.validate(new PlaceOrderRequest(7L, LONGEST_ID, "ALFA", OrderSide.BUY, 9_100L, 100L)))
                 .isEmpty();
     }
+
+    /** PostgreSQL cannot store this character, not even in a search. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\0", "ALFA\0", "\0ALFA", "AL\nFA\0"})
+    void should_report_symbol_when_it_has_a_nul_character(String symbol) {
+        assertThat(VALIDATOR.validate(new PlaceOrderRequest(7L, "a-1", symbol, OrderSide.BUY, 9_100L, 100L)))
+                .singleElement()
+                .satisfies(error -> assertThat(error.getPropertyPath()).hasToString("symbol"));
+    }
+
+    /** The table of instruments decides which symbol exists, not the format. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "NOPE", "no pe", "AL\nFA", "A LONG NAME THAT NO COLUMN COULD HOLD"})
+    void should_report_nothing_when_symbol_is_unknown(String symbol) {
+        assertThat(VALIDATOR.validate(new PlaceOrderRequest(7L, "a-1", symbol, OrderSide.BUY, 9_100L, 100L))).isEmpty();
+    }
 }

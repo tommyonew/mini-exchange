@@ -3,6 +3,7 @@ package dev.miniexchange.adapter.in.web;
 import static dev.miniexchange.adapter.in.web.WebTestSetup.assertError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import dev.miniexchange.application.port.in.BalanceView;
@@ -10,6 +11,8 @@ import dev.miniexchange.application.port.in.GetBalancesUseCase;
 import dev.miniexchange.domain.exception.AccountNotFoundException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -44,5 +47,24 @@ class AccountPublicControllerTest {
         given(getBalances.execute(7)).willThrow(new AccountNotFoundException("The reason"));
 
         assertError(http.get().uri("/api/v1/accounts/7/balances").exchange(), 404, "ACCOUNT_NOT_FOUND", "The reason");
+    }
+
+    /** Account 0 is EXTERNAL. Its balance is not for clients. */
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1"})
+    void should_return_400_when_field_is_out_of_range(String accountId) {
+        assertNotAllowed(accountId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "7.5", "9223372036854775808"})
+    void should_return_400_when_account_id_is_not_a_number(String accountId) {
+        assertNotAllowed(accountId);
+    }
+
+    private void assertNotAllowed(String accountId) {
+        assertError(http.get().uri("/api/v1/accounts/{accountId}/balances", accountId).exchange(),
+                400, "VALIDATION_FAILED", "Missing or not allowed: accountId");
+        verifyNoInteractions(getBalances);
     }
 }
