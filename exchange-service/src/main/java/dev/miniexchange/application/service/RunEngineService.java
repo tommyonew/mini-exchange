@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -25,10 +27,22 @@ public class RunEngineService implements RunEngineUseCase {
     private final SettleBatchUseCase settleBatch;
     private final Clock clock;
 
+    // A number that is not in engine_partition gets a lock too, but its claim fails every time.
+    private final Map<Integer, Lock> locks = new ConcurrentHashMap<>();
     private final Map<Integer, ClaimedEngine> engines = new ConcurrentHashMap<>();
 
     @Override
     public BatchOutcome execute(int partitionId, List<OrderCommand> commands) {
+        Lock lock = locks.computeIfAbsent(partitionId, id -> new ReentrantLock());
+        lock.lock();
+        try {
+            return settle(partitionId, commands);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private BatchOutcome settle(int partitionId, List<OrderCommand> commands) {
         // The map gives the engine away and gets it back only after the commit. So any error, also one of the JVM,
         // leaves no engine behind whose book is ahead of the database.
         ClaimedEngine claimed = Optional.ofNullable(engines.remove(partitionId)).orElseGet(() -> claim(partitionId));
