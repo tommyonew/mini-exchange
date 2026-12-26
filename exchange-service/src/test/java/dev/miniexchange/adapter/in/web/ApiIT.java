@@ -3,6 +3,8 @@ package dev.miniexchange.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.miniexchange.support.IntegrationTest;
+import java.net.URI;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -100,6 +102,22 @@ class ApiIT extends IntegrationTest {
         assertThat(reply.getStatusCode().value()).isEqualTo(406);
     }
 
+    /** Each form is the id of the order for a reader who is not strict. The last one is a plain number. */
+    @Test
+    void should_store_no_cancel_when_order_id_is_not_written_plainly() {
+        assertReply(post("/internal/api/v1/deposits", DEPOSIT), 201, DEPOSIT);
+        assertThat(post("/api/v1/orders", ORDER).getStatusCode().value()).isEqualTo(201);
+        long id = jdbc.queryForObject("SELECT id FROM orders", Long.class);
+
+        assertThat(List.of("0x" + Long.toHexString(id), "%23" + Long.toHexString(id), "%2B" + id, "+" + id, "0" + id,
+                "%20" + id, id + "%20", id + "%09")).allSatisfy(form -> assertReply(cancel(form), 400, """
+                { "code": "VALIDATION_FAILED", "message": "Missing or not allowed: orderId",
+                  "timestamp": "2026-12-25T03:00:00.123456Z" }"""));
+
+        assertThat(jdbc.queryForList("SELECT event_id FROM outbox", String.class)).containsExactly("PLACE:" + id);
+        assertThat(cancel("" + id).getStatusCode().value()).isEqualTo(202);
+    }
+
     /** The repeat tells the truth about the first request, and an error keeps its reply. */
     @ParameterizedTest
     @ValueSource(strings = {"ISO-8859-1", "UTF-16", "UTF-32", "windows-1252"})
@@ -123,6 +141,11 @@ class ApiIT extends IntegrationTest {
         assertReply(unknown, 404, """
                 { "code": "ORDER_NOT_FOUND", "message": "Order 0 does not exist",
                   "timestamp": "2026-12-25T03:00:00.123456Z" }""");
+    }
+
+    private ResponseEntity<String> cancel(String rawOrderId) {
+        return http.exchange(RequestEntity.post(URI.create("/api/v1/orders/" + rawOrderId + "/cancel")).build(),
+                String.class);
     }
 
     private ResponseEntity<String> get(String path) {
