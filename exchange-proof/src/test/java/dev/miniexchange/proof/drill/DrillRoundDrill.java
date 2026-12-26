@@ -1,6 +1,8 @@
 package dev.miniexchange.proof.drill;
 
+import static java.util.concurrent.CompletableFuture.delayedExecutor;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.proof.drill.ClientJournal.Cancel;
@@ -12,6 +14,8 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -66,6 +70,37 @@ class DrillRoundDrill extends DrillSetup {
 
         assertThat(lastReport("early")).startsWith("RED  early, seed 9, ended early: ")
                 .contains("The service is not ready: exit code 1").doesNotContain(System.lineSeparator() + "RED");
+    }
+
+    /** All checks were green, and then the round fails. An Error of Java is the hardest case, it is no Exception. */
+    @Test
+    void should_be_red_and_say_why_when_the_round_ends_after_green_checks() throws Exception {
+        assertThatThrownBy(() -> play("late", 10, round -> {
+            round.startService();
+            round.startTraffic();
+            round.awaitEnoughTraffic();
+            round.check();
+            assertThat(round.problems()).isEmpty();
+            throw new NoClassDefFoundError("planted");
+        })).isInstanceOf(NoClassDefFoundError.class);
+
+        assertThat(lastReport("late")).startsWith("RED  late, seed 10, ended early: ").contains("planted");
+    }
+
+    /** After a 500, nobody knows what is stored, section 5.2. */
+    @Test
+    void should_send_a_deposit_again_when_the_service_had_an_error() throws Exception {
+        play("deposits", 11, round -> {
+            round.startService().awaitReady();
+            jdbc.execute("ALTER TABLE deposit RENAME TO hidden");
+            CompletableFuture<Void> back = CompletableFuture.runAsync(() ->
+                    jdbc.execute("ALTER TABLE hidden RENAME TO deposit"), delayedExecutor(1, TimeUnit.SECONDS));
+
+            assertThatCode(round::startTraffic).doesNotThrowAnyException();
+
+            back.join();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM deposit", Long.class)).isEqualTo(180);
+        });
     }
 
     private static String lastReport(String drill) throws IOException {
