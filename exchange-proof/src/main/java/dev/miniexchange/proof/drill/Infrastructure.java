@@ -117,6 +117,8 @@ public final class Infrastructure implements AutoCloseable {
 
     /** All tables as SQL, the evidence of a red round. */
     String dumpTables() throws IOException, InterruptedException {
+        // This waits for a container that is paused. Docker would refuse the command there.
+        new JdbcTemplate(database()).execute("SELECT 1");
         return compose(COMMAND_LIMIT, "exec", "--no-TTY", "postgres", "pg_dump", "--username=exchange", "exchange");
     }
 
