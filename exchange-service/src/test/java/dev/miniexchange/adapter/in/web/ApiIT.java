@@ -82,8 +82,8 @@ class ApiIT extends IntegrationTest {
     @Test
     void should_keep_the_status_of_spring_when_no_endpoint_fits() {
         assertThat(get("/api/v1/nothing").getStatusCode().value()).isEqualTo(404);
-        assertThat(http.exchange(RequestEntity.delete("/api/v1/orders/1").build(), String.class).getStatusCode().value())
-                .isEqualTo(405);
+        assertThat(http.exchange(RequestEntity.delete("/api/v1/orders/1").build(), String.class)
+                .getStatusCode().value()).isEqualTo(405);
         assertThat(http.exchange(RequestEntity.post("/api/v1/orders").contentType(MediaType.TEXT_PLAIN).body(ORDER),
                 String.class).getStatusCode().value()).isEqualTo(415);
     }
