@@ -35,21 +35,33 @@ class ReplayCheckIT extends ReplayCheckSetup {
         }
 
         @Test
-        void should_report_a_difference_when_a_trade_has_another_maker_taker_quantity_or_symbol() {
+        void should_report_a_difference_when_a_trade_has_another_maker() {
             change("UPDATE trade SET maker_order_id = ? WHERE seq = 5", filledBuy);
+
             assertThat(replay.replay()).containsExactly(new Difference("trade 0:5:1", tradeOf40Shares(),
                     trade("partitionId=0, seq=5, fillNo=1", filledBuy, sellBelowTheBuy, 40)));
+        }
 
-            change("UPDATE trade SET maker_order_id = ?, taker_order_id = ? WHERE seq = 5", partlyFilledBuy,
-                    cancelledSell);
+        @Test
+        void should_report_a_difference_when_a_trade_has_another_taker() {
+            change("UPDATE trade SET taker_order_id = ? WHERE seq = 5", cancelledSell);
+
             assertThat(replay.replay()).containsExactly(new Difference("trade 0:5:1", tradeOf40Shares(),
                     trade("partitionId=0, seq=5, fillNo=1", partlyFilledBuy, cancelledSell, 40)));
+        }
 
-            change("UPDATE trade SET taker_order_id = ?, quantity = 39 WHERE seq = 5", sellBelowTheBuy);
+        @Test
+        void should_report_a_difference_when_a_trade_has_another_quantity() {
+            change("UPDATE trade SET quantity = 39 WHERE seq = 5");
+
             assertThat(replay.replay()).containsExactly(new Difference("trade 0:5:1", tradeOf40Shares(),
                     trade("partitionId=0, seq=5, fillNo=1", partlyFilledBuy, sellBelowTheBuy, 39)));
+        }
 
-            change("UPDATE trade SET quantity = 40, symbol = 'BETA' WHERE seq = 5");
+        @Test
+        void should_report_a_difference_when_a_trade_has_another_symbol() {
+            change("UPDATE trade SET symbol = 'BETA' WHERE seq = 5");
+
             assertThat(replay.replay()).containsExactly(new Difference("trade 0:5:1", tradeOf40Shares(),
                     tradeOf40Shares().replace("ALFA", "BETA")));
         }
