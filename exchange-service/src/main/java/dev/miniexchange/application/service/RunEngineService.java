@@ -16,9 +16,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /** Keeps one engine for each partition, section 4.8. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RunEngineService implements RunEngineUseCase {
@@ -48,13 +50,21 @@ public class RunEngineService implements RunEngineUseCase {
         ClaimedEngine claimed = Optional.ofNullable(engines.remove(partitionId)).orElseGet(() -> claim(partitionId));
         BatchOutcome outcome = settleBatch.execute(
                 new SettleBatchCommand(partitionId, claimed.epoch(), commands, claimed.engine()));
+        if (outcome.processed() > 0) {
+            log.info("Partition {} settled a batch in epoch {}: {}, {}", partitionId, claimed.epoch(),
+                    commands.stream().map(OrderCommand::eventId).toList(), outcome);
+        }
         engines.put(partitionId, claimed);
         return outcome;
     }
 
     private ClaimedEngine claim(int partitionId) {
+        long start = clock.millis();
         PartitionClaim claim = claimPartition.execute(partitionId);
-        return new ClaimedEngine(claim.epoch(), MatchingEngine.restore(partitionId, claim.liveOrders()));
+        MatchingEngine engine = MatchingEngine.restore(partitionId, claim.liveOrders());
+        log.info("Partition {} has a new engine in epoch {}: {} live orders, {} ms", partitionId, claim.epoch(),
+                claim.liveOrders().size(), clock.millis() - start);
+        return new ClaimedEngine(claim.epoch(), engine);
     }
 
     /** An engine is only right together with the epoch of the claim that gave its orders. */
