@@ -87,12 +87,12 @@ class InfrastructureCleanupDrill {
         assertThat(commands("")).as("commands that still run").isEmpty();
     }
 
-    /** Without the JVM, the start would go on. When its sleep ends, it would create the second container. */
+    /** A start that went on without the JVM would create the second container when its sleep ends. */
     @Test
     void should_leave_no_container_when_the_drill_is_killed_during_the_start() throws Exception {
         killDrillDuringTheStart(writeFile(HANGS));
 
-        await("the removal").atMost(LIMIT).until(() -> containers().isEmpty());
+        await("the removal").atMost(LIMIT).untilAsserted(() -> assertThat(containers()).isEmpty());
         endScriptAndAwaitCommands();
         assertThat(containers()).isEmpty();
     }
