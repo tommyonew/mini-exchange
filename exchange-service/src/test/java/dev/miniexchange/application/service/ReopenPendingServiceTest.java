@@ -22,7 +22,10 @@ class ReopenPendingServiceTest {
     @Mock
     private ReopenPendingPort outbox;
 
-    /** The relay cuts its time to microseconds. So the sweeper cuts too, or a row that is 7 minutes old would open. */
+    /**
+     * The relay cuts its time to microseconds, so the sweeper cuts too. The driver would round up, and then a row that
+     * was sent exactly at the cut-off would open.
+     */
     @Test
     void should_open_what_is_older_than_the_cut_off_of_the_settings_when_it_runs() {
         ReopenPendingService sweeper = new ReopenPendingService(
