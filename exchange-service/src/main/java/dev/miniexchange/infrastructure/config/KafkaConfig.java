@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ProducerListener;
+import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration
@@ -28,12 +29,17 @@ public class KafkaConfig {
         return new ProducerListener<>() { };
     }
 
+    @Bean
+    FixedBackOff orderCommandBackOff() {
+        return new FixedBackOff();
+    }
+
     /**
      * Delivers a failed batch again every second, for ever and after every type of error. The default gives up after
      * some attempts, and after some errors at once (trap T20). Both would skip an accepted order.
      */
     @Bean
-    DefaultErrorHandler orderCommandErrorHandler() {
+    DefaultErrorHandler orderCommandErrorHandler(BackOff orderCommandBackOff) {
         DefaultErrorHandler handler = new DefaultErrorHandler(
                 new FixedBackOff(Duration.ofSeconds(1).toMillis(), FixedBackOff.UNLIMITED_ATTEMPTS));
         handler.setClassifications(Map.of(), true);
