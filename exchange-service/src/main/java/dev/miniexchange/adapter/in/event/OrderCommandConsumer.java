@@ -7,6 +7,7 @@ import dev.miniexchange.domain.matching.OrderCommand;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,9 +40,10 @@ public class OrderCommandConsumer {
     @KafkaListener(topics = "#{orderCommandTopic.name()}")
     public void settleBatch(ConsumerRecords<String, String> batch, Acknowledgment acknowledgment) {
         Map<TopicPartition, Throwable> errors = new LinkedHashMap<>();
+        List<Unreadable> unreadable = new ArrayList<>();
         for (TopicPartition partition : batch.partitions()) {
             try {
-                settle(partition, read(batch.records(partition)));
+                settle(partition, read(batch.records(partition), unreadable));
             } catch (Throwable error) {
                 log.error("{} stands still, and its batch comes again every second", partition, error);
                 meters.errors.increment();
@@ -53,11 +55,28 @@ public class OrderCommandConsumer {
             throw new IllegalStateException("The engine failed for " + errors.keySet(),
                     errors.values().iterator().next());
         }
+        unreadable.forEach(this::skip);
         acknowledgment.acknowledge();
+    }
+
+    /** Collects the messages that are no commands. They are skipped only when the whole batch is done. */
+    private List<OrderCommand> read(List<ConsumerRecord<String, String>> messages, List<Unreadable> unreadable) {
+        List<OrderCommand> commands = new ArrayList<>();
+        for (ConsumerRecord<String, String> message : messages) {
+            try {
+                commands.add(codec.read(message.value()));
+            } catch (IllegalArgumentException e) {
+                unreadable.add(new Unreadable(message, e.getMessage()));
+            }
+        }
+        return commands;
     }
 
     /** The batch has committed when the engine returns. After an error, nothing of it is stored and nothing counts. */
     private void settle(TopicPartition partition, List<OrderCommand> commands) {
+        if (commands.isEmpty()) {
+            return;
+        }
         Timer.Sample start = Timer.start(meters.registry);
         BatchOutcome outcome = runEngine.execute(partition.partition(), commands);
         start.stop(meters.batches);
@@ -67,8 +86,15 @@ public class OrderCommandConsumer {
         meters.trades.increment(outcome.trades());
     }
 
-    private List<OrderCommand> read(List<ConsumerRecord<String, String>> messages) {
-        return messages.stream().map(message -> codec.read(message.value())).toList();
+    /** Nothing gets lost here, because the sweeper sends the command again from the outbox. */
+    private void skip(Unreadable unreadable) {
+        ConsumerRecord<String, String> message = unreadable.message();
+        log.warn("The message in {}-{} at offset {} is skipped, because it is not a command: {}",
+                message.topic(), message.partition(), message.offset(), unreadable.reason());
+        meters.unreadable.increment();
+    }
+
+    private record Unreadable(ConsumerRecord<String, String> message, String reason) {
     }
 
     /** The metrics of section 5.4. They exist from the start, so a reader finds 0 and not nothing. */
@@ -78,6 +104,7 @@ public class OrderCommandConsumer {
         private final Counter processed;
         private final Counter duplicates;
         private final Counter tooEarly;
+        private final Counter unreadable;
         private final Counter trades;
         private final Counter errors;
         private final Timer batches;
@@ -87,7 +114,7 @@ public class OrderCommandConsumer {
             this.processed = registry.counter("exchange.commands", "result", "processed");
             this.duplicates = registry.counter("exchange.commands", "result", "duplicate");
             this.tooEarly = registry.counter("exchange.commands", "result", "too_early");
-            registry.counter("exchange.commands", "result", "unreadable");
+            this.unreadable = registry.counter("exchange.commands", "result", "unreadable");
             this.trades = registry.counter("exchange.trades");
             this.errors = registry.counter("exchange.engine.errors");
             this.batches = registry.timer("exchange.engine.batch");
