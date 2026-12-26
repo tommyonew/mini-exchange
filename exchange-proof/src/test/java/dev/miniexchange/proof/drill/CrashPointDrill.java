@@ -67,7 +67,8 @@ class CrashPointDrill {
                     "the request with " + request + " died. Before the restart, its hold, its command and: " + stored);
 
             round.startService();
-            await("a reply for " + request).atMost(LIMIT).until(() -> replies(round, request).containsAll(stored));
+            await("a reply for " + request).atMost(LIMIT)
+                    .until(() -> replies(round, request).stream().anyMatch(reply -> reply.startsWith("order")));
             round.continueTraffic();
             round.prove(replies(round, request).equals(Stream.concat(Stream.of("Unknown"), stored.stream()).toList()),
                     "its client was told: " + replies(round, request));
