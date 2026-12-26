@@ -29,7 +29,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Compares what the clients were told with what is stored: the checks C1 to C6 of section 6.2. */
+/** Compares what the clients were told with what is stored: the checks C1 to C7 of section 6.2. */
 @RequiredArgsConstructor
 public final class JournalCheck {
 
@@ -38,14 +38,17 @@ public final class JournalCheck {
     public record Finding(String check, String detail) {
     }
 
-    public record StoredOrder(long orderId, PlaceOrderRequest order, OrderStatus status) {
+    /** The last value says whether the engine has processed a cancel command for the order. */
+    public record StoredOrder(long orderId, PlaceOrderRequest order, OrderStatus status, boolean cancelProcessed) {
     }
 
     /** One moment of the database. It is drained when no command is pending, section 4.7. */
     public record Database(long pendingCommands, List<StoredOrder> orders) {
 
         private static final String FIND_ORDERS = """
-                SELECT id, account_id, client_order_id, symbol, side, limit_price, quantity, status FROM orders;
+                SELECT o.id, o.account_id, o.client_order_id, o.symbol, o.side, o.limit_price, o.quantity, o.status,
+                       EXISTS (SELECT 1 FROM processed_event p WHERE p.event_id = 'CANCEL:' || o.id) AS cancel_processed
+                FROM orders o;
                 """;
         private static final String COUNT_PENDING = """
                 SELECT count(*) FROM outbox x JOIN orders o ON o.id = x.order_id
@@ -69,7 +72,8 @@ public final class JournalCheck {
             PlaceOrderRequest order = new PlaceOrderRequest(row.getLong("account_id"),
                     row.getString("client_order_id"), row.getString("symbol"), OrderSide.valueOf(row.getString("side")),
                     row.getLong("limit_price"), row.getLong("quantity"));
-            return new StoredOrder(row.getLong("id"), order, OrderStatus.valueOf(row.getString("status")));
+            return new StoredOrder(row.getLong("id"), order, OrderStatus.valueOf(row.getString("status")),
+                    row.getBoolean("cancel_processed"));
         }
     }
 
@@ -80,12 +84,12 @@ public final class JournalCheck {
     private final ClientJournal journal;
     private final Supplier<Database> database;
 
-    /** C1, C2, C3 and C6. They hold whenever no request is under way. */
+    /** C1, C2, C3, C6 and C7. They hold whenever no request is under way. */
     public List<Finding> checkBeforeDraining() {
         return find(false);
     }
 
-    /** All six checks. C4 and C5 would report every order that only waits for the engine, so this needs draining. */
+    /** All seven checks. C4 and C5 would report every order that only waits for the engine, so this needs draining. */
     public List<Finding> checkAfterDraining() {
         return find(true);
     }
@@ -102,7 +106,8 @@ public final class JournalCheck {
         }
         List<Confirmed> confirmed = sent.stream().flatMap(JournalCheck::confirmed).toList();
         Stream<Finding> atAnyTime = Stream.of(findMissing(confirmed, now.orders()),
-                findDoubled(confirmed, now.orders()), findUnsent(sent, now.orders())).flatMap(Function.identity());
+                findDoubled(confirmed, now.orders()), findUnsent(sent, now.orders()),
+                findCancelledUnasked(sent, now.orders())).flatMap(Function.identity());
         Stream<Finding> onlyDrained = drained ? findNotFinished(confirmed, now.orders()) : Stream.empty();
         return Stream.concat(atAnyTime, onlyDrained).distinct().sorted(Comparator.comparing(Finding::check)).toList();
     }
@@ -143,6 +148,18 @@ public final class JournalCheck {
                 .map(order -> onlyRefused.containsKey(order.order())
                         ? new Finding("C6", order + " is stored, but every reply refused it")
                         : new Finding("C3", order + " is stored, but no client sent it"));
+    }
+
+    /**
+     * C7. A cancel by rule M6 has no command, so it is not looked at. A request counts whatever its reply was, because
+     * the service may have stored it before the reply went wrong or got lost.
+     */
+    private static Stream<Finding> findCancelledUnasked(List<Exchange> sent, List<StoredOrder> stored) {
+        Set<Long> asked = sent.stream().map(Exchange::request).filter(Cancel.class::isInstance)
+                .map(request -> ((Cancel) request).orderId()).collect(Collectors.toSet());
+        return stored.stream().filter(order -> order.status() == OrderStatus.CANCELLED && order.cancelProcessed())
+                .filter(order -> !asked.contains(order.orderId()))
+                .map(order -> new Finding("C7", order + " is cancelled by a command, but no client asked for it"));
     }
 
     /** C4 and C5. */

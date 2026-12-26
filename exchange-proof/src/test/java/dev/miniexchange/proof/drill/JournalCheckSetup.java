@@ -23,9 +23,11 @@ abstract class JournalCheckSetup {
 
     static final PlaceOrderRequest ORDER = order(7, "a-1", 100);
     static final PlaceOrderRequest OTHER_QUANTITY = order(7, "a-1", 200);
+    static final PlaceOrderRequest SECOND_ORDER = order(7, "a-2", 100);
     static final PlaceOrderRequest OTHER_ACCOUNT = order(8, "a-1", 100);
 
     static final Reply NO_REPLY = new Unknown("no reply");
+    static final Reply SERVER_ERROR = new Unknown("Status 500");
     static final Reply NOT_ENOUGH_MONEY = new Refused(422, "INSUFFICIENT_FUNDS");
     static final Reply BACKLOG_FULL = new Refused(503, "BACKLOG_FULL");
     static final Reply ID_REUSED = new Refused(409, "CLIENT_ORDER_ID_REUSED");
@@ -54,8 +56,13 @@ abstract class JournalCheckSetup {
         write(new Cancel(order, orderId), reply);
     }
 
+    /** The engine has processed no cancel command for this order. */
     final void isInDatabase(long orderId, PlaceOrderRequest order, OrderStatus status) {
-        database.add(new StoredOrder(orderId, order, status));
+        database.add(new StoredOrder(orderId, order, status, false));
+    }
+
+    final void isInDatabaseAfterACancelCommand(long orderId, PlaceOrderRequest order, OrderStatus status) {
+        database.add(new StoredOrder(orderId, order, status, true));
     }
 
     static Reply stored(long orderId, PlaceOrderRequest order) {

@@ -166,6 +166,40 @@ class JournalCheckTest extends JournalCheckSetup {
         assertThat(reported()).containsExactly("C6");
     }
 
+    @Test
+    void should_report_C7_when_an_order_is_cancelled_without_a_request() {
+        sent(ORDER, stored(5, ORDER));
+        isInDatabaseAfterACancelCommand(5, ORDER, OrderStatus.CANCELLED);
+
+        assertThat(new JournalCheck(journal, () -> new Database(0, database)).checkAfterDraining()).singleElement()
+                .satisfies(finding -> assertThat(finding.check()).isEqualTo("C7"))
+                .satisfies(finding -> assertThat(finding.detail()).contains("a-1", "orderId=5,"));
+    }
+
+    /** The same account has cancelled its second order, and the two ids look alike. */
+    @Test
+    void should_report_C7_when_the_client_cancelled_another_order() {
+        sent(ORDER, stored(5, ORDER));
+        sent(SECOND_ORDER, stored(50, SECOND_ORDER));
+        sentCancel(SECOND_ORDER, 50, stored(50, SECOND_ORDER));
+        isInDatabaseAfterACancelCommand(5, ORDER, OrderStatus.CANCELLED);
+        isInDatabaseAfterACancelCommand(50, SECOND_ORDER, OrderStatus.CANCELLED);
+
+        assertThat(new JournalCheck(journal, () -> new Database(0, database)).checkAfterDraining()).singleElement()
+                .satisfies(finding -> assertThat(finding.check()).isEqualTo("C7"))
+                .satisfies(finding -> assertThat(finding.detail()).contains("orderId=5,"));
+    }
+
+    /** The service gets only the order id. So the terms next to it in the journal are no request for this order. */
+    @Test
+    void should_report_C7_when_the_cancel_request_carried_another_order_id() {
+        sent(ORDER, NO_REPLY);
+        sentCancel(ORDER, 50, NO_REPLY);
+        isInDatabaseAfterACancelCommand(5, ORDER, OrderStatus.CANCELLED);
+
+        assertThat(reported()).containsExactly("C7");
+    }
+
     /** The lost reply can hide a 201. So the order may exist, and it may be missing. */
     @Test
     void should_draw_no_conclusion_when_one_reply_is_missing() {
