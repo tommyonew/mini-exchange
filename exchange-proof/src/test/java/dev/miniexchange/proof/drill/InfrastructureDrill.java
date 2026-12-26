@@ -1,6 +1,7 @@
 package dev.miniexchange.proof.drill;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -98,6 +99,18 @@ class InfrastructureDrill {
                     String.class)).isEmpty();
             assertThat(List.of(messages(admin, 0), messages(admin, 3))).containsExactly(0L, 0L);
         }
+    }
+
+    /** Docker starts no command in a container that is paused. */
+    @Test
+    void should_save_the_tables_when_the_database_stands_still_for_a_while() throws Exception {
+        Process pause = new ProcessBuilder("sh", "-c", """
+                docker pause $(docker ps --quiet --filter publish=15432) && echo paused && sleep 3
+                docker unpause $(docker ps --quiet --filter publish=15432)
+                """).start();
+        assertThat(pause.inputReader().lines().anyMatch("paused"::equals)).isTrue();
+
+        assertThatCode(() -> infrastructure.dumpTables()).doesNotThrowAnyException();
     }
 
     private static long messages(Admin admin, int partition) throws Exception {
