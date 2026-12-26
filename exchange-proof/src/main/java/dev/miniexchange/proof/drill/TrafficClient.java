@@ -55,7 +55,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public final class TrafficClient implements AutoCloseable {
 
-    /** A reply with a missing or empty field is not from the exchange. Otherwise its order id could be 0. */
+    /** A reply without a field, or with null for a number, is unreadable. Otherwise its order id could be 0. */
     private static final ObjectMapper JSON = JsonMapper.builder().addModule(new JavaTimeModule())
             .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
                     DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
