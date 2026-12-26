@@ -18,12 +18,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Matches and settles one batch in one transaction, TX-2 of section 4.8. */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SettleBatchService implements SettleBatchUseCase {
@@ -50,11 +48,7 @@ public class SettleBatchService implements SettleBatchUseCase {
         EngineResult result = command.engine().apply(batch.accepted(), firstSeq);
         save(command.partitionId(), eventIds, firstSeq, result);
         partitions.advanceSequence(command.partitionId(), lastUsedSeq);
-        BatchOutcome outcome =
-                new BatchOutcome(processed, result.trades().size(), batch.duplicates(), batch.tooEarly());
-        log.info("Partition {} settled {} as numbers {} to {} in epoch {}: {}",
-                command.partitionId(), eventIds, firstSeq, lastUsedSeq, command.epoch(), outcome);
-        return outcome;
+        return new BatchOutcome(processed, result.trades().size(), batch.duplicates(), batch.tooEarly());
     }
 
     private void save(int partitionId, List<String> eventIds, long firstSeq, EngineResult result) {
