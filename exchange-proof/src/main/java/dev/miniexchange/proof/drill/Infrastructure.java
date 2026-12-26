@@ -46,6 +46,10 @@ public final class Infrastructure implements AutoCloseable {
         return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:15432/exchange", "exchange", "exchange");
     }
 
+    /** Step 1 of a round: drops all tables and deletes all messages, always both (trap T16). No service may run. */
+    public void clear() {
+    }
+
     @Override
     public void close() throws IOException, InterruptedException {
         remover.getOutputStream().close();

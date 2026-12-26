@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Every end of the service that is not the crash must make a round red. The services of this test look for PostgreSQL on
- * a port where nothing listens. So each of them ends by itself after some seconds, with the exit code 1.
+ * Every end of the service that is not the crash must make a round red. The services of this test look for PostgreSQL
+ * on a port where nothing listens. So each of them ends by itself after some seconds, with the exit code 1.
  */
 @Timeout(180)
 class ServiceProcessTest {
