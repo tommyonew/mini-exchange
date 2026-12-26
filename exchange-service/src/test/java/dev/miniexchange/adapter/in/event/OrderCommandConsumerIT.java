@@ -3,6 +3,11 @@ package dev.miniexchange.adapter.in.event;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 
 import dev.miniexchange.application.port.in.RelayOutboxUseCase;
 import dev.miniexchange.application.port.in.RunEngineUseCase;
@@ -14,12 +19,25 @@ import dev.miniexchange.support.ExchangeSteps;
 import dev.miniexchange.support.IntegrationTest;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.invocation.InvocationOnMock;
+import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -45,6 +63,9 @@ class OrderCommandConsumerIT extends IntegrationTest {
     private KafkaTemplate<String, String> kafka;
 
     @Autowired
+    private KafkaAdmin kafkaAdmin;
+
+    @Autowired
     private RelayOutboxUseCase relay;
 
     @Autowired
@@ -56,6 +77,9 @@ class OrderCommandConsumerIT extends IntegrationTest {
     @MockitoSpyBean
     private EnginePartitionPort partitions;
 
+    /** What happens at the last statement of TX-2 in partition 0. A test can put an error here. */
+    private volatile Answer<?> lastStep = InvocationOnMock::callRealMethod;
+
     /** An engine of an earlier test would be refused once. A batch that fails leaves no engine behind. */
     @BeforeEach
     void startWithoutAnEngine() {
@@ -64,6 +88,7 @@ class OrderCommandConsumerIT extends IntegrationTest {
         await().atMost(HANG_LIMIT).ignoreExceptions().until(() -> kafka.partitionsFor("order-command").size() == 4);
         steps.deposit(ALICE, "IDR", 1_000_000);
         steps.deposit(BOB, "ALFA", 100);
+        doAnswer(call -> lastStep.answer(call)).when(partitions).advanceSequence(eq(0), anyLong());
     }
 
     @AfterEach
@@ -99,6 +124,98 @@ class OrderCommandConsumerIT extends IntegrationTest {
                 "0 ALFA -100 0", "0 IDR -1000000 0",
                 "7 ALFA 100 0", "7 IDR 100000 0",
                 "8 ALFA 0 0", "8 IDR 900000 0");
+    }
+
+    /** The second start stands for a service that comes back after a stop. */
+    @Test
+    void should_acknowledge_only_after_commit() throws Exception {
+        List<Long> waitingDuringTheBatch = new CopyOnWriteArrayList<>();
+        lastStep = call -> {
+            waitingDuringTheBatch.add(messagesToDeliver());
+            throw new IllegalStateException("planted");
+        };
+        startListener();
+        long orderId = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        relay.execute();
+        await().atMost(HANG_LIMIT).until(() -> waitingDuringTheBatch.size() > 1);
+
+        listener().stop();
+
+        assertThat(waitingDuringTheBatch).containsOnly(1L);
+        assertThat(messagesToDeliver()).isEqualTo(1);
+        assertThat(orders()).containsExactly(orderId + " ACCEPTED 0");
+
+        lastStep = InvocationOnMock::callRealMethod;
+        startListener();
+
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(messagesToDeliver()).isZero());
+        assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
+    }
+
+    /** Spring Kafka would skip the batch after the first error (trap T20). The second one would end its thread. */
+    @ParameterizedTest
+    @MethodSource("errors")
+    void should_try_same_batch_again_when_engine_fails(Throwable error) {
+        lastStep = call -> {
+            throw error;
+        };
+        startListener();
+        long orderId = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        relay.execute();
+        awaitBatchesOfPartition0(3);
+        assertThat(processedEvents()).isEmpty();
+
+        lastStep = InvocationOnMock::callRealMethod;
+
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(messagesToDeliver()).isZero());
+        assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
+        assertThat(processedEvents()).containsExactly("PLACE:" + orderId + " 0 1");
+    }
+
+    /** The other three orders come when partition 0 already fails. */
+    @Test
+    void should_keep_other_partitions_running_when_one_fails() {
+        lastStep = call -> {
+            throw new IllegalStateException("planted");
+        };
+        startListener();
+        long alfa = place(ALICE, "ALFA", Side.BUY, 100, 10);
+        relay.execute();
+        awaitBatchesOfPartition0(1);
+
+        long gama = place(ALICE, "GAMA", Side.BUY, 100, 10);
+        long epsi = place(ALICE, "EPSI", Side.BUY, 100, 10);
+        long iota = place(ALICE, "IOTA", Side.BUY, 100, 10);
+        relay.execute();
+
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(orders()).containsExactly(
+                alfa + " ACCEPTED 0", gama + " OPEN 0 1", epsi + " OPEN 0 1", iota + " OPEN 0 1"));
+
+        lastStep = InvocationOnMock::callRealMethod;
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(orders()).contains(alfa + " OPEN 0 1"));
+    }
+
+    private static Stream<Throwable> errors() {
+        return Stream.of(new ClassCastException("planted"), new StackOverflowError("planted"));
+    }
+
+    private void awaitBatchesOfPartition0(int count) {
+        await().atMost(HANG_LIMIT)
+                .untilAsserted(() -> verify(partitions, atLeast(count)).advanceSequence(eq(0), anyLong()));
+    }
+
+    /** Asks Kafka what partition 0 still has for the engine: every message after the last acknowledged one. */
+    private long messagesToDeliver() throws ExecutionException, InterruptedException {
+        TopicPartition partition = new TopicPartition("order-command", 0);
+        try (Admin admin = Admin.create(kafkaAdmin.getConfigurationProperties())) {
+            OffsetAndMetadata next = admin.listConsumerGroupOffsets("exchange-engine")
+                    .partitionsToOffsetAndMetadata().get().getOrDefault(partition, new OffsetAndMetadata(0));
+            long first = admin.listOffsets(Map.of(partition, OffsetSpec.earliest()))
+                    .partitionResult(partition).get().offset();
+            long end = admin.listOffsets(Map.of(partition, OffsetSpec.latest()))
+                    .partitionResult(partition).get().offset();
+            return end - Math.max(next.offset(), first);
+        }
     }
 
     private void startListener() {

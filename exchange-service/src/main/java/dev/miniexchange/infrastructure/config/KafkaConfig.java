@@ -4,6 +4,7 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ProducerListener;
 
 @Configuration
@@ -22,5 +23,10 @@ public class KafkaConfig {
     @Bean
     ProducerListener<Object, Object> silentProducerListener() {
         return new ProducerListener<>() { };
+    }
+
+    @Bean
+    DefaultErrorHandler orderCommandErrorHandler() {
+        return new DefaultErrorHandler();
     }
 }
