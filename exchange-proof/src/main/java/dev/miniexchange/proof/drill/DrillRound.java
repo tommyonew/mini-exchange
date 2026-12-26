@@ -63,18 +63,21 @@ public final class DrillRound implements AutoCloseable {
     private Instant lastStart;
     private boolean checked;
 
-    /** Step 1. */
-    public DrillRound(String drill, long seed, Infrastructure infrastructure)
-            throws IOException, ExecutionException, InterruptedException {
+    /** The round gets a folder of its own in the given one. */
+    public DrillRound(Path reports, String drill, long seed, Infrastructure infrastructure) throws IOException {
         this.infrastructure = infrastructure;
         this.jdbc = new JdbcTemplate(infrastructure.database());
         this.name = drill + ", seed " + seed;
         this.seed = seed;
+        String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        folder = reports.resolve(time + "-" + drill + "-seed" + seed);
+        Files.createDirectories(folder);
+    }
+
+    /** Step 1. */
+    public void clear() throws IOException, ExecutionException, InterruptedException {
         ServiceProcess.requireNone();
         infrastructure.clear();
-        String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        folder = Path.of("target", "drill", time + "-" + drill + "-seed" + seed);
-        Files.createDirectories(folder);
     }
 
     /** Steps 2 and 5. Returns before the service is ready. From now on, the clients send to this one. */
@@ -110,8 +113,8 @@ public final class DrillRound implements AutoCloseable {
         }
     }
 
-    /** Ends the traffic, then steps 6 and 7. Returns every claim that does not hold, from all checks. */
-    public List<String> findProblems() throws ExecutionException, InterruptedException {
+    /** Ends the traffic, then steps 6 and 7. */
+    public void check() throws ExecutionException, InterruptedException {
         client.close();
         long end = System.nanoTime();
         Database now = drain();
@@ -132,6 +135,10 @@ public final class DrillRound implements AutoCloseable {
                 """, Long.class), NEEDED_CANCELS);
         lines.add("     first command after the last start: " + timeUntilTheEngineWentOn());
         checked = true;
+    }
+
+    /** Every claim that does not hold, from all checks. */
+    public List<String> problems() {
         return List.copyOf(problems);
     }
 

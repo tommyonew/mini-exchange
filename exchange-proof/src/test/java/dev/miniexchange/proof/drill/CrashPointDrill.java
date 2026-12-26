@@ -13,32 +13,15 @@ import java.util.List;
 import java.util.Random;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /** The service dies at a crash point of section 6.3, in the middle of the traffic. */
 @Timeout(300)
-class CrashPointDrill {
+class CrashPointDrill extends DrillSetup {
 
     private static final Duration LIMIT = Duration.ofSeconds(60);
-
-    private static Infrastructure infrastructure;
-    private static JdbcTemplate jdbc;
-
-    @BeforeAll
-    static void startInfrastructure() throws Exception {
-        infrastructure = new Infrastructure();
-        jdbc = new JdbcTemplate(infrastructure.database());
-    }
-
-    @AfterAll
-    static void stopInfrastructure() throws Exception {
-        infrastructure.close();
-    }
 
     /** One round for each point, or ten with -Ddrill.mode=full. The seeds are the numbers of the rounds. */
     static LongStream seeds() {
@@ -53,8 +36,7 @@ class CrashPointDrill {
     @MethodSource("seeds")
     void should_lose_nothing_when_service_dies_at_K2(long seed) throws Exception {
         int calls = 600 + new Random(seed).nextInt(400);
-        DrillRound round = new DrillRound("K2", seed, infrastructure);
-        try (round) {
+        DrillRound played = play("K2", seed, round -> {
             ServiceProcess first = round.startService("--drill.crash.point=K2", "--drill.crash.calls=" + calls);
             round.startTraffic();
             String request = first.awaitCrash(Point.K2, LIMIT);
@@ -72,13 +54,13 @@ class CrashPointDrill {
             round.continueTraffic();
             round.prove(replies(round, request).equals(Stream.concat(Stream.of("Unknown"), stored.stream()).toList()),
                     "its client was told: " + replies(round, request));
+        });
 
-            assertThat(round.findProblems()).isEmpty();
-        }
-        assertThat(round.folder().resolve("report.txt")).content().startsWith("GREEN").contains("exit code 137");
+        assertThat(played.problems()).isEmpty();
+        assertThat(played.folder().resolve("report.txt")).content().startsWith("GREEN").contains("exit code 137");
     }
 
-    private static List<String> findWithHoldAndCommand(String request) {
+    private List<String> findWithHoldAndCommand(String request) {
         return jdbc.queryForList("""
                 SELECT 'order ' || o.id
                 FROM orders o

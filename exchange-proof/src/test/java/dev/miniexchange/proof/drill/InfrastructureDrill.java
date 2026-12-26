@@ -43,7 +43,9 @@ class InfrastructureDrill {
 
     @AfterEach
     void stop() throws Exception {
-        infrastructure.close();
+        if (infrastructure != null) {
+            infrastructure.close();
+        }
     }
 
     /** Somebody can have started the containers by hand before this test. Then they must be there after it too. */
