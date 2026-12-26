@@ -81,7 +81,7 @@ public class GlobalExceptionHandler {
         return refuseValues(Stream.of(error.getParameterName()));
     }
 
-    /** Nobody knows if something is stored, for example when the connection broke in a commit. Only the log says why. */
+    /** Nobody knows if something is stored, for example after a broken connection. Only the log says why. */
     @ExceptionHandler
     public ResponseEntity<ErrorResponse> reportUnexpected(Exception error, HttpServletRequest request) {
         log.error("{} {} failed with an unexpected error", request.getMethod(), request.getRequestURI(), error);
