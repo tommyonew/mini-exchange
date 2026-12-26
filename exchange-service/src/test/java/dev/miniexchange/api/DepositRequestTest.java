@@ -73,4 +73,20 @@ class DepositRequestTest {
     void should_report_nothing_when_deposit_id_has_64_characters() {
         assertThat(VALIDATOR.validate(new DepositRequest(LONGEST_ID, 7L, "IDR", 1_000_000L))).isEmpty();
     }
+
+    /** PostgreSQL cannot store this character, not even in a search. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\0", "ALFA\0", "\0ALFA", "AL\nFA\0"})
+    void should_report_asset_when_it_has_a_nul_character(String asset) {
+        assertThat(VALIDATOR.validate(new DepositRequest("d-1", 7L, asset, 1_000_000L)))
+                .singleElement()
+                .satisfies(error -> assertThat(error.getPropertyPath()).hasToString("asset"));
+    }
+
+    /** The table of instruments decides which asset exists, not the format. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "NOPE", "no pe", "AL\nFA", "A LONG NAME THAT NO COLUMN COULD HOLD"})
+    void should_report_nothing_when_asset_is_unknown(String asset) {
+        assertThat(VALIDATOR.validate(new DepositRequest("d-1", 7L, asset, 1_000_000L))).isEmpty();
+    }
 }

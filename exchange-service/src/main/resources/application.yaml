@@ -11,6 +11,8 @@ spring:
     deserialization:
       accept-float-as-int: false        # a price of 9100.7 is an error, not 9100
       fail-on-numbers-for-enums: true   # "side": 0 is an error, not BUY
+    mapper:
+      allow-coercion-of-scalars: false  # "limitPrice": "9100" is an error, not 9100
   datasource:
     url: jdbc:postgresql://127.0.0.1:15432/exchange
     username: exchange
