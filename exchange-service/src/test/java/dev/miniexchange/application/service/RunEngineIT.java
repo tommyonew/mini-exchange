@@ -77,7 +77,7 @@ class RunEngineIT extends IntegrationTest {
 
     /**
      * The order in the middle is unknown to the database (trap T16), but the book has it when the batch fails.
-     * It is cheaper than the order of Bob. So Alice would trade with it if the engine stayed.
+     * It is cheaper than the order of Bob. So the order of Alice would meet it if the engine stayed.
      */
     @Test
     void should_trade_correctly_when_engine_was_rebuilt_between_two_orders() {
