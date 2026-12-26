@@ -23,6 +23,10 @@ public class AuditRunner {
         this.queries = START_OF_A_QUERY.splitAsStream(readFile()).map(Query::of).toList();
     }
 
+    AuditRunner(JdbcOperations jdbc, PlatformTransactionManager transactions, String file) {
+        this(jdbc, transactions);
+    }
+
     /** Correct data gives an empty list. */
     public List<AuditFinding> audit() {
         return queries.stream().flatMap(this::findings).toList();
