@@ -37,6 +37,15 @@ public class OutboxJdbcRepository implements AppendOutboxPort, RelayOutboxPort, 
             UPDATE outbox SET published_at = :now WHERE id = ANY(:ids::bigint[]);
             """;
 
+    private static final String REOPEN_PENDING = """
+            UPDATE outbox x SET published_at = NULL
+            FROM orders o
+            WHERE o.id = x.order_id
+              AND o.status IN ('ACCEPTED', 'OPEN', 'PARTIALLY_FILLED')
+              AND NOT EXISTS (SELECT 1 FROM processed_event p WHERE p.event_id = x.event_id)
+              AND x.published_at < :publishedBefore;
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
     private final OrderCommandCodec codec;
 
@@ -70,6 +79,6 @@ public class OutboxJdbcRepository implements AppendOutboxPort, RelayOutboxPort, 
 
     @Override
     public int reopenPending(Instant publishedBefore) {
-        return 0;
+        return jdbc.update(REOPEN_PENDING, Map.of("publishedBefore", Timestamp.from(publishedBefore)));
     }
 }

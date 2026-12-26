@@ -3,6 +3,8 @@ package dev.miniexchange.application.service;
 import dev.miniexchange.application.port.in.ReopenPendingUseCase;
 import dev.miniexchange.application.port.out.ReopenPendingPort;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +21,7 @@ public class ReopenPendingService implements ReopenPendingUseCase {
     @Override
     @Transactional
     public int execute() {
-        return 0;
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        return outbox.reopenPending(now.minus(settings.sweeperCutOff()));
     }
 }
