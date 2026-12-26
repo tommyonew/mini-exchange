@@ -129,8 +129,8 @@ class TrafficClientTest {
     }
 
     /**
-     * The good reply has no short limit of its own. If the machine stands still and it comes too late, the client asks
-     * once more. So only the first and the last reply are certain here. The other tests count every request.
+     * A client has one limit for all replies, so the good reply can also come too late when the machine stands still.
+     * Then the client asks once more. So only the first and the last reply are certain here.
      */
     @ParameterizedTest
     @MethodSource("repliesThatNeverEnd")
