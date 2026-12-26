@@ -1,11 +1,13 @@
 package dev.miniexchange.domain.matching;
 
+import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.domain.order.Trade;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -30,6 +32,7 @@ final class SimpleMatcher {
     private final List<Order> orders = new ArrayList<>();
     private final Set<String> processed = new HashSet<>();
     private final Set<Long> cancelledTooEarly = new HashSet<>();
+    private final Map<String, Long> owned = new HashMap<>();
     private final Map<Happening, Integer> happenings = new EnumMap<>(Happening.class);
     private long lastSeq;
 
@@ -42,6 +45,10 @@ final class SimpleMatcher {
 
     SimpleMatcher(int partitionId) {
         this.partitionId = partitionId;
+    }
+
+    void deposit(Deposit deposit) {
+        own(deposit.accountId(), deposit.asset(), deposit.amount());
     }
 
     void apply(List<OrderCommand> batch) {
@@ -123,6 +130,13 @@ final class SimpleMatcher {
         touched.add(maker);
         trades.add(new Trade(partitionId, lastSeq, fillNo, symbol, maker.id, taker.id, price, quantity));
         postingRefs.add("TRADE:" + partitionId + ":" + lastSeq + ":" + fillNo);
+
+        Order buyer = taker.terms.side() == Side.BUY ? taker : maker;
+        Order seller = taker.terms.side() == Side.BUY ? maker : taker;
+        own(buyer.terms.accountId(), symbol, quantity);
+        own(buyer.terms.accountId(), "IDR", -price * quantity);
+        own(seller.terms.accountId(), symbol, -quantity);
+        own(seller.terms.accountId(), "IDR", price * quantity);
     }
 
     private Optional<Order> bestMaker(Order taker) {
@@ -158,6 +172,10 @@ final class SimpleMatcher {
         return orders.stream().filter(order -> order.id == orderId).findFirst();
     }
 
+    private void own(long accountId, String asset, long amount) {
+        owned.merge(accountId + " " + asset, amount, Long::sum);
+    }
+
     private void happened(Happening happening) {
         happenings.merge(happening, 1, Integer::sum);
     }
@@ -176,6 +194,26 @@ final class SimpleMatcher {
 
     List<OrderChange> orderChanges() {
         return touched.stream().map(Order::toChange).toList();
+    }
+
+    /** What the live orders of this account still need. */
+    long held(long accountId, String asset) {
+        long held = 0;
+        for (Order order : orders) {
+            if (order.terms.accountId() == accountId && order.terms.side() == Side.BUY && asset.equals("IDR")) {
+                held += order.terms.limitPrice() * order.open();
+            }
+            if (order.terms.accountId() == accountId && order.terms.side() == Side.SELL
+                    && asset.equals(order.terms.symbol())) {
+                held += order.open();
+            }
+        }
+        return held;
+    }
+
+    /** Everything the account got and did not give away. A hold does not change it. */
+    long owned(long accountId, String asset) {
+        return owned.getOrDefault(accountId + " " + asset, 0L);
     }
 
     Map<Happening, Integer> happenings() {
