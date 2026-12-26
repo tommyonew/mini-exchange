@@ -36,6 +36,7 @@ public final class DrillRound implements AutoCloseable {
 
     private static final List<String> DRILL_SETTINGS =
             List.of("--exchange.sweeper.tick=2s", "--exchange.sweeper.cut-off=10s");
+    private static final String REPORT = "report.txt";
     private static final int CLIENTS = 8;
 
     /** Longer than the 3 seconds after which the service answers 500, when it gets no connection to PostgreSQL. */
@@ -62,8 +63,9 @@ public final class DrillRound implements AutoCloseable {
     private final Path folder;
     private Instant lastStart;
     private boolean checked;
+    private String end = "not finished";
 
-    /** The round gets a folder of its own in the given one. */
+    /** The round gets a folder of its own in the given one. From now on it has a report, which is red until the end. */
     public DrillRound(Path reports, String drill, long seed, Infrastructure infrastructure) throws IOException {
         this.infrastructure = infrastructure;
         this.jdbc = new JdbcTemplate(infrastructure.database());
@@ -72,6 +74,7 @@ public final class DrillRound implements AutoCloseable {
         String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         folder = reports.resolve(time + "-" + drill + "-seed" + seed);
         Files.createDirectories(folder);
+        writeReport();
     }
 
     /** Step 1. */
@@ -183,6 +186,8 @@ public final class DrillRound implements AutoCloseable {
 
     /** Says in the report why the round could not go on. */
     void endedEarly(Throwable reason) {
+        checked = false;
+        end = "ended early: " + reason;
     }
 
     ClientJournal journal() {
@@ -204,15 +209,23 @@ public final class DrillRound implements AutoCloseable {
                 service.close();
             }
             writeReport();
+            log.info("{}", Files.readString(folder.resolve(REPORT)));
+            saveEvidence();
         }
     }
 
-    private void writeReport() throws IOException, InterruptedException {
-        boolean green = checked && problems.isEmpty();
-        lines.add(0, (green ? "GREEN" : "RED") + "  " + name + (checked ? "" : ", ended before the checks"));
-        log.info("{}", String.join(System.lineSeparator(), lines));
-        Files.write(folder.resolve("report.txt"), lines);
-        if (!green) {
+    private boolean isGreen() {
+        return checked && problems.isEmpty();
+    }
+
+    private void writeReport() throws IOException {
+        String result = (isGreen() ? "GREEN  " : "RED  ") + name + (checked ? "" : ", " + end);
+        Files.write(folder.resolve(REPORT), Stream.concat(Stream.of(result), lines.stream()).toList());
+    }
+
+    /** The next round deletes the tables. */
+    private void saveEvidence() throws IOException, InterruptedException {
+        if (!isGreen()) {
             Files.write(folder.resolve("journal.txt"), journal.exchanges().stream().map(Exchange::toString).toList());
             Files.writeString(folder.resolve("tables.sql"), infrastructure.dumpTables());
         }
