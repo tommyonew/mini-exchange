@@ -1,6 +1,7 @@
 package dev.miniexchange.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.lenient;
@@ -13,6 +14,7 @@ import dev.miniexchange.application.port.in.ClaimPartitionUseCase;
 import dev.miniexchange.application.port.in.PartitionClaim;
 import dev.miniexchange.application.port.in.SettleBatchCommand;
 import dev.miniexchange.application.port.in.SettleBatchUseCase;
+import dev.miniexchange.domain.exception.PartitionFencedException;
 import dev.miniexchange.domain.matching.LiveOrder;
 import dev.miniexchange.domain.matching.MatchingEngine;
 import dev.miniexchange.domain.matching.OrderCommand;
@@ -24,6 +26,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -69,7 +73,8 @@ class RunEngineServiceTest {
         List<SettleBatchCommand> batches = settledBatches(2);
         MatchingEngine engine = batches.get(0).engine();
         assertThat(batches).containsExactly(
-                new SettleBatchCommand(2, 6, List.of(SELL), engine), new SettleBatchCommand(2, 6, List.of(BUY), engine));
+                new SettleBatchCommand(2, 6, List.of(SELL), engine),
+                new SettleBatchCommand(2, 6, List.of(BUY), engine));
     }
 
     @Test
@@ -82,6 +87,57 @@ class RunEngineServiceTest {
         assertThat(batches).extracting(SettleBatchCommand::epoch).containsExactly(7L);
         assertThat(batches.get(0).engine().apply(List.of(BUY), 2).trades())
                 .containsExactly(new Trade(2, 2, 1, "ALFA", 11, 12, 9_000, 100));
+    }
+
+    /** The book in memory may be ahead of the database, so the next batch needs a new one. */
+    @ParameterizedTest
+    @MethodSource("errors")
+    void should_drop_engine_and_claim_again_when_batch_failed(Throwable error) {
+        when(settleBatch.execute(any())).thenThrow(error).thenReturn(ONE_TRADES);
+        assertThatThrownBy(() -> service.execute(2, List.of(BUY)));
+
+        assertThat(service.execute(2, List.of(BUY))).isEqualTo(ONE_TRADES);
+
+        verify(claimPartition, times(2)).execute(2);
+        List<SettleBatchCommand> batches = settledBatches(2);
+        assertThat(batches).extracting(SettleBatchCommand::epoch).containsExactly(6L, 7L);
+        assertThat(batches.get(1).engine().apply(List.of(BUY), 2).trades()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @MethodSource("errors")
+    void should_throw_the_error_on(Throwable error) {
+        when(settleBatch.execute(any())).thenThrow(error);
+
+        assertThatThrownBy(() -> service.execute(2, List.of(SELL))).isSameAs(error);
+    }
+
+    @Test
+    void should_claim_again_when_claim_failed() {
+        IllegalStateException error = new IllegalStateException("planted");
+        when(claimPartition.execute(2)).thenThrow(error).thenReturn(SECOND_CLAIM);
+        assertThatThrownBy(() -> service.execute(2, List.of(BUY))).isSameAs(error);
+
+        service.execute(2, List.of(BUY));
+
+        assertThat(settledBatches(1)).extracting(SettleBatchCommand::epoch).containsExactly(7L);
+    }
+
+    /** The book refuses an order that it already has. */
+    @Test
+    void should_claim_again_when_book_could_not_be_built() {
+        PartitionClaim brokenClaim = new PartitionClaim(6, List.of(liveSell(11), liveSell(11)));
+        when(claimPartition.execute(2)).thenReturn(brokenClaim, SECOND_CLAIM);
+        assertThatThrownBy(() -> service.execute(2, List.of(BUY))).isInstanceOf(IllegalStateException.class);
+
+        service.execute(2, List.of(BUY));
+
+        assertThat(settledBatches(1)).extracting(SettleBatchCommand::epoch).containsExactly(7L);
+    }
+
+    private static List<Throwable> errors() {
+        return List.of(new IllegalStateException("planted"), new PartitionFencedException("planted"),
+                new StackOverflowError("planted"));
     }
 
     private List<SettleBatchCommand> settledBatches(int number) {
