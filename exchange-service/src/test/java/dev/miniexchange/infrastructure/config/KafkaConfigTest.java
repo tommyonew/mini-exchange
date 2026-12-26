@@ -98,6 +98,16 @@ class KafkaConfigTest {
         assertThat(attempts).hasValue(1);
     }
 
+    /** Otherwise Kafka would deliver the batch once more, although it is done. */
+    @Test
+    void should_stay_behind_the_batch_when_the_next_attempt_succeeds() {
+        handleTheFailedBatch();
+
+        assertThat(attempts).hasValue(1);
+        assertThat(consumer.position(PARTITION_0)).isEqualTo(42);
+        assertThat(consumer.position(PARTITION_2)).isEqualTo(72);
+    }
+
     /** Otherwise Spring Kafka goes on behind the batch, and the next acknowledgment skips its orders. */
     @Test
     void should_go_back_to_the_start_of_the_batch_when_kafka_fails_during_the_wait() {
