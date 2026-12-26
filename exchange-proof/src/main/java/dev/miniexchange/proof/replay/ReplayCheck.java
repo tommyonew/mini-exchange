@@ -138,7 +138,6 @@ public final class ReplayCheck {
             EngineResult result = engine.apply(accepted, stored.seq());
             result.trades().forEach(trade -> replayed.put(nameOf(trade), trade));
             result.orderChanges().forEach(order -> replayed.put(nameOf(order), order));
-            processedIds.add(stored.eventId());
             accepted.forEach(command -> processedIds.add(command.eventId()));
         }
         return replayed;
