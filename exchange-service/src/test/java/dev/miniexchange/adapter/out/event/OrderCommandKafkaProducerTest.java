@@ -11,11 +11,13 @@ import org.apache.kafka.clients.producer.MockProducer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.mock.MockProducerFactory;
 
 /** What the producer does when Kafka takes a message and then says nothing. */
+@Timeout(10)
 class OrderCommandKafkaProducerTest {
 
     private static final List<OutboxRow> ROWS =

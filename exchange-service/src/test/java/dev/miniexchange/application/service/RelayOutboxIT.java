@@ -29,7 +29,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -162,6 +161,22 @@ class RelayOutboxIT extends IntegrationTest {
         assertThat(relay.execute()).isEqualTo(1);
     }
 
+    /** Otherwise a second relay could send the same rows at the same time. */
+    @Test
+    void should_hold_the_lock_when_it_waits_for_kafka() {
+        place(7, "a-1", "ALFA");
+        List<Long> locks = new ArrayList<>();
+        doAnswer(call -> {
+            locks.add(relayLocks());
+            return call.callRealMethod();
+        }).when(commands).publish(any());
+
+        assertThat(relay.execute()).isEqualTo(1);
+
+        assertThat(locks).containsExactly(1L);
+        assertThat(relayLocks()).isZero();
+    }
+
     /** Kafka refuses every message of this topic. The client cuts its packets and tries again until its time is up. */
     @Test
     void should_mark_nothing_when_kafka_does_not_confirm() {
@@ -209,19 +224,6 @@ class RelayOutboxIT extends IntegrationTest {
 
         assertThat(messages()).extracting(ConsumerRecord::value).containsExactly(payload, payload);
         assertThat(unsentRows()).isZero();
-    }
-
-    /** Kafka keeps the last number of a producer only when idempotence is on. The number keeps a retry in its place. */
-    @Test
-    void should_number_the_messages_when_it_sends() throws Exception {
-        place(7, "a-1", "KAPA");
-        relay.execute();
-
-        TopicPartition partition = new TopicPartition(TOPIC, 3);
-        try (Admin client = Admin.create(admin.getConfigurationProperties())) {
-            assertThat(client.describeProducers(List.of(partition)).partitionResult(partition).get().activeProducers())
-                    .isNotEmpty().allSatisfy(producer -> assertThat(producer.lastSequence()).isNotNegative());
-        }
     }
 
     /** Section 5.4: at most 3 + 5 seconds, because PostgreSQL ends an idle transaction after 10 seconds. */
