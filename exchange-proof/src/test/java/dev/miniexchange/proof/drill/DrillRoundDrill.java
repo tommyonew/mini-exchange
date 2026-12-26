@@ -4,6 +4,7 @@ import static java.util.concurrent.CompletableFuture.delayedExecutor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.proof.drill.ClientJournal.Cancel;
 import dev.miniexchange.proof.drill.ClientJournal.Exchange;
@@ -26,6 +27,8 @@ class DrillRoundDrill extends DrillSetup {
 
     /** Most of these rounds are red on purpose. So they are not among the reports of the drills. */
     private static final Path REPORTS = Path.of("target", "drill-self-test");
+    private static final Duration LIMIT = Duration.ofSeconds(60);
+    private static final String ENGINE_OFF = "--spring.kafka.listener.auto-startup=false";
 
     DrillRoundDrill() {
         super(REPORTS);
@@ -99,7 +102,7 @@ class DrillRoundDrill extends DrillSetup {
             assertThatCode(round::startTraffic).doesNotThrowAnyException();
 
             back.join();
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM deposit", Long.class)).isEqualTo(180);
+            assertThat(count("SELECT count(*) FROM deposit")).isEqualTo(180);
         });
     }
 
@@ -111,13 +114,13 @@ class DrillRoundDrill extends DrillSetup {
         }
     }
 
-    /** The clients are faster than the engine. So commands wait at every moment of the traffic. */
+    /** The engine is off, so all commands still wait when the service dies. */
     @Test
     void should_be_red_and_keep_the_evidence_when_the_service_stays_dead() throws Exception {
         DrillRound played = play("dead", 2, round -> {
-            ServiceProcess service = round.startService();
+            ServiceProcess service = round.startService(ENGINE_OFF);
             round.startTraffic();
-            service.diesWithin(Duration.ofSeconds(2));
+            await("orders").atMost(LIMIT).until(() -> count("SELECT count(*) FROM orders") >= 100);
             service.close();
         });
 
@@ -176,21 +179,23 @@ class DrillRoundDrill extends DrillSetup {
         assertThat(jdbc.update(back)).isEqualTo(1);
     }
 
-    /** Only the sweeper can send these commands again. With its normal cut-off of 5 minutes, the round is red. */
+    /**
+     * The first service only sends, its engine is off. Only the sweeper can send these commands again. With its normal
+     * cut-off of 5 minutes, the round is red.
+     */
     @Test
     void should_drain_when_kafka_has_lost_the_messages() throws Exception {
         DrillRound played = play("lost", 3, round -> {
-            ServiceProcess first = round.startService();
+            ServiceProcess first = round.startService(ENGINE_OFF);
             round.startTraffic();
-            first.diesWithin(Duration.ofSeconds(2));
-            first.close();
-            assertThat(jdbc.queryForObject("""
+            await("messages that no engine has processed").atMost(LIMIT).until(() -> count("""
                     SELECT count(*) FROM outbox x WHERE published_at IS NOT NULL
                     AND NOT EXISTS (SELECT 1 FROM processed_event p WHERE p.event_id = x.event_id)
-                    """, Long.class)).as("messages that no engine has processed").isPositive();
+                    """) >= 100);
+            first.close();
             infrastructure.deleteMessages();
             round.startService();
-            round.continueTraffic();
+            round.awaitEnoughTraffic();
         });
 
         assertThat(played.problems()).isEmpty();
@@ -205,7 +210,11 @@ class DrillRoundDrill extends DrillSetup {
 
             assertThatThrownBy(() -> play("second", 5, none -> { })).isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("8080");
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM instrument", Long.class)).isEqualTo(8);
+            assertThat(count("SELECT count(*) FROM instrument")).isEqualTo(8);
         });
+    }
+
+    private long count(String sql) {
+        return jdbc.queryForObject(sql, Long.class);
     }
 }
