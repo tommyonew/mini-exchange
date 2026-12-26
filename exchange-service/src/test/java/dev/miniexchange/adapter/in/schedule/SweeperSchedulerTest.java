@@ -68,6 +68,16 @@ class SweeperSchedulerTest {
             assertThat(linesOfTheSweeper(output)).singleElement().asString().contains("3 commands");
         }
 
+        @Test
+        void should_count_and_log_when_a_run_has_opened_one_command(CapturedOutput output) {
+            when(sweeper.execute()).thenReturn(1);
+
+            scheduler.reopenPending();
+
+            assertThat(meters.get("exchange.sweeper.reopened").counter().count()).isEqualTo(1);
+            assertThat(linesOfTheSweeper(output)).singleElement().asString().contains("1 commands");
+        }
+
         /** Almost every run is such a run. A mock answers 0. */
         @Test
         void should_log_nothing_when_a_run_has_opened_nothing(CapturedOutput output) {
