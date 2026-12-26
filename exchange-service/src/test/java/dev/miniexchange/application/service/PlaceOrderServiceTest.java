@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import dev.miniexchange.application.port.in.PlaceOrderCommand;
 import dev.miniexchange.application.port.in.PlaceOrderResult;
 import dev.miniexchange.application.port.out.AppendOutboxPort;
+import dev.miniexchange.application.port.out.CountBacklogPort;
 import dev.miniexchange.application.port.out.LoadInstrumentPort;
 import dev.miniexchange.application.port.out.LoadOrderPort;
 import dev.miniexchange.application.port.out.PostLedgerPort;
@@ -19,6 +20,7 @@ import dev.miniexchange.application.port.out.SaveOrderPort;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -28,6 +30,8 @@ import org.junit.jupiter.api.Test;
 class PlaceOrderServiceTest {
 
     private final LoadInstrumentPort instruments = mock(LoadInstrumentPort.class);
+    private final BacklogGuard backlog = new BacklogGuard(mock(CountBacklogPort.class),
+            new ExchangeSettings(500, Duration.ofMinutes(5), 20_000));
     private final SaveOrderPort newOrders = mock(SaveOrderPort.class);
     private final PostLedgerPort ledger = mock(PostLedgerPort.class);
     private final AppendOutboxPort outbox = mock(AppendOutboxPort.class);
@@ -41,8 +45,8 @@ class PlaceOrderServiceTest {
         when(instruments.findPartition("ALFA")).thenReturn(OptionalInt.of(0));
         when(newOrders.insertIfAbsent(any(), any())).thenReturn(Optional.of(123L));
 
-        PlaceOrderResult result = new PlaceOrderService(instruments, newOrders, mock(LoadOrderPort.class), ledger,
-                outbox, clock).execute(command);
+        PlaceOrderResult result = new PlaceOrderService(instruments, backlog, newOrders, mock(LoadOrderPort.class),
+                ledger, outbox, clock).execute(command);
 
         assertThat(result.order().acceptedAt()).isEqualTo(cut);
         verify(newOrders).insertIfAbsent(command, cut);

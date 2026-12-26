@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PlaceOrderService implements PlaceOrderUseCase {
 
     private final LoadInstrumentPort instruments;
+    private final BacklogGuard backlog;
     private final SaveOrderPort newOrders;
     private final LoadOrderPort storedOrders;
     private final PostLedgerPort ledger;
