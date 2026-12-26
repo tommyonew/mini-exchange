@@ -21,8 +21,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
- * PostgreSQL and Kafka from compose.yaml, section 6.3. Containers that run already are used and left running. The
- * others are started, and removed with their data at the end.
+ * PostgreSQL and Kafka from compose.yaml, section 6.3. Containers that run already are used and left running, but a
+ * round deletes the data in them. The others are started, and removed at the end.
  */
 public final class Infrastructure implements AutoCloseable {
 
@@ -54,9 +54,13 @@ public final class Infrastructure implements AutoCloseable {
         compose("up", "--detach", "--wait");
     }
 
-    /** Gives a new connection each time. So it also works after a restart of PostgreSQL. */
+    /**
+     * Gives a new connection each time. So it also works after a restart of PostgreSQL. A query that hangs ends after
+     * 60 seconds, because the time limit of a test cannot interrupt it.
+     */
     public DataSource database() {
-        return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:15432/exchange", "exchange", "exchange");
+        return new DriverManagerDataSource(
+                "jdbc:postgresql://127.0.0.1:15432/exchange?socketTimeout=60", "exchange", "exchange");
     }
 
     /** Step 1 of a round: no table and no message is left, always both (trap T16). No service may run. */
