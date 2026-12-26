@@ -57,7 +57,7 @@ abstract class DrillSetup {
             round.clear();
             steps.play(round);
             round.check();
-        } catch (Exception | AssertionError reason) {
+        } catch (Throwable reason) {
             round.endedEarly(reason);
             throw reason;
         }

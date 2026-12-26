@@ -19,10 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.web.client.RestClient;
@@ -46,7 +48,7 @@ public final class DrillRound implements AutoCloseable {
     private static final Duration TRAFFIC_AFTER_THE_RESTART = Duration.ofSeconds(2);
     private static final Duration DRAIN_LIMIT = Duration.ofSeconds(60);
 
-    private static final Duration TRAFFIC_LIMIT = Duration.ofSeconds(60);
+    private static final Duration STEP_LIMIT = Duration.ofSeconds(60);
     private static final String COUNT_TRADES = "SELECT count(*) FROM trade";
     private static final String COUNT_CANCELS = """
             SELECT count(*) FROM orders o JOIN processed_event p ON p.event_id = 'CANCEL:' || o.id
@@ -118,17 +120,28 @@ public final class DrillRound implements AutoCloseable {
         lastService().awaitReady();
         RestClient http = RestClient.create(lastService().address().toString());
         for (DepositRequest deposit : OrderGenerator.deposits()) {
-            http.post().uri("/internal/api/v1/deposits").body(deposit).retrieve().toBodilessEntity();
+            waitUntil(deposit, () -> isStored(http, deposit));
         }
         client.start(IntStream.range(0, CLIENTS).mapToObj(number -> new OrderGenerator(seed, number)).toList());
     }
 
+    /** After a 500 nobody knows what is stored. So the same deposit goes out again, as section 5.2 says for orders. */
+    private static boolean isStored(RestClient http, DepositRequest deposit) {
+        return http.post().uri("/internal/api/v1/deposits").body(deposit).retrieve()
+                .onStatus(HttpStatusCode::is5xxServerError, (request, response) -> { })
+                .toBodilessEntity().getStatusCode().is2xxSuccessful();
+    }
+
     /** Waits until the traffic is enough for the checks. With slow containers, that takes longer. */
     public void awaitEnoughTraffic() throws InterruptedException {
+        waitUntil(needed, () -> needed.stream().noneMatch(Needed::isMissing));
+    }
+
+    private void waitUntil(Object what, BooleanSupplier done) throws InterruptedException {
         long start = System.nanoTime();
-        while (needed.stream().anyMatch(Needed::isMissing)) {
-            if (lastService().diesWithin(PAUSE) || System.nanoTime() - start > TRAFFIC_LIMIT.toNanos()) {
-                throw new IllegalStateException("Not enough traffic: " + needed + ". Service: " + lastService());
+        while (!done.getAsBoolean()) {
+            if (lastService().diesWithin(PAUSE) || System.nanoTime() - start > STEP_LIMIT.toNanos()) {
+                throw new IllegalStateException("Waited in vain for " + what + ". The service: " + lastService());
             }
         }
     }
