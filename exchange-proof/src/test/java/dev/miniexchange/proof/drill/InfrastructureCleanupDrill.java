@@ -143,6 +143,58 @@ class InfrastructureCleanupDrill {
         assertThat(containers()).isEqualTo(stopped);
     }
 
+    /** Until the removal, the containers of a killed drill look like those of somebody else. */
+    @Test
+    void should_use_no_container_of_a_killed_drill_when_they_are_not_removed_yet(CapturedOutput output)
+            throws Exception {
+        Path file = writeFile(HANGS);
+        killDrillDuringTheStart(file);
+        List<String> old = containers();
+        writeScript(Duration.ZERO);
+
+        try (Infrastructure next = new Infrastructure(file, LIMIT)) {
+            assertThat(containers()).hasSize(2).doesNotContainAnyElementsOf(old);
+        }
+        assertThat(output).contains("A drill was killed. Waits until its containers are removed, at most 120 seconds");
+    }
+
+    @Test
+    void should_keep_the_container_of_somebody_else_when_it_has_waited_for_a_removal() throws Exception {
+        Path file = writeFile(HANGS);
+        docker("compose", "--file", file.toString(), "up", "--detach", "postgres");
+        List<String> others = containers();
+        assertThat(others).hasSize(1);
+        killDrillDuringTheStart(file);
+        writeScript(Duration.ZERO);
+
+        new Infrastructure(file, LIMIT).close();
+
+        assertThat(containers()).isEqualTo(others);
+    }
+
+    /** The removal of a killed start takes at least 15 seconds. */
+    @Test
+    void should_not_start_when_the_removal_of_a_killed_drill_takes_too_long() throws Exception {
+        Path file = writeFile(HANGS);
+        killDrillDuringTheStart(file);
+
+        assertThatThrownBy(() -> new Infrastructure(file, TOO_SHORT)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("The containers of a killed drill are not removed after PT5S");
+    }
+
+    /** It also has a process that waits to remove its containers. */
+    @Test
+    void should_not_wait_for_a_drill_that_still_runs() throws Exception {
+        Path file = writeFile(Duration.ZERO);
+        try (Infrastructure running = new Infrastructure(file, LIMIT)) {
+            List<String> started = containers();
+
+            new Infrastructure(file, LIMIT).close();
+
+            assertThat(containers()).hasSize(2).isEqualTo(started);
+        }
+    }
+
     /** No start is possible with this file. So the line cannot come after it. */
     @Test
     void should_say_before_the_start_what_it_waits_for_and_how_long(CapturedOutput output) throws Exception {
@@ -181,9 +233,16 @@ class InfrastructureCleanupDrill {
 
     private Path writeFile(Duration sleep) throws IOException {
         Files.createSymbolicLink(folder.resolve("sleep"), Path.of("/bin/sleep"));
-        Path script = Files.writeString(folder.resolve("slow.sh"), SCRIPT.formatted(sleep.toSeconds()));
+        return Files.writeString(folder.resolve("compose.yaml"), FILE.formatted(PROJECT, writeScript(sleep)));
+    }
+
+    /** Always a new file, because a shell can still read the old one. */
+    private Path writeScript(Duration sleep) throws IOException {
+        Path script = folder.resolve("slow.sh");
+        Files.deleteIfExists(script);
+        Files.writeString(script, SCRIPT.formatted(sleep.toSeconds()));
         assertThat(script.toFile().setExecutable(true)).isTrue();
-        return Files.writeString(folder.resolve("compose.yaml"), FILE.formatted(PROJECT, script));
+        return script;
     }
 
     /** The ids, also of containers that do not run. */
