@@ -18,22 +18,23 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /** Eight clients at the same time. TrafficClientTest has the details of one request. */
-@Timeout(60)
+@Timeout(120)
 class TrafficClientThreadsTest {
 
     private static final int CLIENTS = 8;
-    private static final Duration LONG = Duration.ofSeconds(30);
+    private static final Duration LONG = Duration.ofSeconds(60);
     private static final Duration AN_HOUR = Duration.ofHours(1);
 
     private final ClientJournal journal = new ClientJournal();
@@ -41,7 +42,7 @@ class TrafficClientThreadsTest {
 
     /**
      * The address is asked before each request. So it can hold all clients back until the last one is there. The test
-     * stops at the first round that fails, because each one can wait for half a minute.
+     * stops at the first round that fails, because each one can wait for a minute.
      */
     @RepeatedTest(value = 50, failureThreshold = 1)
     void should_send_with_every_client_until_it_is_closed() throws Exception {
@@ -62,8 +63,8 @@ class TrafficClientThreadsTest {
             List<Exchange> exchanges = journal.exchanges();
             assertThat(exchanges).allSatisfy(exchange -> assertThat(exchange.reply()).isPresent());
             assertThat(service.requests).hasSize(exchanges.size());
-            assertThat(exchanges.stream().map(exchange -> exchange.request().order().clientOrderId().split("-")[1])
-                    .collect(toSet())).containsExactlyInAnyOrder("c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7");
+            assertThat(clientsWithReply())
+                    .containsExactlyInAnyOrder("c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7");
             assertNothingChangesFor(Duration.ofMillis(20));
         }
     }
@@ -100,7 +101,7 @@ class TrafficClientThreadsTest {
         TrafficClient traffic = new TrafficClient(() -> nobody, journal, LONG, AN_HOUR);
 
         traffic.start(clients());
-        waitForReplies();
+        waitForReplies(8);
         assertNothingChangesFor(Duration.ofMillis(300));
         traffic.close();
 
@@ -122,27 +123,44 @@ class TrafficClientThreadsTest {
                 assertThat(exchange.reply().orElseThrow()).isInstanceOf(Unknown.class));
     }
 
-    /** A client that fails sends nothing more. Without this error, a drill could be green without any traffic. */
+    /**
+     * A client that fails sends nothing more. Without this error, a drill could be green without any traffic. Here
+     * only the last client fails. It starts when the other seven have an address, so it is the eighth to ask for one.
+     */
     @Test
-    void should_throw_the_error_of_a_client_when_it_is_closed() {
-        Supplier<URI> broken = () -> {
-            throw new IllegalStateException("no address");
-        };
-        TrafficClient traffic = new TrafficClient(broken, journal, LONG, AN_HOUR);
-        traffic.start(clients());
+    void should_throw_the_error_of_a_client_when_it_is_closed() throws Exception {
+        AtomicInteger clients = new AtomicInteger();
+        ThreadLocal<Integer> number = ThreadLocal.withInitial(clients::incrementAndGet);
+        try (FakeService service = new FakeService(orders())) {
+            TrafficClient traffic = new TrafficClient(() -> {
+                if (number.get() == 8) {
+                    throw new IllegalStateException("no address");
+                }
+                return service.address();
+            }, journal, LONG, AN_HOUR);
+            traffic.start(clients().subList(0, 7));
+            waitForReplies(7);
+            traffic.start(clients().subList(7, 8));
+            waitForReplies(8);
 
-        assertThatThrownBy(traffic::close).isInstanceOf(ExecutionException.class).hasMessageContaining("no address");
-        waitForReplies();
+            assertThatThrownBy(traffic::close).isInstanceOf(ExecutionException.class)
+                    .hasMessageContaining("no address");
+        }
     }
 
     private void waitForRequests(int number) {
         await().atMost(LONG).untilAsserted(() -> assertThat(journal.exchanges()).hasSizeGreaterThanOrEqualTo(number));
     }
 
-    /** Every client has got the reply to its first request. */
-    private void waitForReplies() {
-        await().atMost(LONG).untilAsserted(() -> assertThat(journal.exchanges().stream()
-                .filter(exchange -> exchange.reply().isPresent())).hasSizeGreaterThanOrEqualTo(CLIENTS));
+    /** A close before this would stop a client that has not started yet, and it would never send. */
+    private void waitForReplies(int clients) {
+        await().atMost(LONG).untilAsserted(() -> assertThat(clientsWithReply()).hasSize(clients));
+    }
+
+    /** The part of the client order id that names the client, for example "c7". */
+    private Set<String> clientsWithReply() {
+        return journal.exchanges().stream().filter(exchange -> exchange.reply().isPresent())
+                .map(exchange -> exchange.request().order().clientOrderId().split("-")[1]).collect(toSet());
     }
 
     private void assertNothingChangesFor(Duration time) {

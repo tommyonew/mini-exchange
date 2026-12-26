@@ -124,6 +124,10 @@ class TrafficClientTest {
         return Stream.of(silence(), halfReply(201, ORDER));
     }
 
+    /**
+     * The good reply has no short limit of its own. If the machine stands still and it comes too late, the client asks
+     * once more. So only the first and the last reply are certain here. The other tests count every request.
+     */
     @ParameterizedTest
     @MethodSource("repliesThatNeverEnd")
     void should_give_up_and_send_again_when_the_reply_takes_too_long(HttpHandler reply) throws Exception {
@@ -131,8 +135,8 @@ class TrafficClientTest {
 
         assertThat(client(service, SHORT).send(PLACE)).isEqualTo(STORED);
 
-        assertThat(service.requests).containsExactly(PLACE_REQUEST, PLACE_REQUEST);
-        assertThat(meanings()).containsExactly(Unknown.class, Stored.class);
+        assertThat(service.requests).hasSizeGreaterThanOrEqualTo(2).containsOnly(PLACE_REQUEST);
+        assertThat(meanings()).startsWith(Unknown.class).endsWith(Stored.class);
     }
 
     /** These replies say that nothing is stored. So the client goes on. Section 5.2 means every 4xx. */

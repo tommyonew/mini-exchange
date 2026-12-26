@@ -52,7 +52,10 @@ class ClientJournalTest {
         List<Future<?>> clients = new ArrayList<>();
         for (int client = 0; client < CLIENTS; client++) {
             String name = "client-" + client + "-";
-            clients.add(threads.submit(() -> writeAll(name, start)));
+            clients.add(threads.submit(() -> {
+                writeAll(name, start);
+                return name;
+            }));
         }
         threads.shutdown();
         for (Future<?> client : clients) {
@@ -67,13 +70,12 @@ class ClientJournalTest {
                 .contains(new Unknown(exchange.request().order().clientOrderId())));
     }
 
-    private Void writeAll(String name, CyclicBarrier start) throws Exception {
+    private void writeAll(String name, CyclicBarrier start) throws Exception {
         start.await(60, TimeUnit.SECONDS);
         for (int i = 0; i < REQUESTS_OF_ONE_CLIENT; i++) {
             Reply reply = new Unknown(name + i);
             journal.write(journal.write(request(name + i)), reply);
         }
-        return null;
     }
 
     private static Place request(String clientOrderId) {
