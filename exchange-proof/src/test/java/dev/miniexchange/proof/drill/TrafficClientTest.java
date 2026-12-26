@@ -130,7 +130,8 @@ class TrafficClientTest {
 
     /**
      * A client has one limit for all replies, so the good reply can also come too late when the machine stands still.
-     * Then the client asks once more. So only the first and the last reply are certain here.
+     * Then the client asks once more. So the number of requests is open here, but each one is in the journal, and the
+     * client stops at the first good reply.
      */
     @ParameterizedTest
     @MethodSource("repliesThatNeverEnd")
@@ -139,8 +140,10 @@ class TrafficClientTest {
 
         assertThat(client(service, SHORT).send(PLACE)).isEqualTo(STORED);
 
-        assertThat(service.requests).hasSizeGreaterThanOrEqualTo(2).containsOnly(PLACE_REQUEST);
-        assertThat(meanings()).startsWith(Unknown.class).endsWith(Stored.class);
+        List<Class<?>> meanings = meanings();
+        assertThat(service.requests).hasSizeBetween(2, meanings.size()).containsOnly(PLACE_REQUEST);
+        assertThat(meanings.subList(0, meanings.size() - 1)).containsOnly(Unknown.class);
+        assertThat(meanings).endsWith(Stored.class);
     }
 
     /** These replies say that nothing is stored. So the client goes on. Section 5.2 means every 4xx. */

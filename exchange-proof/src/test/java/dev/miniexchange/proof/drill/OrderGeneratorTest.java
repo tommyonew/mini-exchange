@@ -115,6 +115,8 @@ class OrderGeneratorTest {
         }
 
         assertThat(given).hasSizeGreaterThan(1_500);
+        assertThat(steps).anyMatch(step -> step.cancel()
+                && steps.indexOf(step) - steps.indexOf(new Step(step.order(), false)) > 10);
     }
 
     /** Eight clients, and an engine that takes one step of each in turn, without the check for money. */
