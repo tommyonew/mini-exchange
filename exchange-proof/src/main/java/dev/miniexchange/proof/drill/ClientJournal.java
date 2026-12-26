@@ -2,6 +2,7 @@ package dev.miniexchange.proof.drill;
 
 import dev.miniexchange.api.OrderResponse;
 import dev.miniexchange.api.PlaceOrderRequest;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -44,16 +45,20 @@ public final class ClientJournal {
     public record Exchange(Request request, Optional<Reply> reply) {
     }
 
+    private final List<Exchange> exchanges = new ArrayList<>();
+
     /** Returns the number under which the reply is written. */
-    public int write(Request request) {
-        return 0;
+    public synchronized int write(Request request) {
+        exchanges.add(new Exchange(request, Optional.empty()));
+        return exchanges.size() - 1;
     }
 
-    public void write(int number, Reply reply) {
+    public synchronized void write(int number, Reply reply) {
+        exchanges.set(number, new Exchange(exchanges.get(number).request(), Optional.of(reply)));
     }
 
     /** All requests in the order in which they were written. */
-    public List<Exchange> exchanges() {
-        return List.of();
+    public synchronized List<Exchange> exchanges() {
+        return List.copyOf(exchanges);
     }
 }
