@@ -11,6 +11,7 @@ import dev.miniexchange.domain.matching.OrderCommand;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -28,9 +29,13 @@ public class RunEngineService implements RunEngineUseCase {
 
     @Override
     public BatchOutcome execute(int partitionId, List<OrderCommand> commands) {
-        ClaimedEngine claimed = engines.computeIfAbsent(partitionId, this::claim);
-        return settleBatch.execute(
+        // The map gives the engine away and gets it back only after the commit. So any error, also one of the JVM,
+        // leaves no engine behind whose book is ahead of the database.
+        ClaimedEngine claimed = Optional.ofNullable(engines.remove(partitionId)).orElseGet(() -> claim(partitionId));
+        BatchOutcome outcome = settleBatch.execute(
                 new SettleBatchCommand(partitionId, claimed.epoch(), commands, claimed.engine()));
+        engines.put(partitionId, claimed);
+        return outcome;
     }
 
     private ClaimedEngine claim(int partitionId) {
