@@ -6,9 +6,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.RecordsToDelete;
+import org.apache.kafka.clients.admin.TopicDescription;
+import org.apache.kafka.common.TopicPartition;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
@@ -19,6 +28,10 @@ public final class Infrastructure implements AutoCloseable {
 
     private static final String FILE = findComposeFile().toString();
     private static final long COMMAND_LIMIT_SECONDS = 120;
+    private static final String TOPIC = "order-command";
+
+    /** Kafka reads -1 as the end. */
+    private static final long END_OF_THE_PARTITION = -1;
 
     /**
      * Removes the given services when its input ends. The input is a pipe from this JVM, so this also happens after a
@@ -46,8 +59,22 @@ public final class Infrastructure implements AutoCloseable {
         return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:15432/exchange", "exchange", "exchange");
     }
 
-    /** Step 1 of a round: drops all tables and deletes all messages, always both (trap T16). No service may run. */
-    public void clear() {
+    /** Step 1 of a round: no table and no message is left, always both (trap T16). No service may run. */
+    public void clear() throws ExecutionException, InterruptedException {
+        new JdbcTemplate(database()).execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+        deleteMessages();
+    }
+
+    /** The service makes the topic at its first start. Before that, there is nothing to delete. */
+    void deleteMessages() throws ExecutionException, InterruptedException {
+        try (Admin kafka = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, "127.0.0.1:19092"))) {
+            if (kafka.listTopics().names().get().contains(TOPIC)) {
+                TopicDescription topic = kafka.describeTopics(List.of(TOPIC)).allTopicNames().get().get(TOPIC);
+                kafka.deleteRecords(topic.partitions().stream().collect(Collectors.toMap(
+                        partition -> new TopicPartition(TOPIC, partition.partition()),
+                        partition -> RecordsToDelete.beforeOffset(END_OF_THE_PARTITION)))).all().get();
+            }
+        }
     }
 
     @Override
