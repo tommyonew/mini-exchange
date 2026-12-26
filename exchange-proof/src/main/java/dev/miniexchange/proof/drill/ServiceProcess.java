@@ -3,6 +3,10 @@ package dev.miniexchange.proof.drill;
 import dev.miniexchange.proof.drill.CrashAspect.Point;
 import java.io.File;
 import java.io.IOException;
+import java.net.BindException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,11 +25,22 @@ import lombok.RequiredArgsConstructor;
 public final class ServiceProcess implements AutoCloseable {
 
     private static final String JAVA = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    private static final String HOST = "127.0.0.1";
+    private static final int PORT = 8080;
     private static final Duration START_LIMIT = Duration.ofSeconds(60);
     private static final Duration TICK = Duration.ofMillis(100);
 
     private final Process process;
     private final Path log;
+
+    /** Also finds a service that somebody else started. */
+    static void requireNone() throws IOException {
+        try (ServerSocket socket = new ServerSocket()) {
+            socket.bind(new InetSocketAddress(HOST, PORT));
+        } catch (BindException e) {
+            throw new IllegalStateException("A service runs already on port " + PORT + ". Stop it before a drill", e);
+        }
+    }
 
     /** Returns at once. The settings go on top of application.yaml, for example --exchange.sweeper.tick=2s. */
     public static ServiceProcess start(Path log, String... settings) throws IOException {
@@ -43,6 +58,11 @@ public final class ServiceProcess implements AutoCloseable {
                 .collect(Collectors.joining(File.pathSeparator));
     }
 
+    URI address() {
+        return URI.create("http://" + HOST + ":" + PORT);
+    }
+
+    /** Returns at once when the service was ready before, also when it is dead now. */
     public void awaitReady() throws IOException, InterruptedException {
         long start = System.nanoTime();
         while (find(DrillApplication.READY).isEmpty()) {

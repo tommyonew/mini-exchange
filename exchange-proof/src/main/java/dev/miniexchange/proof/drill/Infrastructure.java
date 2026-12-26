@@ -77,6 +77,11 @@ public final class Infrastructure implements AutoCloseable {
         }
     }
 
+    /** All tables as SQL, the evidence of a red round. */
+    String dumpTables() throws IOException, InterruptedException {
+        return compose("exec", "--no-TTY", "postgres", "pg_dump", "--username=exchange", "exchange");
+    }
+
     @Override
     public void close() throws IOException, InterruptedException {
         remover.getOutputStream().close();
