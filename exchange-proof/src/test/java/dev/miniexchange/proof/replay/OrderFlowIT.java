@@ -1,6 +1,7 @@
 package dev.miniexchange.proof.replay;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.api.BalanceResponse;
@@ -91,9 +92,12 @@ class OrderFlowIT extends OrderFlowSetup {
         }
         awaitDrained();
 
-        assertThat(audit.audit()).as("audit, seed %d", seed).isEmpty();
-        assertThat(journalCheck.checkAfterDraining()).as("journal, seed %d", seed).isEmpty();
-        assertThat(replay.replay()).as("replay, seed %d", seed).isEmpty();
+        // One failure shows what all three say. Which of them stay silent helps to find the error.
+        assertSoftly(all -> {
+            all.assertThat(audit.audit()).as("audit, seed %d", seed).isEmpty();
+            all.assertThat(journalCheck.checkAfterDraining()).as("journal, seed %d", seed).isEmpty();
+            all.assertThat(replay.replay()).as("replay, seed %d", seed).isEmpty();
+        });
         assertThatMuchHappened(seed);
     }
 
