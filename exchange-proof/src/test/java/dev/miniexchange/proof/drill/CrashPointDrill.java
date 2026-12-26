@@ -8,6 +8,7 @@ import dev.miniexchange.api.OrderSide;
 import dev.miniexchange.api.PlaceOrderRequest;
 import dev.miniexchange.proof.drill.ClientJournal.Place;
 import dev.miniexchange.proof.drill.ClientJournal.Refused;
+import dev.miniexchange.proof.drill.ClientJournal.Reply;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
 import dev.miniexchange.proof.drill.ClientJournal.Unknown;
 import dev.miniexchange.proof.drill.CrashAspect.Point;
@@ -27,6 +28,12 @@ import org.junit.jupiter.params.provider.MethodSource;
 class CrashPointDrill extends DrillSetup {
 
     private static final Duration LIMIT = Duration.ofSeconds(60);
+
+    private static final PlaceOrderRequest ORDER =
+            new PlaceOrderRequest(3L, "s1-c2-100", "ALFA", OrderSide.BUY, 9100L, 100L);
+    private static final Refused REFUSED = new Refused(422, "INSUFFICIENT_FUNDS");
+    private static final Stored STORED = new Stored(new OrderResponse(950, 3, "s1-c2-100", "ALFA", OrderSide.BUY, 9100,
+            100, 0, "ACCEPTED", Instant.parse("2026-12-25T03:00:00Z"), null));
 
     /** One round for each point, or ten with -Ddrill.mode=full. The seeds are the numbers of the rounds. */
     static LongStream seeds() {
@@ -71,14 +78,25 @@ class CrashPointDrill extends DrillSetup {
     /** The first request got no connection to PostgreSQL. The second one was refused. The third one died at K2. */
     @Test
     void should_leave_out_older_replies_when_the_order_was_refused_before() {
-        PlaceOrderRequest order = new PlaceOrderRequest(3L, "s1-c2-100", "ALFA", OrderSide.BUY, 9100L, 100L);
-        OrderResponse stored = new OrderResponse(950, 3, "s1-c2-100", "ALFA", OrderSide.BUY, 9100, 100, 0,
-                "ACCEPTED", Instant.parse("2026-12-25T03:00:00Z"), null);
-        ClientJournal journal = new ClientJournal();
-        Stream.of(new Unknown("Status 500"), new Refused(422, "INSUFFICIENT_FUNDS"), new Unknown("No reply"),
-                new Stored(stored)).forEach(reply -> journal.write(journal.write(new Place(order)), reply));
+        assertThat(repliesAfter(new Unknown("Status 500"), REFUSED, new Unknown("No reply"), STORED))
+                .containsExactly("Unknown", "order 950");
+    }
 
-        assertThat(replies(journal, "client order id s1-c2-100 of account 3")).containsExactly("Unknown", "order 950");
+    /** Then the request that was refused is the last one before the order. The older reply must not count for it. */
+    @Test
+    void should_leave_out_older_replies_when_the_order_was_stored_right_after_the_refusal() {
+        assertThat(repliesAfter(new Unknown("No reply"), REFUSED, STORED)).containsExactly("order 950");
+    }
+
+    @Test
+    void should_leave_out_all_replies_before_the_last_refusal_when_the_order_was_refused_twice() {
+        assertThat(repliesAfter(REFUSED, new Unknown("No reply"), REFUSED, STORED)).containsExactly("order 950");
+    }
+
+    private static List<String> repliesAfter(Reply... history) {
+        ClientJournal journal = new ClientJournal();
+        Stream.of(history).forEach(reply -> journal.write(journal.write(new Place(ORDER)), reply));
+        return replies(journal, "client order id s1-c2-100 of account 3");
     }
 
     private List<String> findWithHoldAndCommand(String request) {
