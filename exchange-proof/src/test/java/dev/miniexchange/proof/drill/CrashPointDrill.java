@@ -5,7 +5,6 @@ import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.api.PlaceOrderRequest;
 import dev.miniexchange.proof.drill.ClientJournal.Place;
-import dev.miniexchange.proof.drill.ClientJournal.Refused;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
 import dev.miniexchange.proof.drill.CrashAspect.Point;
 import java.time.Duration;
@@ -30,7 +29,9 @@ class CrashPointDrill extends DrillSetup {
 
     /**
      * Without the proofs, a crash inside of TX-1 would look the same: nothing is stored, and the repeat of the client
-     * stores the order. The eight clients have at most seven other orders under way when the process dies.
+     * stores the order. For the number of orders, the lower limit is the proof: each call that was counted has stored
+     * its order. The other clients go on until the process is really dead, and with a slow disk that takes time. So the
+     * upper limit is wide. It only shows that the crash came near its call.
      */
     @ParameterizedTest(name = "seed {0}")
     @MethodSource("seeds")
@@ -42,7 +43,7 @@ class CrashPointDrill extends DrillSetup {
             String request = first.awaitCrash(Point.K2, LIMIT);
 
             long orders = jdbc.queryForObject("SELECT count(*) FROM orders", Long.class);
-            round.prove(orders >= calls && orders <= calls + 7,
+            round.prove(orders >= calls && orders < 2 * calls,
                     "crash at K2 after " + calls + " new orders, stored are " + orders);
             List<String> stored = findWithHoldAndCommand(request);
             round.prove(stored.size() == 1,
@@ -71,15 +72,17 @@ class CrashPointDrill extends DrillSetup {
     }
 
     /**
-     * The different replies for this order, in the order in which they came first. No reply at all is "Unknown". A 422
-     * is not final, so the request that died can be the repeat of an order that was refused before. That is left out.
+     * The different replies for this order since its last refusal, in the order in which they came first. No reply at
+     * all is "Unknown". A 422 is not final, so the request that died can be the repeat of an order that was refused
+     * before.
      */
     private static List<String> replies(DrillRound round, String request) {
-        return round.journal().exchanges().stream()
+        List<String> all = round.journal().exchanges().stream()
                 .filter(exchange -> exchange.request() instanceof Place place && request.equals(nameOf(place.order())))
-                .flatMap(exchange -> exchange.reply().stream()).dropWhile(Refused.class::isInstance)
+                .flatMap(exchange -> exchange.reply().stream())
                 .map(reply -> reply instanceof Stored stored ? "order " + stored.order().orderId()
-                        : reply.getClass().getSimpleName()).distinct().toList();
+                        : reply.getClass().getSimpleName()).toList();
+        return all.subList(all.lastIndexOf("Refused") + 1, all.size()).stream().distinct().toList();
     }
 
     private static String nameOf(PlaceOrderRequest order) {
