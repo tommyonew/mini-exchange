@@ -22,12 +22,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
- * PostgreSQL and Kafka from compose.yaml, section 6.3. Containers that run already are used and left running, but a
- * round deletes the data in them. The others are started, and removed at the end.
+ * PostgreSQL and Kafka from compose.yaml, section 6.3. Containers that exist already are used and stay, but a round
+ * deletes the data in them. One that is stopped is started, and it runs afterwards. The others are created, and removed
+ * at the end.
  */
 public final class Infrastructure implements AutoCloseable {
 
-    private static final Duration COMMAND_LIMIT = Duration.ofSeconds(120);
+    /** The first start downloads about 390 MB. Ten minutes are enough from 6 Mbit/s on. */
+    private static final Duration COMMAND_LIMIT = Duration.ofMinutes(10);
     private static final String TOPIC = "order-command";
 
     /** Kafka reads -1 as the end. */
@@ -55,11 +57,17 @@ public final class Infrastructure implements AutoCloseable {
     Infrastructure(Path file, Duration commandLimit) throws IOException, InterruptedException {
         this.file = file;
         this.commandLimit = commandLimit;
-        List<String> running = compose("ps", "--services", "--status", "running").lines().toList();
+        List<String> existing = compose("ps", "--services", "--all").lines().toList();
         List<String> command = new ArrayList<>(List.of("sh", "-c", REMOVE_AT_THE_END, file.toString()));
-        Stream.of("postgres", "kafka").filter(service -> !running.contains(service)).forEach(command::add);
+        Stream.of("postgres", "kafka").filter(service -> !existing.contains(service)).forEach(command::add);
         remover = new ProcessBuilder(command).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
-        compose("up", "--detach", "--wait");
+        try {
+            compose("up", "--detach", "--wait");
+        } catch (IllegalStateException | IOException | InterruptedException e) {
+            try (Infrastructure failed = this) {
+                throw e;
+            }
+        }
     }
 
     /**
@@ -102,21 +110,31 @@ public final class Infrastructure implements AutoCloseable {
         }
     }
 
-    /** Runs docker compose and returns what it prints. */
+    /** Runs docker compose and returns what it prints. No command goes on after its time limit. */
     private String compose(String... arguments) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of("docker", "compose", "--file", file.toString()));
         command.addAll(List.of(arguments));
         Path output = Files.createTempFile("compose", ".txt");
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(true).redirectOutput(output.toFile()).start();
         try {
-            Process process = new ProcessBuilder(command)
-                    .redirectErrorStream(true).redirectOutput(output.toFile()).start();
             if (!process.waitFor(commandLimit.toMillis(), TimeUnit.MILLISECONDS) || process.exitValue() != 0) {
-                throw new IllegalStateException(command + " failed: " + Files.readString(output));
+                throw new IllegalStateException(
+                        command + " failed, or took longer than " + commandLimit + ": " + Files.readString(output));
             }
             return Files.readString(output);
         } finally {
+            end(process);
             Files.delete(output);
         }
+    }
+
+    /** Docker runs compose as a child, and a kill of the parent alone would leave the child. */
+    private static void end(Process process) {
+        Stream.concat(process.descendants(), Stream.of(process.toHandle())).toList().forEach(command -> {
+            command.destroyForcibly();
+            command.onExit().join();
+        });
     }
 
     /** The tests run in the folder of their module, and the file is in the root of the repository. */
