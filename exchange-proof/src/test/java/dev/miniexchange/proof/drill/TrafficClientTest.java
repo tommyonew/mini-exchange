@@ -155,7 +155,8 @@ class TrafficClientTest {
 
         assertThat(client(service, LONG).send(new Cancel(PLACE.order(), 123))).isEqualTo(STORED);
 
-        assertThat(service.requests).containsExactly("POST /api/v1/orders/123/cancel", "POST /api/v1/orders/123/cancel");
+        assertThat(service.requests)
+                .containsExactly("POST /api/v1/orders/123/cancel", "POST /api/v1/orders/123/cancel");
         assertThat(meanings()).containsExactly(Unknown.class, Stored.class);
     }
 
