@@ -10,15 +10,19 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 /** The way of a command from Kafka into the engine, section 5.3. The engine fails at the last statement of TX-2. */
+@ExtendWith(OutputCaptureExtension.class)
 class OrderCommandConsumerIT extends ConsumerIntegrationTest {
 
     @Autowired
@@ -97,6 +101,25 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         awaitThatPartition0IsRead();
         assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
         assertThat(processedEvents()).containsExactly("PLACE:" + orderId + " 0 1");
+    }
+
+    /** Counts the lines of everybody, because Spring Kafka could log the same error once more. */
+    @Test
+    void should_log_the_error_once_when_the_batch_comes_again(CapturedOutput output) {
+        lastStep = call -> {
+            throw new IllegalStateException("planted");
+        };
+        startListener();
+        long orderId = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        relay.execute();
+        awaitBatchesOfPartition0(4);
+        lastStep = InvocationOnMock::callRealMethod;
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(output).contains("order-command-0 runs again"));
+
+        assertThat(output).containsOnlyOnce("java.lang.IllegalStateException: planted");
+        assertThat(output.toString().lines().filter(line -> line.contains(" ERROR "))).singleElement()
+                .asString().contains("order-command-0 stands still");
+        assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
     }
 
     private static Stream<Throwable> errors() {
