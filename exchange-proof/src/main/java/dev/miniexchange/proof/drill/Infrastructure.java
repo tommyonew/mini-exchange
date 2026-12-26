@@ -8,11 +8,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.RecordsToDelete;
@@ -26,6 +29,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * deletes the data in them. One that is stopped is started, and it runs afterwards. The others are created, and removed
  * at the end.
  */
+@Slf4j
 public final class Infrastructure implements AutoCloseable {
 
     /** The first start downloads about 390 MB. Ten minutes are enough from 6 Mbit/s on. */
@@ -37,18 +41,25 @@ public final class Infrastructure implements AutoCloseable {
 
     /**
      * Removes the given services when its input ends. The input is a pipe from this JVM, so this also happens after a
-     * kill of the JVM. Then the start can still be under way, and it would create containers after the removal. Without
-     * names, Docker would remove all services, so then it does nothing.
+     * kill of the JVM. A first line says that the start is over. Without it, the start can still be under way, and it
+     * would create containers after the removal. So it is ended, and then Docker gets time for the last request that it
+     * got. With a busy disk, one request took up to 5 seconds. Without names, Docker would remove all services, so then
+     * nothing is removed.
      */
     private static final String REMOVE_AT_THE_END = """
             trap '' INT TERM HUP
-            cat
-            pkill -KILL -f "compose --file $0 up"
+            mark=$1
+            shift
+            if read started; then
+                cat
+            else
+                pkill -KILL -f "$mark up"
+                sleep 15
+            fi
             [ $# -eq 0 ] || docker compose --file "$0" down --volumes "$@"
             """;
 
     private final Path file;
-    private final Duration commandLimit;
     private final Process remover;
 
     /** Returns when both are healthy. */
@@ -56,15 +67,20 @@ public final class Infrastructure implements AutoCloseable {
         this(findComposeFile(), COMMAND_LIMIT);
     }
 
-    Infrastructure(Path file, Duration commandLimit) throws IOException, InterruptedException {
+    Infrastructure(Path file, Duration startLimit) throws IOException, InterruptedException {
         this.file = file;
-        this.commandLimit = commandLimit;
-        List<String> existing = compose("ps", "--services", "--all").lines().toList();
-        List<String> command = new ArrayList<>(List.of("sh", "-c", REMOVE_AT_THE_END, file.toString()));
+        log.info("Waits until PostgreSQL and Kafka of {} are healthy, at most {} seconds. The first time, Docker "
+                + "downloads about 390 MB", file, startLimit.toSeconds());
+        // No service has this profile, so it changes nothing. It only marks the start of this drill.
+        String mark = "drill-" + UUID.randomUUID();
+        List<String> existing = compose(COMMAND_LIMIT, "ps", "--services", "--all").lines().toList();
+        List<String> command = new ArrayList<>(List.of("sh", "-c", REMOVE_AT_THE_END, file.toString(), mark));
         Stream.of("postgres", "kafka").filter(service -> !existing.contains(service)).forEach(command::add);
         remover = new ProcessBuilder(command).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
         try {
-            compose("up", "--detach", "--wait");
+            compose(startLimit, "--profile", mark, "up", "--detach", "--wait");
+            remover.outputWriter().write("started" + System.lineSeparator());
+            remover.outputWriter().flush();
         } catch (IllegalStateException | IOException | InterruptedException e) {
             try (Infrastructure failed = this) {
                 throw e;
@@ -101,34 +117,35 @@ public final class Infrastructure implements AutoCloseable {
 
     /** All tables as SQL, the evidence of a red round. */
     String dumpTables() throws IOException, InterruptedException {
-        return compose("exec", "--no-TTY", "postgres", "pg_dump", "--username=exchange", "exchange");
+        return compose(COMMAND_LIMIT, "exec", "--no-TTY", "postgres", "pg_dump", "--username=exchange", "exchange");
     }
 
     @Override
     public void close() throws IOException, InterruptedException {
-        remover.getOutputStream().close();
-        if (!remover.waitFor(commandLimit.toMillis(), TimeUnit.MILLISECONDS) || remover.exitValue() != 0) {
+        remover.outputWriter().close();
+        if (!remover.waitFor(COMMAND_LIMIT.toMillis(), TimeUnit.MILLISECONDS) || remover.exitValue() != 0) {
             throw new IllegalStateException("The containers of " + file + " are not removed");
         }
     }
 
     /** Runs docker compose and returns what it prints. No command goes on after its time limit. */
-    private String compose(String... arguments) throws IOException, InterruptedException {
+    private String compose(Duration limit, String... arguments) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of("docker", "compose", "--file", file.toString()));
         command.addAll(List.of(arguments));
-        Path output = Files.createTempFile("compose", ".txt");
-        Process process = new ProcessBuilder(command)
-                .redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        CompletableFuture<String> output = CompletableFuture.supplyAsync(
+                () -> process.inputReader().lines().collect(Collectors.joining(System.lineSeparator())));
+        boolean ended;
         try {
-            if (!process.waitFor(commandLimit.toMillis(), TimeUnit.MILLISECONDS) || process.exitValue() != 0) {
-                throw new IllegalStateException(
-                        command + " failed, or took longer than " + commandLimit + ": " + Files.readString(output));
-            }
-            return Files.readString(output);
+            ended = process.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS);
         } finally {
             end(process);
-            Files.delete(output);
         }
+        if (!ended || process.exitValue() != 0) {
+            throw new IllegalStateException(command + (ended ? " failed: " : " took longer than " + limit + ": ")
+                    + output.join());
+        }
+        return output.join();
     }
 
     /** Docker runs compose as a child, and a kill of the parent alone would leave the child. */
