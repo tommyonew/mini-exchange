@@ -13,6 +13,7 @@ import dev.miniexchange.infrastructure.config.ExchangeConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -97,17 +98,20 @@ class OutboxRelaySchedulerTest {
     /** The timer of Spring with the real application.yaml. It stops after this class, and it needs no database. */
     @Nested
     @SpringBootTest(classes = {ExchangeConfig.class, OutboxRelayScheduler.class, SimpleMeterRegistry.class,
-        FirstRunFails.class}, webEnvironment = WebEnvironment.NONE)
+        FailsWhenAsked.class}, webEnvironment = WebEnvironment.NONE)
     @ImportAutoConfiguration(TaskSchedulingAutoConfiguration.class)
     @ExtendWith(OutputCaptureExtension.class)
     @DirtiesContext
     class Timer {
 
+        /** Only stops a test that hangs. */
+        private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
+
         @Autowired
         private ScheduledTaskHolder timers;
 
         @Autowired
-        private FirstRunFails relay;
+        private FailsWhenAsked relay;
 
         @Test
         void should_wait_one_tick_when_service_starts_and_between_runs() {
@@ -120,23 +124,30 @@ class OutboxRelaySchedulerTest {
 
         @Test
         void should_log_once_and_go_on_when_a_run_failed(CapturedOutput output) {
-            await().atMost(Duration.ofSeconds(5))
-                    .untilAsserted(() -> assertThat(relay.runs).hasValueGreaterThan(2));
+            relay.failNextRun.set(true);
 
+            await().atMost(HANG_LIMIT)
+                    .untilAsserted(() -> assertThat(output).contains("IllegalStateException: planted"));
+            int runs = relay.runs.get();
+            await().atMost(HANG_LIMIT)
+                    .untilAsserted(() -> assertThat(relay.runs).hasValueGreaterThan(runs + 1));
             assertThat(output.toString().lines().filter(line -> line.contains(" ERROR "))).hasSize(1);
             assertThat(output).containsOnlyOnce("IllegalStateException: planted");
         }
     }
 
-    /** The timer runs for about two seconds, so only a loop without an end comes to so many runs. */
-    static class FirstRunFails implements RelayOutboxUseCase {
+    /**
+     * A test does not see what was logged during another test. So it asks for the error when it is ready to see it.
+     * The timer runs for about two seconds, so only a loop without an end comes to 100,000 runs.
+     */
+    static class FailsWhenAsked implements RelayOutboxUseCase {
 
+        private final AtomicBoolean failNextRun = new AtomicBoolean();
         private final AtomicInteger runs = new AtomicInteger();
 
         @Override
         public int execute() {
-            int run = runs.incrementAndGet();
-            if (run == 1 || run > 100_000) {
+            if (runs.incrementAndGet() > 100_000 || failNextRun.getAndSet(false)) {
                 throw new IllegalStateException("planted");
             }
             return 0;

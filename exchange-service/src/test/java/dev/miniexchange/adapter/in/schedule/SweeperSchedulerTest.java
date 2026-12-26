@@ -11,6 +11,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -95,17 +96,20 @@ class SweeperSchedulerTest {
     /** The timer of Spring with a short tick. It stops after this class, and it needs no database. */
     @Nested
     @SpringBootTest(classes = {ExchangeConfig.class, SweeperScheduler.class, SimpleMeterRegistry.class,
-        FirstRunFails.class}, properties = "exchange.sweeper.tick=20ms", webEnvironment = WebEnvironment.NONE)
+        FailsWhenAsked.class}, properties = "exchange.sweeper.tick=20ms", webEnvironment = WebEnvironment.NONE)
     @ImportAutoConfiguration(TaskSchedulingAutoConfiguration.class)
     @ExtendWith(OutputCaptureExtension.class)
     @DirtiesContext
     class Timer {
 
+        /** Only stops a test that hangs. */
+        private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
+
         @Autowired
         private ScheduledTaskHolder timers;
 
         @Autowired
-        private FirstRunFails sweeper;
+        private FailsWhenAsked sweeper;
 
         @Test
         void should_wait_one_tick_of_the_settings_when_service_starts_and_between_runs() {
@@ -118,21 +122,28 @@ class SweeperSchedulerTest {
 
         @Test
         void should_log_once_and_go_on_when_a_run_failed(CapturedOutput output) {
-            await().atMost(Duration.ofSeconds(60))
-                    .untilAsserted(() -> assertThat(sweeper.runs).hasValueGreaterThan(2));
+            sweeper.failNextRun.set(true);
 
+            await().atMost(HANG_LIMIT)
+                    .untilAsserted(() -> assertThat(output).contains("IllegalStateException: planted"));
+            int runs = sweeper.runs.get();
+            await().atMost(HANG_LIMIT)
+                    .untilAsserted(() -> assertThat(sweeper.runs).hasValueGreaterThan(runs + 1));
             assertThat(output.toString().lines().filter(line -> line.contains(" ERROR "))).hasSize(1);
             assertThat(output).containsOnlyOnce("IllegalStateException: planted");
         }
     }
 
-    static class FirstRunFails implements ReopenPendingUseCase {
+    /** A test does not see what was logged during another test. So it asks for the error when it is ready to see it. */
+    static class FailsWhenAsked implements ReopenPendingUseCase {
 
+        private final AtomicBoolean failNextRun = new AtomicBoolean();
         private final AtomicInteger runs = new AtomicInteger();
 
         @Override
         public int execute() {
-            if (runs.incrementAndGet() == 1) {
+            runs.incrementAndGet();
+            if (failNextRun.getAndSet(false)) {
                 throw new IllegalStateException("planted");
             }
             return 0;
