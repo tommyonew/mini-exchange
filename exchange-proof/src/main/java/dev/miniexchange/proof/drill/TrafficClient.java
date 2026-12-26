@@ -14,12 +14,15 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import dev.miniexchange.api.ErrorResponse;
 import dev.miniexchange.api.OrderResponse;
+import dev.miniexchange.api.PlaceOrderRequest;
 import dev.miniexchange.proof.drill.ClientJournal.Cancel;
+import dev.miniexchange.proof.drill.ClientJournal.Place;
 import dev.miniexchange.proof.drill.ClientJournal.Refused;
 import dev.miniexchange.proof.drill.ClientJournal.Reply;
 import dev.miniexchange.proof.drill.ClientJournal.Request;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
 import dev.miniexchange.proof.drill.ClientJournal.Unknown;
+import dev.miniexchange.proof.drill.OrderGenerator.Step;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -27,11 +30,18 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -55,6 +65,10 @@ public final class TrafficClient implements AutoCloseable {
     /** It repeats a request by itself only when it got no connection. Then nothing was sent. */
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
+    private final ExecutorService threads = Executors.newCachedThreadPool();
+    private final List<Future<?>> running = new ArrayList<>();
+    private final CountDownLatch ended = new CountDownLatch(1);
+
     private final Supplier<URI> address;
     private final ClientJournal journal;
     private final Duration timeLimit;
@@ -62,17 +76,40 @@ public final class TrafficClient implements AutoCloseable {
 
     /** Each generator gets its own thread. The traffic goes on until close. */
     public void start(List<OrderGenerator> clients) {
+        clients.forEach(steps -> running.add(threads.submit(() -> sendAll(steps))));
     }
 
-    /** Ends the traffic. After it no request is under way. */
+    /**
+     * Ends the traffic. It waits for the last replies, at most for one time limit, so no request is under way after
+     * it. It throws the error of a client that failed.
+     */
     @Override
     public void close() throws InterruptedException, ExecutionException {
+        ended.countDown();
+        threads.shutdown();
+        for (Future<?> client : running) {
+            client.get();
+        }
     }
 
-    /** After a missing reply or a 500 it sends the same request again, section 5.2. */
+    /** An order that was refused has no id, so its cancel is left out. */
+    private Void sendAll(OrderGenerator steps) throws InterruptedException {
+        Map<PlaceOrderRequest, Long> orderIds = new HashMap<>();
+        while (ended.getCount() > 0) {
+            Step step = steps.next();
+            if (!step.cancel() && send(new Place(step.order())) instanceof Stored stored) {
+                orderIds.put(step.order(), stored.order().orderId());
+            } else if (step.cancel() && orderIds.containsKey(step.order())) {
+                send(new Cancel(step.order(), orderIds.get(step.order())));
+            }
+        }
+        return null;
+    }
+
+    /** After a missing reply or a 500 it sends the same request again, section 5.2, until the traffic ends. */
     public Reply send(Request request) throws InterruptedException {
         Reply reply = sendOnce(request);
-        while (reply instanceof Unknown) {
+        while (reply instanceof Unknown && !ended.await(pause.toMillis(), TimeUnit.MILLISECONDS)) {
             reply = sendOnce(request);
         }
         return reply;
