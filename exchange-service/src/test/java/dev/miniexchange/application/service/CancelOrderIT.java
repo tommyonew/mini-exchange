@@ -1,8 +1,11 @@
 package dev.miniexchange.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.application.port.in.CancelOutcome;
+import dev.miniexchange.domain.exception.OrderAlreadyFilledException;
+import dev.miniexchange.domain.exception.OrderNotFoundException;
 import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
@@ -113,6 +116,45 @@ class CancelOrderIT extends IntegrationTest {
         }
     }
 
+    /** Rule M6 cancels an order without a request, also after a part of it has traded. */
+    @ParameterizedTest
+    @ValueSource(longs = {0, 40})
+    void should_answer_already_cancelled(long filledQuantity) {
+        long id = placeOrder("ALFA");
+        setState(id, OrderStatus.CANCELLED, filledQuantity, 5L);
+        List<String> stored = everything();
+
+        assertThat(steps.requestCancel(id)).isEqualTo(CancelOutcome.ALREADY_CANCELLED);
+
+        assertThat(everything()).isEqualTo(stored);
+    }
+
+    @Test
+    void should_fail_when_order_is_filled() {
+        long id = placeOrder("ALFA");
+        setState(id, OrderStatus.FILLED, 100, 5L);
+        List<String> stored = everything();
+
+        assertThatThrownBy(() -> steps.requestCancel(id))
+                .isInstanceOf(OrderAlreadyFilledException.class)
+                .hasMessage("Order " + id + " is already filled");
+
+        assertThat(everything()).isEqualTo(stored);
+    }
+
+    /** The database never gives an id twice, so the next id belongs to no order. */
+    @Test
+    void should_fail_when_order_is_unknown() {
+        long unknownId = placeOrder("ALFA") + 1;
+        List<String> stored = everything();
+
+        assertThatThrownBy(() -> steps.requestCancel(unknownId))
+                .isInstanceOf(OrderNotFoundException.class)
+                .hasMessage("Order " + unknownId + " does not exist");
+
+        assertThat(everything()).isEqualTo(stored);
+    }
+
     /** Starts all threads at the same moment. */
     private List<Future<CancelOutcome>> cancelTogether(long orderId) {
         CyclicBarrier start = new CyclicBarrier(THREADS);
@@ -135,6 +177,10 @@ class CancelOrderIT extends IntegrationTest {
     private void setState(long orderId, OrderStatus status, long filledQuantity, Long engineSeq) {
         jdbc.update("UPDATE orders SET status = ?, filled_quantity = ?, engine_seq = ? WHERE id = ?",
                 status.name(), filledQuantity, engineSeq, orderId);
+    }
+
+    private List<String> everything() {
+        return Stream.of(everythingButCommands(), commands()).flatMap(List::stream).toList();
     }
 
     private List<String> everythingButCommands() {
