@@ -48,7 +48,9 @@ public final class DrillRound implements AutoCloseable {
     private static final Duration TRAFFIC_AFTER_THE_RESTART = Duration.ofSeconds(2);
     private static final Duration DRAIN_LIMIT = Duration.ofSeconds(60);
 
+    /** For one deposit, and for the traffic that a round needs. Normally each takes far less than 2 seconds. */
     private static final Duration STEP_LIMIT = Duration.ofSeconds(60);
+
     private static final String COUNT_TRADES = "SELECT count(*) FROM trade";
     private static final String COUNT_CANCELS = """
             SELECT count(*) FROM orders o JOIN processed_event p ON p.event_id = 'CANCEL:' || o.id
