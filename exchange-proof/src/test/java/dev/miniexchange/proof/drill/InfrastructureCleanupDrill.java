@@ -161,13 +161,15 @@ class InfrastructureCleanupDrill {
         }
     }
 
+    /** At this moment the start is silent. If it wrote a line, it would die by itself, because nobody reads it. */
     private void killDrillDuringTheStart(Path file) throws Exception {
         Files.createDirectory(folder.resolve("temp"));
         Process drill = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Djava.io.tmpdir=" + folder.resolve("temp"), "-cp", System.getProperty("java.class.path"),
                 Starter.class.getName(), file.toString())
                 .redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
-        await("the first container").atMost(LIMIT).until(() -> containers().size() == 1);
+        await("the first container and the script").atMost(LIMIT)
+                .until(() -> containers().size() == 1 && commands("/sleep").size() == 1);
         drill.destroyForcibly().waitFor();
     }
 
