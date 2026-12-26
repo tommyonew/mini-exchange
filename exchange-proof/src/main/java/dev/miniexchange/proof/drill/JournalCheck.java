@@ -46,7 +46,9 @@ public final class JournalCheck {
     public record Database(long pendingCommands, List<StoredOrder> orders) {
 
         private static final String FIND_ORDERS = """
-                SELECT id, account_id, client_order_id, symbol, side, limit_price, quantity, status FROM orders;
+                SELECT o.id, o.account_id, o.client_order_id, o.symbol, o.side, o.limit_price, o.quantity, o.status,
+                       EXISTS (SELECT 1 FROM processed_event p WHERE p.event_id = 'CANCEL:' || o.id) AS cancel_processed
+                FROM orders o;
                 """;
         private static final String COUNT_PENDING = """
                 SELECT count(*) FROM outbox x JOIN orders o ON o.id = x.order_id
@@ -70,7 +72,8 @@ public final class JournalCheck {
             PlaceOrderRequest order = new PlaceOrderRequest(row.getLong("account_id"),
                     row.getString("client_order_id"), row.getString("symbol"), OrderSide.valueOf(row.getString("side")),
                     row.getLong("limit_price"), row.getLong("quantity"));
-            return new StoredOrder(row.getLong("id"), order, OrderStatus.valueOf(row.getString("status")), false);
+            return new StoredOrder(row.getLong("id"), order, OrderStatus.valueOf(row.getString("status")),
+                    row.getBoolean("cancel_processed"));
         }
     }
 
