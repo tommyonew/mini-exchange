@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * It names the formats of the body and of the reply. So Spring refuses any other format before a use case runs, and not
- * after the order is stored. A YAML body would also miss the strict rules for JSON.
+ * after the order is stored. This does not cover a charset for the reply, which WebConfig ignores. A YAML body would
+ * also miss the strict rules for JSON.
  */
 @RestController
 @RequestMapping(path = "/api/v1/orders", produces = MediaType.APPLICATION_JSON_VALUE)

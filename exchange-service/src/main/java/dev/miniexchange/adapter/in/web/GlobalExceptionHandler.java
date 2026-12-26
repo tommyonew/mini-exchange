@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -30,6 +31,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  *
  * <p>It works only for the controllers of this package. A request that fits no endpoint reaches none of them, so it
  * keeps the reply of Spring.
+ *
+ * <p>Each reply names its format. Otherwise Spring would look for a format that the client likes more, such as YAML.
  */
 @Slf4j
 @RestControllerAdvice(basePackageClasses = GlobalExceptionHandler.class)
@@ -85,7 +88,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler
     public ResponseEntity<ErrorResponse> reportUnexpected(Exception error, HttpServletRequest request) {
         log.error("{} {} failed with an unexpected error", request.getMethod(), request.getRequestURI(), error);
-        return ResponseEntity.internalServerError()
+        return ResponseEntity.internalServerError().contentType(MediaType.APPLICATION_JSON)
                 .body(body(ErrorCode.INTERNAL_ERROR, "The result is unknown. Send the same request again"));
     }
 
@@ -105,6 +108,7 @@ public class GlobalExceptionHandler {
     private ResponseEntity<ErrorResponse> reply(HttpStatus status, ErrorCode code, String message) {
         log.info("A request is refused with {} {}: {}", status.value(), code, message);
         HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
         if (code == ErrorCode.BACKLOG_FULL) {
             headers.set(HttpHeaders.RETRY_AFTER, ONE_SECOND);
         }
