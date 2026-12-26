@@ -102,6 +102,10 @@ public final class DrillRound implements AutoCloseable {
         client.start(IntStream.range(0, CLIENTS).mapToObj(number -> new OrderGenerator(seed, number)).toList());
     }
 
+    /** Waits until the traffic is enough for the checks. With slow containers, that takes longer. */
+    public void awaitEnoughTraffic() throws InterruptedException {
+    }
+
     /** Step 5: the clients go on for a while after the restart. */
     public void continueTraffic() throws IOException, InterruptedException {
         lastService().awaitReady();

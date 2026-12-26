@@ -3,6 +3,9 @@ package dev.miniexchange.proof.drill;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.miniexchange.proof.drill.ClientJournal.Cancel;
+import dev.miniexchange.proof.drill.ClientJournal.Exchange;
+import dev.miniexchange.proof.drill.ClientJournal.Stored;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -91,13 +94,16 @@ class DrillRoundDrill extends DrillSetup {
         assertThat(played.folder().resolve("tables.sql")).content().contains("COPY public.orders ");
     }
 
-    /** The data is changed for one check after the other, and changed back. So each problem comes from one check. */
+    /**
+     * The data is changed for one check after the other, and changed back. So each problem comes from one check. The
+     * last change is a cancel that the client was told about and that the exchange has lost. It stays for the end.
+     */
     @Test
     void should_be_red_and_show_the_finding_when_a_single_check_finds_something() throws Exception {
         DrillRound played = play("findings", 6, round -> {
-            ServiceProcess service = round.startService();
+            round.startService();
             round.startTraffic();
-            service.diesWithin(Duration.ofSeconds(2));
+            round.awaitEnoughTraffic();
             round.check();
             assertThat(round.problems()).as("before the changes").isEmpty();
 
@@ -110,14 +116,23 @@ class DrillRoundDrill extends DrillSetup {
             String command = " WHERE event_id = (SELECT 'PLACE:' || min(id) FROM orders)";
             checkBetween(round, "UPDATE outbox SET message_key = 'lost-' || message_key" + command,
                     "UPDATE outbox SET message_key = replace(message_key, 'lost-', '')" + command);
+            confirmCancelOfLiveOrder(round.journal());
         });
 
         assertThat(played.problems()).satisfiesExactly(
                 problem -> assertThat(problem).isEqualTo("audit: [AuditFinding[queryId=I2, detail=7 IDR]]"),
                 problem -> assertThat(problem).startsWith("journal: [Finding[check=C1, ").contains("Id=lost-"),
                 problem -> assertThat(problem).startsWith("replay: [Difference[subject=command PLACE:")
-                        .contains("key=lost-"));
+                        .contains("key=lost-"),
+                problem -> assertThat(problem).startsWith("journal: [Finding[check=C4, "));
         assertThat(played.folder().resolve("report.txt")).content().startsWith("RED").contains(played.problems());
+    }
+
+    private void confirmCancelOfLiveOrder(ClientJournal journal) {
+        long live = jdbc.queryForObject("SELECT min(id) FROM orders WHERE status = 'OPEN'", Long.class);
+        Exchange confirmed = journal.exchanges().stream().filter(exchange -> exchange.reply().orElseThrow()
+                instanceof Stored stored && stored.order().orderId() == live).findFirst().orElseThrow();
+        journal.write(journal.write(new Cancel(confirmed.request().order(), live)), confirmed.reply().orElseThrow());
     }
 
     private void checkBetween(DrillRound round, String change, String back) throws Exception {
