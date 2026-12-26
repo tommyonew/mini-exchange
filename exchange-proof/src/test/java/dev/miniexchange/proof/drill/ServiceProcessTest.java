@@ -1,0 +1,122 @@
+package dev.miniexchange.proof.drill;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.miniexchange.proof.drill.CrashAspect.Point;
+import java.io.File;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Every end of the service that is not the crash must make a round red. The services of this test look for PostgreSQL
+ * on a port where nothing listens. So each of them ends by itself after some seconds, with the exit code 1.
+ */
+@Timeout(180)
+class ServiceProcessTest {
+
+    private static final Duration LIMIT = Duration.ofSeconds(60);
+    private static final String NO_DATABASE = "--spring.datasource.url=jdbc:postgresql://127.0.0.1:1/none";
+
+    @TempDir
+    private Path folder;
+
+    private Path log;
+    private ServiceProcess service;
+
+    @BeforeEach
+    void startWithoutDatabase() throws Exception {
+        log = folder.resolve("service.log");
+        service = ServiceProcess.start(log, NO_DATABASE);
+    }
+
+    @AfterEach
+    void stop() throws Exception {
+        service.close();
+    }
+
+    @Test
+    void should_say_the_exit_code_and_the_log_when_the_service_dies_before_it_is_ready() {
+        assertThatThrownBy(service::awaitReady).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not ready").hasMessageContaining("exit code 1,")
+                .hasMessageContaining(log.toString());
+        assertThat(log).content().contains("Connection to 127.0.0.1:1 refused");
+    }
+
+    @Test
+    void should_report_no_crash_when_the_service_ends_in_another_way() {
+        assertThatThrownBy(() -> service.awaitCrash(Point.K2, LIMIT)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("No crash at K2").hasMessageContaining("exit code 1,");
+    }
+
+    /** A kill from outside also gives 137. So only the line in the log proves the crash. */
+    @Test
+    void should_report_no_crash_when_somebody_else_killed_the_service() throws Exception {
+        service.close();
+
+        assertThatThrownBy(() -> service.awaitCrash(Point.K2, LIMIT)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("No crash at K2").hasMessageContaining("exit code 137,");
+    }
+
+    @Test
+    void should_report_no_crash_when_the_service_goes_on() {
+        assertThatThrownBy(() -> service.awaitCrash(Point.K2, Duration.ofMillis(1)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("No crash at K2").hasMessageContaining("it runs");
+    }
+
+    @Test
+    void should_leave_no_process_behind_when_closed() throws Exception {
+        List<ProcessHandle> started = services();
+        assertThat(started).hasSize(1);
+
+        service.close();
+
+        assertThat(started.get(0).isAlive()).isFalse();
+    }
+
+    /** Spring would find ExchangeSteps and every other component of the tests, and add them to the service. */
+    @Test
+    void should_start_the_service_without_the_classes_of_the_tests() {
+        assertThat(services()).singleElement().satisfies(process -> assertThat(classPath(process))
+                .anyMatch(entry -> entry.contains("exchange-proof"))
+                .noneMatch(entry -> entry.contains("test-classes") || entry.endsWith("-tests.jar")));
+    }
+
+    /** The empty input stands for a drill whose JVM was killed: then its end of the pipe is closed. */
+    @Test
+    void should_end_by_itself_when_the_drill_is_gone() throws Exception {
+        Process orphan = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                System.getProperty("java.class.path"), DrillApplication.class.getName(), NO_DATABASE)
+                .redirectInput(new File("/dev/null")).redirectErrorStream(true)
+                .redirectOutput(folder.resolve("orphan.log").toFile()).start();
+        try {
+            assertThat(orphan.waitFor(60, TimeUnit.SECONDS)).isTrue();
+            assertThat(orphan.exitValue()).isEqualTo(3);
+        } finally {
+            orphan.destroyForcibly();
+        }
+    }
+
+    private static List<ProcessHandle> services() {
+        return ProcessHandle.current().children().filter(child -> arguments(child)
+                .anyMatch(DrillApplication.class.getName()::equals)).toList();
+    }
+
+    private static List<String> classPath(ProcessHandle process) {
+        List<String> arguments = arguments(process).toList();
+        return List.of(arguments.get(arguments.indexOf("-cp") + 1).split(File.pathSeparator));
+    }
+
+    private static Stream<String> arguments(ProcessHandle process) {
+        return process.info().arguments().stream().flatMap(Stream::of);
+    }
+}
