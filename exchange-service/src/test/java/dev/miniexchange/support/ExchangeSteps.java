@@ -2,10 +2,12 @@ package dev.miniexchange.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.miniexchange.application.port.in.CancelOutcome;
 import dev.miniexchange.application.port.in.DepositUseCase;
 import dev.miniexchange.application.port.in.PlaceOrderCommand;
 import dev.miniexchange.application.port.in.PlaceOrderResult;
 import dev.miniexchange.application.port.in.PlaceOrderUseCase;
+import dev.miniexchange.application.port.in.RequestCancelUseCase;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.order.OrderTerms;
 import java.util.concurrent.atomic.AtomicLong;
@@ -22,6 +24,7 @@ public class ExchangeSteps {
 
     private final DepositUseCase deposits;
     private final PlaceOrderUseCase orders;
+    private final RequestCancelUseCase cancels;
 
     private final AtomicLong lastDeposit = new AtomicLong();
 
@@ -33,5 +36,10 @@ public class ExchangeSteps {
 
     public PlaceOrderResult placeOrder(String clientOrderId, OrderTerms terms) {
         return orders.execute(new PlaceOrderCommand(clientOrderId, terms));
+    }
+
+    /** Only stores the request. The order changes when the engine has seen it. */
+    public CancelOutcome requestCancel(long orderId) {
+        return cancels.execute(orderId);
     }
 }
