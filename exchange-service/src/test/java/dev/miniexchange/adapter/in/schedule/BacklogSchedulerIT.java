@@ -22,6 +22,7 @@ class BacklogSchedulerIT extends IntegrationTest {
     @Autowired
     private TestRestTemplate http;
 
+    /** The third order comes after the count, so only a gauge that counts again would show 3. */
     @Test
     void should_show_the_last_count_when_somebody_reads_the_metric() {
         steps.deposit(7, "IDR", 1_000_000);
@@ -29,6 +30,7 @@ class BacklogSchedulerIT extends IntegrationTest {
         steps.placeOrder("a-2", new OrderTerms(7, "KAPA", Side.BUY, 100, 10));
 
         scheduler.countBacklog();
+        steps.placeOrder("a-3", new OrderTerms(7, "ALFA", Side.BUY, 100, 10));
 
         assertThat(backlogMetric()).contains("{\"statistic\":\"VALUE\",\"value\":2.0}");
     }
