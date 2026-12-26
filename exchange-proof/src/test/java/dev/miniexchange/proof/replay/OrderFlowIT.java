@@ -177,7 +177,9 @@ class OrderFlowIT extends OrderFlowSetup {
     /** An exchange in which nothing happens passes every check. */
     private void assertThatMuchHappened(long seed) {
         assertThat(confirmedOrders()).as("confirmed orders, seed %d", seed).isGreaterThanOrEqualTo(ORDERS);
-        assertThat(count("trade")).as("trades, seed %d", seed).isGreaterThanOrEqualTo(1_000);
+        // Far below the normal 1,300. When Kafka stands still for some seconds, the clients go on until the accounts
+        // have no free money. Then correct code makes only about 800 trades.
+        assertThat(count("trade")).as("trades, seed %d", seed).isGreaterThanOrEqualTo(500);
         assertThat(count("orders WHERE filled_quantity BETWEEN 1 AND quantity - 1"))
                 .as("partly filled orders, seed %d", seed).isGreaterThanOrEqualTo(40);
         assertThat(count("orders JOIN processed_event ON event_id = 'CANCEL:' || id WHERE status = 'CANCELLED'"))
