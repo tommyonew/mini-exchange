@@ -31,12 +31,15 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Everything together for the first time: HTTP, TX-1, relay, Kafka, consumer, engine and sweeper. */
+/** The way of an order through the whole service, from the HTTP request to the ledger. Then the proofs of section 6. */
 @Timeout(300)
 class OrderFlowIT extends OrderFlowSetup {
 
     private static final long ALICE = 7;
     private static final long BOB = 8;
+
+    /** How many orders the random traffic must get confirmed. */
+    private static final int ORDERS = 2_000;
 
     private final ClientJournal journal = new ClientJournal();
 
@@ -46,6 +49,8 @@ class OrderFlowIT extends OrderFlowSetup {
     private AuditRunner audit;
     private JournalCheck journalCheck;
     private ReplayCheck replay;
+    private long sell;
+    private long buy;
 
     @BeforeEach
     void prepareTheChecks() {
@@ -57,12 +62,7 @@ class OrderFlowIT extends OrderFlowSetup {
     /** The numbers of section 3.5. The engine starts to count at 1, so the buy order has the number 2. */
     @Test
     void should_settle_the_worked_example_over_http() {
-        deposit(new DepositRequest("bob", BOB, "ALFA", 100L));
-        deposit(new DepositRequest("alice", ALICE, "IDR", 1_000_000L));
-
-        long sell = place(new PlaceOrderRequest(BOB, "b-1", "ALFA", OrderSide.SELL, 9_000L, 100L));
-        long buy = place(new PlaceOrderRequest(ALICE, "a-1", "ALFA", OrderSide.BUY, 9_100L, 100L));
-        awaitDrained();
+        settleTheWorkedExample();
 
         assertThat(rows("txn_ref, account_id, asset, bucket, amount", "ledger_entry")).containsExactlyInAnyOrder(
                 "DEPOSIT:bob 0 ALFA AVAILABLE -100", "DEPOSIT:bob 8 ALFA AVAILABLE 100",
@@ -87,7 +87,7 @@ class OrderFlowIT extends OrderFlowSetup {
         openAccounts();
 
         try (TrafficClient ignored = startTraffic(seed)) {
-            awaitConfirmedOrders(seed, 2_000);
+            await("orders of seed " + seed).atMost(Duration.ofSeconds(120)).until(() -> confirmedOrders() >= ORDERS);
         }
         awaitDrained();
 
@@ -104,7 +104,7 @@ class OrderFlowIT extends OrderFlowSetup {
 
         int auditsDuringTrades = 0;
         try (TrafficClient ignored = startTraffic(23)) {
-            while (confirmedOrders() < 2_000) {
+            while (confirmedOrders() < ORDERS) {
                 long trades = count("trade");
                 assertThat(audit.audit()).as("audit after %d trades of seed 23", trades).isEmpty();
                 auditsDuringTrades += count("trade") > trades ? 1 : 0;
@@ -119,7 +119,7 @@ class OrderFlowIT extends OrderFlowSetup {
     void should_process_a_lost_command_when_the_clock_has_passed_the_cut_off() throws Exception {
         deposit(new DepositRequest("bob", BOB, "ALFA", 100L));
         pause(timers);
-        long sell = place(new PlaceOrderRequest(BOB, "b-1", "ALFA", OrderSide.SELL, 9_000L, 100L));
+        sell = place(new PlaceOrderRequest(BOB, "b-1", "ALFA", OrderSide.SELL, 9_000L, 100L));
         jdbc.update("UPDATE outbox SET published_at = ?", Timestamp.from(clock.instant()));
         timers.start();
 
@@ -132,11 +132,7 @@ class OrderFlowIT extends OrderFlowSetup {
     /** The planted error is a price that is one rupiah too high. The buyer still pays less than the limit. */
     @Test
     void should_report_a_difference_when_a_trade_was_changed() {
-        deposit(new DepositRequest("bob", BOB, "ALFA", 100L));
-        deposit(new DepositRequest("alice", ALICE, "IDR", 1_000_000L));
-        long sell = place(new PlaceOrderRequest(BOB, "b-1", "ALFA", OrderSide.SELL, 9_000L, 100L));
-        long buy = place(new PlaceOrderRequest(ALICE, "a-1", "ALFA", OrderSide.BUY, 9_100L, 100L));
-        awaitDrained();
+        settleTheWorkedExample();
         assertThat(replay.replay()).as("before the change").isEmpty();
 
         changeWithoutTriggers("UPDATE trade SET price = 9001");
@@ -145,6 +141,15 @@ class OrderFlowIT extends OrderFlowSetup {
                 + buy + ", price=%d, quantity=100]";
         assertThat(replay.replay())
                 .containsExactly(new Difference("trade 0:2:1", trade.formatted(9_000), trade.formatted(9_001)));
+    }
+
+    /** Section 3.5: Bob sells to Alice. */
+    private void settleTheWorkedExample() {
+        deposit(new DepositRequest("bob", BOB, "ALFA", 100L));
+        deposit(new DepositRequest("alice", ALICE, "IDR", 1_000_000L));
+        sell = place(new PlaceOrderRequest(BOB, "b-1", "ALFA", OrderSide.SELL, 9_000L, 100L));
+        buy = place(new PlaceOrderRequest(ALICE, "a-1", "ALFA", OrderSide.BUY, 9_100L, 100L));
+        awaitDrained();
     }
 
     private void openAccounts() {
@@ -158,10 +163,6 @@ class OrderFlowIT extends OrderFlowSetup {
         return client;
     }
 
-    private void awaitConfirmedOrders(long seed, long count) {
-        await("orders of seed " + seed).atMost(Duration.ofSeconds(120)).until(() -> confirmedOrders() >= count);
-    }
-
     /** A repeat of an order gets the same id, so it counts once. */
     private long confirmedOrders() {
         return journal.exchanges().stream()
@@ -171,7 +172,7 @@ class OrderFlowIT extends OrderFlowSetup {
 
     /** An exchange in which nothing happens passes every check. */
     private void assertThatMuchHappened(long seed) {
-        assertThat(confirmedOrders()).as("confirmed orders, seed %d", seed).isGreaterThanOrEqualTo(2_000);
+        assertThat(confirmedOrders()).as("confirmed orders, seed %d", seed).isGreaterThanOrEqualTo(ORDERS);
         assertThat(count("trade")).as("trades, seed %d", seed).isGreaterThanOrEqualTo(1_000);
         assertThat(count("orders WHERE filled_quantity BETWEEN 1 AND quantity - 1"))
                 .as("partly filled orders, seed %d", seed).isGreaterThanOrEqualTo(40);
