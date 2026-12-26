@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,8 +23,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * It names the formats of the body and of the reply. So Spring refuses any other format before a use case runs, and not
+ * after the order is stored. A YAML body would also miss the strict rules for JSON.
+ */
 @RestController
-@RequestMapping("/api/v1/orders")
+@RequestMapping(path = "/api/v1/orders", produces = MediaType.APPLICATION_JSON_VALUE)
 @RequiredArgsConstructor
 public class OrderPublicController {
 
@@ -35,7 +40,7 @@ public class OrderPublicController {
     private final FindOrderUseCase findOrder;
     private final ExchangeWebMapper mapper;
 
-    @PostMapping
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<OrderResponse> place(@Valid @RequestBody PlaceOrderRequest request) {
         PlaceOrderResult result = placeOrder.execute(mapper.toCommand(request));
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
