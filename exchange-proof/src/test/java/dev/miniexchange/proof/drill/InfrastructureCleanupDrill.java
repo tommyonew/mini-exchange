@@ -100,7 +100,7 @@ class InfrastructureCleanupDrill {
     @Test
     void should_also_remove_a_container_that_comes_after_the_start_was_ended() throws Exception {
         killDrillDuringTheStart(writeFile(HANGS));
-        await("the end of the start").atMost(LIMIT).until(() -> commands(" up ").isEmpty());
+        await("the end of the start").atMost(LIMIT).until(() -> commands(" up --detach").isEmpty());
 
         docker("create", "--label", LABEL + "project=" + PROJECT, "--label", LABEL + "service=kafka",
                 "--label", LABEL + "oneoff=False", "--label", LABEL + "config-hash=late", "postgres:16.16");
