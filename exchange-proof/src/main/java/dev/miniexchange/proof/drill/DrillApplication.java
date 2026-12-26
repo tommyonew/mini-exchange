@@ -6,7 +6,7 @@ import java.io.OutputStream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.SpringApplication;
 
-/** Starts the normal service for a drill. ServiceProcess runs it as its own Java process. */
+/** Starts the normal service together with the CrashAspect. ServiceProcess runs it as its own Java process. */
 @Slf4j
 public final class DrillApplication {
 
@@ -23,7 +23,7 @@ public final class DrillApplication {
         Thread watch = new Thread(DrillApplication::endWithTheDrill, "end-with-the-drill");
         watch.setDaemon(true);
         watch.start();
-        SpringApplication.run(ExchangeApplication.class, args);
+        new SpringApplication(ExchangeApplication.class, CrashAspect.class).run(args);
         log.info(READY);
     }
 
