@@ -15,6 +15,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.MockConsumer;
 import org.apache.kafka.clients.consumer.OffsetResetStrategy;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.InterruptException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -124,6 +125,20 @@ class KafkaConfigTest {
 
         assertThat(consumer.assignment()).containsExactly(PARTITION_2);
         assertThat(consumer.position(PARTITION_2)).isEqualTo(70);
+    }
+
+    /** The Kafka client leaves the mark on the thread. With it every acknowledgment would fail, for ever. */
+    @Test
+    void should_leave_no_interrupt_on_the_thread_when_one_breaks_off_the_wait() {
+        consumer.schedulePollTask(() -> {
+            throw new InterruptException(new InterruptedException("planted"));
+        });
+
+        assertThatThrownBy(this::handleTheFailedBatch).isInstanceOf(InterruptException.class);
+
+        boolean interrupted = Thread.interrupted();
+        assertThat(interrupted).isFalse();
+        assertThat(consumer.position(PARTITION_0)).isEqualTo(40);
     }
 
     private void handleTheFailedBatch() {
