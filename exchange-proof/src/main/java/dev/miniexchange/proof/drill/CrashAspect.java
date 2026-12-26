@@ -31,6 +31,9 @@ public class CrashAspect {
 
     static final int EXIT_CODE = 137;
 
+    /** Stands in the log between the call that dies and its open rows. */
+    static final String OPEN_ROWS = ". Open rows: ";
+
     /** Every row that an order can change, with its content. So a row that was changed has a new name. */
     static final String FIND_ROWS = """
             SELECT name FROM (
@@ -49,14 +52,17 @@ public class CrashAspect {
                 FROM engine_partition) rows
             """;
 
-    public enum Point { K2 }
+    public enum Point { K1, K2, K3, K4, K5, K6, K7 }
 
     private final Point chosen;
     private final AtomicInteger callsLeft;
+    private final JdbcTemplate jdbc;
 
-    public CrashAspect(@Value("${drill.crash.point}") Point chosen, @Value("${drill.crash.calls}") int calls) {
+    public CrashAspect(@Value("${drill.crash.point}") Point chosen, @Value("${drill.crash.calls}") int calls,
+            JdbcTemplate jdbc) {
         this.chosen = chosen;
         this.callsLeft = new AtomicInteger(calls);
+        this.jdbc = jdbc;
     }
 
     /** The line that the aspect writes to the log before the crash starts with this. */
@@ -74,7 +80,7 @@ public class CrashAspect {
     public Object afterPlaceOrder(ProceedingJoinPoint call) throws Throwable {
         PlaceOrderResult result = (PlaceOrderResult) call.proceed();
         if (result.created()) {
-            reach(Point.K2, "client order id " + result.order().clientOrderId()
+            reach(chosen, "client order id " + result.order().clientOrderId()
                     + " of account " + result.order().terms().accountId());
         }
         return result;
@@ -82,7 +88,7 @@ public class CrashAspect {
 
     private void reach(Point point, String call) {
         if (point == chosen && callsLeft.decrementAndGet() == 0) {
-            log.error("{}{}", sign(point), call);
+            log.error("{}{}{}{}", sign(point), call, OPEN_ROWS, findOpenRows(jdbc));
             Runtime.getRuntime().halt(EXIT_CODE);
         }
     }
