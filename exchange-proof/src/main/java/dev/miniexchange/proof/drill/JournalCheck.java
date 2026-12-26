@@ -1,5 +1,6 @@
 package dev.miniexchange.proof.drill;
 
+import dev.miniexchange.api.OrderSide;
 import dev.miniexchange.api.PlaceOrderRequest;
 import dev.miniexchange.domain.order.OrderStatus;
 import dev.miniexchange.proof.drill.ClientJournal.Cancel;
@@ -8,6 +9,8 @@ import dev.miniexchange.proof.drill.ClientJournal.Place;
 import dev.miniexchange.proof.drill.ClientJournal.Refused;
 import dev.miniexchange.proof.drill.ClientJournal.Request;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -21,6 +24,10 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Compares what the clients were told with what is stored: the checks C1 to C6 of section 6.2. */
 @RequiredArgsConstructor
@@ -37,8 +44,32 @@ public final class JournalCheck {
     /** One moment of the database. It is drained when no command is pending, section 4.7. */
     public record Database(long pendingCommands, List<StoredOrder> orders) {
 
+        private static final String FIND_ORDERS = """
+                SELECT id, account_id, client_order_id, symbol, side, limit_price, quantity, status FROM orders;
+                """;
+        private static final String COUNT_PENDING = """
+                SELECT count(*) FROM outbox x JOIN orders o ON o.id = x.order_id
+                WHERE o.status IN ('ACCEPTED', 'OPEN', 'PARTIALLY_FILLED')
+                  AND NOT EXISTS (SELECT 1 FROM processed_event p WHERE p.event_id = x.event_id);
+                """;
+
+        /** Both questions see the same moment, also when a request that the client gave up still stores its order. */
         public static Database read(DataSource source) {
-            return new Database(0, List.of());
+            JdbcTemplate jdbc = new JdbcTemplate(source);
+            TransactionTemplate oneMoment = new TransactionTemplate(new DataSourceTransactionManager(source));
+            oneMoment.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            oneMoment.setReadOnly(true);
+            return oneMoment.execute(open -> {
+                List<StoredOrder> orders = jdbc.query(FIND_ORDERS, (row, number) -> toStoredOrder(row));
+                return new Database(jdbc.queryForObject(COUNT_PENDING, Long.class), orders);
+            });
+        }
+
+        private static StoredOrder toStoredOrder(ResultSet row) throws SQLException {
+            PlaceOrderRequest order = new PlaceOrderRequest(row.getLong("account_id"),
+                    row.getString("client_order_id"), row.getString("symbol"), OrderSide.valueOf(row.getString("side")),
+                    row.getLong("limit_price"), row.getLong("quantity"));
+            return new StoredOrder(row.getLong("id"), order, OrderStatus.valueOf(row.getString("status")));
         }
     }
 
