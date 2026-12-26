@@ -40,9 +40,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** When an engine is built, kept and dropped. RunEngineIT shows the same with the real database. */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class RunEngineServiceTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(5);
@@ -205,6 +207,51 @@ class RunEngineServiceTest {
 
         assertThat(CompletableFuture.supplyAsync(() -> service.execute(2, List.of(BUY))))
                 .succeedsWithin(LIMIT).isEqualTo(ONE_TRADES);
+    }
+
+    @Test
+    void should_log_the_new_engine_when_it_was_built(CapturedOutput output) {
+        when(claimPartition.execute(2)).thenAnswer(claim -> {
+            clock.set(clock.instant().plusMillis(250));
+            return SECOND_CLAIM;
+        });
+
+        service.execute(2, List.of(BUY));
+        service.execute(2, List.of(BUY));
+
+        assertThat(output).containsOnlyOnce("Partition 2 has a new engine in epoch 7: 1 live orders, 250 ms");
+    }
+
+    @Test
+    void should_log_the_batch_when_it_was_settled(CapturedOutput output) {
+        when(settleBatch.execute(any())).thenAnswer(batch -> {
+            assertThat(output).as("the log before the commit").doesNotContain("settled");
+            return new BatchOutcome(1, 0, 1, 0);
+        });
+
+        service.execute(2, List.of(SELL, BUY));
+
+        assertThat(output).containsOnlyOnce("Partition 2 settled a batch in epoch 6: [PLACE:11, PLACE:12], "
+                + "BatchOutcome[processed=1, trades=0, duplicates=1, tooEarly=0]");
+    }
+
+    @Test
+    void should_not_log_the_batch_when_nothing_was_processed(CapturedOutput output) {
+        when(settleBatch.execute(any())).thenReturn(new BatchOutcome(0, 0, 1, 1));
+
+        service.execute(2, List.of(SELL, BUY));
+
+        assertThat(output).doesNotContain("settled");
+    }
+
+    /** The consumer logs each error once. */
+    @Test
+    void should_not_log_the_error_when_batch_failed(CapturedOutput output) {
+        when(settleBatch.execute(any())).thenThrow(new IllegalStateException("planted"));
+
+        assertThatThrownBy(() -> service.execute(2, List.of(SELL)));
+
+        assertThat(output).doesNotContain("planted").doesNotContain("settled");
     }
 
     /** False when the other thread does not come in time. */

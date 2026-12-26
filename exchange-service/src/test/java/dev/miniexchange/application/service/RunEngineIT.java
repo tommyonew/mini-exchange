@@ -29,13 +29,17 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.dao.IncorrectUpdateSemanticsDataAccessException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** An engine is dropped and built again from the database. ALFA belongs to partition 0. */
+@ExtendWith(OutputCaptureExtension.class)
 class RunEngineIT extends IntegrationTest {
 
     private static final long ALICE = 7;
@@ -116,6 +120,16 @@ class RunEngineIT extends IntegrationTest {
                 "0 ALFA -100 0", "0 IDR -1000000 0",
                 "7 ALFA 40 0", "7 IDR 640000 0",
                 "8 ALFA 60 0", "8 IDR 360000 0");
+    }
+
+    @Test
+    void should_not_log_the_batch_when_commit_failed(CapturedOutput output) {
+        OrderCommand sell = place(BOB, Side.SELL, 9_000, 100);
+        loseTheConnectionBeforeTheNextCommit();
+
+        assertThatThrownBy(() -> runEngine.execute(0, List.of(sell)));
+
+        assertThat(output).doesNotContain("settled");
     }
 
     /** The other service has sold 60 of 100. An old book would still sell 60 to the second order. */
