@@ -28,7 +28,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class OrderCommandConsumer {
 
-    /** One reminder in a minute, or a little less often, because an attempt needs time too. */
+    /**
+     * About one reminder in a minute when an attempt fails at once. With PostgreSQL down an attempt takes about
+     * 4 seconds, so there the reminder comes about every 4 minutes.
+     */
     private static final int FAILURES_FOR_EACH_REMINDER = 60;
 
     private final RunEngineUseCase runEngine;
@@ -59,7 +62,7 @@ public class OrderCommandConsumer {
             }
         }
         if (!errors.isEmpty()) {
-            // Never the error itself: Spring Kafka stops the thread of a listener that throws an Error of the JVM.
+            // Never the error itself: after an Error of the JVM, Spring Kafka stops all four threads of the listener.
             throw new IllegalStateException("The engine failed for " + errors.keySet(),
                     errors.values().iterator().next());
         }
