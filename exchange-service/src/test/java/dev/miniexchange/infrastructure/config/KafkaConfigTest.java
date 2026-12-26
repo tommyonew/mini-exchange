@@ -1,6 +1,7 @@
 package dev.miniexchange.infrastructure.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 
@@ -35,6 +36,7 @@ class KafkaConfigTest {
     private static final TopicPartition PARTITION_0 = new TopicPartition("order-command", 0);
     private static final TopicPartition PARTITION_2 = new TopicPartition("order-command", 2);
     private static final Exception ENGINE_ERROR = new IllegalStateException("the engine failed");
+    private static final RuntimeException KAFKA_ERROR = new RuntimeException("the heartbeat failed");
 
     /** The consumer of the Kafka library for tests. It knows its partitions, its positions and what is paused. */
     private final MockConsumer<String, String> consumer = new MockConsumer<>(OffsetResetStrategy.EARLIEST);
@@ -93,6 +95,39 @@ class KafkaConfigTest {
                 new IllegalStateException(mock(error)), batch, consumer, container, attempts::incrementAndGet);
 
         assertThat(attempts).hasValue(1);
+    }
+
+    /** Otherwise Spring Kafka goes on behind the batch, and the next acknowledgment skips its orders. */
+    @Test
+    void should_go_back_to_the_start_of_the_batch_when_kafka_fails_during_the_wait() {
+        consumer.schedulePollTask(() -> {
+            throw KAFKA_ERROR;
+        });
+
+        assertThatThrownBy(this::handleTheFailedBatch).isSameAs(KAFKA_ERROR);
+
+        assertThat(consumer.position(PARTITION_0)).isEqualTo(40);
+        assertThat(consumer.position(PARTITION_2)).isEqualTo(70);
+        assertThat(consumer.paused()).isEmpty();
+        assertThat(attempts).hasValue(0);
+    }
+
+    /** Kafka refuses a new position for a partition that now belongs to another consumer. */
+    @Test
+    void should_go_back_only_on_the_partitions_it_still_has_when_one_is_lost_during_the_wait() {
+        consumer.schedulePollTask(() -> {
+            consumer.rebalance(List.of(PARTITION_2));
+            throw KAFKA_ERROR;
+        });
+
+        assertThatThrownBy(this::handleTheFailedBatch).isSameAs(KAFKA_ERROR);
+
+        assertThat(consumer.assignment()).containsExactly(PARTITION_2);
+        assertThat(consumer.position(PARTITION_2)).isEqualTo(70);
+    }
+
+    private void handleTheFailedBatch() {
+        errorHandler.handleBatch(ENGINE_ERROR, batch, consumer, container, attempts::incrementAndGet);
     }
 
     private static Stream<Class<? extends Throwable>> errorsThatSpringWouldSkip() {
