@@ -40,7 +40,7 @@ public class KafkaConfig {
      */
     @Bean
     DefaultErrorHandler orderCommandErrorHandler(BackOff orderCommandBackOff) {
-        DefaultErrorHandler handler = new DefaultErrorHandler(orderCommandBackOff);
+        DefaultErrorHandler handler = new RedeliveringErrorHandler(orderCommandBackOff);
         handler.setClassifications(Map.of(), true);
         return handler;
     }
