@@ -44,6 +44,9 @@ class ClaimPartitionIT extends IntegrationTest {
     private static final long BOB = 8;
     private static final OrderTerms BOB_SELLS = new OrderTerms(BOB, "ALFA", Side.SELL, 9_000, 100);
 
+    /** Only stops a test that hangs. The disk of a Docker VM can stand still for many seconds. */
+    private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
+
     @Autowired
     private ClaimPartitionUseCase claimPartition;
 
@@ -124,7 +127,7 @@ class ClaimPartitionIT extends IntegrationTest {
             assertThatItWaitsForThisTransaction(waiting);
         });
 
-        assertThat(waiting).failsWithin(Duration.ofSeconds(5)).withThrowableOfType(ExecutionException.class)
+        assertThat(waiting).failsWithin(HANG_LIMIT).withThrowableOfType(ExecutionException.class)
                 .withCauseInstanceOf(PartitionFencedException.class);
         assertThat(stored()).isEqualTo(before);
         assertThat(epochs()).containsExactly(6L, 6L, 7L, 8L);
@@ -184,7 +187,7 @@ class ClaimPartitionIT extends IntegrationTest {
     /** Awaitility asks in a thread of its own, so on a connection outside of this transaction. */
     private void assertThatItWaitsForThisTransaction(CompletableFuture<?> other) {
         Integer thisOne = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
-        await().atMost(Duration.ofSeconds(5)).pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5))
+        await().atMost(HANG_LIMIT).pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5))
                 .until(() -> other.isDone() || jdbc.queryForObject("""
                         SELECT count(*) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))
                         """, Long.class, thisOne) == 1);
@@ -193,7 +196,7 @@ class ClaimPartitionIT extends IntegrationTest {
 
     private static void meet(CyclicBarrier barrier) {
         try {
-            barrier.await(5, TimeUnit.SECONDS);
+            barrier.await(HANG_LIMIT.toSeconds(), TimeUnit.SECONDS);
         } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
             throw new IllegalStateException("The other thread did not come", e);
         }

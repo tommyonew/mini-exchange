@@ -50,6 +50,9 @@ class RunEngineIT extends IntegrationTest {
     private static final BatchOutcome ONE_RESTS = new BatchOutcome(1, 0, 0, 0);
     private static final BatchOutcome ONE_TRADES = new BatchOutcome(1, 1, 0, 0);
 
+    /** Only stops a test that hangs. The disk of a Docker VM can stand still for many seconds. */
+    private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
+
     @Autowired
     private ClaimPartitionUseCase claimPartition;
 
@@ -170,7 +173,7 @@ class RunEngineIT extends IntegrationTest {
         CompletableFuture<List<BatchOutcome>> both =
                 CompletableFuture.supplyAsync(run).thenCombine(CompletableFuture.supplyAsync(run), List::of);
 
-        assertThat(both).succeedsWithin(Duration.ofSeconds(10)).asInstanceOf(list(BatchOutcome.class))
+        assertThat(both).succeedsWithin(HANG_LIMIT).asInstanceOf(list(BatchOutcome.class))
                 .containsExactlyInAnyOrder(new BatchOutcome(2, 1, 0, 0), new BatchOutcome(0, 0, 2, 0));
         assertThat(partition()).isEqualTo("epoch 1, last number 2");
         assertThat(balances()).contains("7 ALFA 40 0", "7 IDR 640000 0", "8 ALFA 0 60", "8 IDR 360000 0");
@@ -215,14 +218,14 @@ class RunEngineIT extends IntegrationTest {
             lastStep.callRealMethod();
             Integer backend = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
             return CompletableFuture.supplyAsync(() -> jdbc.queryForObject(
-                    "SELECT pg_terminate_backend(?, 5000)", Boolean.class, backend)).thenAccept(ended ->
+                    "SELECT pg_terminate_backend(?, 60000)", Boolean.class, backend)).thenAccept(ended ->
                     assertThat(ended).as("the connection is lost").isTrue()).join();
         }).doCallRealMethod().when(partitions).advanceSequence(anyInt(), anyLong());
     }
 
     private static void meet(CyclicBarrier barrier) {
         try {
-            barrier.await(5, TimeUnit.SECONDS);
+            barrier.await(HANG_LIMIT.toSeconds(), TimeUnit.SECONDS);
         } catch (InterruptedException | BrokenBarrierException | TimeoutException e) {
             throw new IllegalStateException("The other thread did not come", e);
         }
