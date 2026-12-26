@@ -44,7 +44,7 @@ public final class DrillRound implements AutoCloseable {
     private static final Duration TRAFFIC_AFTER_THE_RESTART = Duration.ofSeconds(2);
     private static final Duration DRAIN_LIMIT = Duration.ofSeconds(60);
 
-    /** Far below a normal round, which has about 1,000 orders, 600 trades and 60 cancels. */
+    /** Far below a normal round, which has about 1,300 orders, 900 trades and 60 cancels. */
     private static final int NEEDED_ORDERS = 100;
     private static final int NEEDED_TRADES = 50;
     private static final int NEEDED_CANCELS = 5;
