@@ -49,6 +49,14 @@ final class FakeService implements AutoCloseable {
         };
     }
 
+    /** A client that follows it sends a second request, and nobody sees the first reply. */
+    static HttpHandler redirect(int status) {
+        return exchange -> {
+            exchange.getResponseHeaders().add("Location", "/api/v1/orders");
+            answer(status, "").handle(exchange);
+        };
+    }
+
     /** Reads the request and closes the connection. */
     static HttpHandler noReply() {
         return HttpExchange::close;

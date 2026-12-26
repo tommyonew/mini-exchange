@@ -4,6 +4,7 @@ import static dev.miniexchange.proof.drill.FakeService.answer;
 import static dev.miniexchange.proof.drill.FakeService.cutReply;
 import static dev.miniexchange.proof.drill.FakeService.halfReply;
 import static dev.miniexchange.proof.drill.FakeService.noReply;
+import static dev.miniexchange.proof.drill.FakeService.redirect;
 import static dev.miniexchange.proof.drill.FakeService.silence;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -96,7 +97,8 @@ class TrafficClientTest {
         return Stream.of(
                 Arguments.of("500", answer(500, error)),
                 Arguments.of("another 5xx", answer(502, error)),
-                Arguments.of("a redirect", answer(302, "")),
+                Arguments.of("a redirect to a GET", redirect(302)),
+                Arguments.of("a redirect of the POST", redirect(307)),
                 Arguments.of("201 cut in the middle", cutReply(201, ORDER)),
                 Arguments.of("422 cut in the middle", cutReply(422, error)),
                 Arguments.of("201 without a body", answer(201, "")),
@@ -182,6 +184,20 @@ class TrafficClientTest {
         assertThat(service.requests).hasSize(5);
         assertThat(meanings()).containsExactly(
                 Stored.class, Unknown.class, Stored.class, Unknown.class, Stored.class);
+    }
+
+    /** With HTTP/2 the JDK client repeats a request by itself when the service says that it did not process it. */
+    @Test
+    void should_not_offer_http_2() throws Exception {
+        List<String> headers = new ArrayList<>();
+        FakeService service = start(exchange -> {
+            headers.addAll(exchange.getRequestHeaders().keySet());
+            answer(201, ORDER).handle(exchange);
+        });
+
+        client(service, LONG).send(PLACE);
+
+        assertThat(headers).contains("Content-type").doesNotContain("Upgrade", "Http2-settings");
     }
 
     /** Drill P4 moves the traffic while requests wait for the first service. */

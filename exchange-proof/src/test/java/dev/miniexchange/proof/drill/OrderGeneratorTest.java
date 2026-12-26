@@ -102,6 +102,21 @@ class OrderGeneratorTest {
         assertThat(repeats).isBetween(150, 250);
     }
 
+    /** An older order is mostly filled or cancelled already. Then its cancel would test nothing. */
+    @Test
+    void should_cancel_and_repeat_only_the_last_twenty_orders() {
+        List<PlaceOrderRequest> given = new ArrayList<>();
+        for (Step step : steps) {
+            if (given.contains(step.order())) {
+                assertThat(given.subList(Math.max(0, given.size() - 20), given.size())).contains(step.order());
+            } else {
+                given.add(step.order());
+            }
+        }
+
+        assertThat(given).hasSizeGreaterThan(1_500);
+    }
+
     /** Eight clients, and an engine that takes one step of each in turn, without the check for money. */
     @Test
     void should_trade_most_orders_and_leave_some_partly_filled() {

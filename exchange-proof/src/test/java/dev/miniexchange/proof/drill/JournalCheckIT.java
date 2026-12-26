@@ -49,7 +49,10 @@ class JournalCheckIT extends IntegrationTest {
                         OrderStatus.PARTIALLY_FILLED));
     }
 
-    /** Pending means that the order is live and that the engine has not processed the command, section 4.7. */
+    /**
+     * Pending means that the order is live and that the engine has not processed the command, section 4.7. Here these
+     * are the cancels of the open and of the partly filled order, and the place command of the last one.
+     */
     @Test
     void should_count_only_the_commands_that_are_pending() {
         long processed = place("a-1", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 10));
@@ -59,9 +62,14 @@ class JournalCheckIT extends IntegrationTest {
         long filled = place("a-2", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 10));
         steps.requestCancel(filled);
         jdbc.update("UPDATE orders SET status = 'FILLED', filled_quantity = 10, engine_seq = 2 WHERE id = ?", filled);
-        place("a-3", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 10));
+        long partlyFilled = place("a-3", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 10));
+        steps.requestCancel(partlyFilled);
+        jdbc.update("INSERT INTO processed_event VALUES (?, 0, 3, now())", "PLACE:" + partlyFilled);
+        jdbc.update("UPDATE orders SET status = 'PARTIALLY_FILLED', filled_quantity = 4, engine_seq = 3 WHERE id = ?",
+                partlyFilled);
+        place("a-4", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 10));
 
-        assertThat(read().pendingCommands()).isEqualTo(2);
+        assertThat(read().pendingCommands()).isEqualTo(3);
     }
 
     /**

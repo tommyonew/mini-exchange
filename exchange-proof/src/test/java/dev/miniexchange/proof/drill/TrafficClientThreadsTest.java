@@ -4,6 +4,7 @@ import static dev.miniexchange.proof.drill.FakeService.answer;
 import static dev.miniexchange.proof.drill.FakeService.silence;
 import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
@@ -13,6 +14,9 @@ import dev.miniexchange.proof.drill.ClientJournal.Cancel;
 import dev.miniexchange.proof.drill.ClientJournal.Exchange;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
 import dev.miniexchange.proof.drill.ClientJournal.Unknown;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.time.Duration;
 import java.util.HashMap;
@@ -121,6 +125,22 @@ class TrafficClientThreadsTest {
 
         assertThat(journal.exchanges()).hasSize(8).allSatisfy(exchange ->
                 assertThat(exchange.reply().orElseThrow()).isInstanceOf(Unknown.class));
+    }
+
+    /** The read ends only when the client closes the connection. Otherwise a paused service would collect them. */
+    @Test
+    void should_close_the_connection_when_the_reply_takes_too_long() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+            URI address = URI.create("http://127.0.0.1:" + silent.getLocalPort());
+            TrafficClient traffic = new TrafficClient(() -> address, journal, Duration.ofMillis(300), Duration.ZERO);
+            traffic.start(clients().subList(0, 1));
+
+            try (Socket connection = silent.accept()) {
+                connection.setSoTimeout(60_000);
+                assertThatNoException().isThrownBy(() -> connection.getInputStream().readAllBytes());
+            }
+            traffic.close();
+        }
     }
 
     /**
