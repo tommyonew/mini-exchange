@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -27,9 +28,15 @@ import org.springframework.stereotype.Component;
 @Component
 public class OrderCommandConsumer {
 
+    /** One reminder in a minute, or a little less often, because an attempt needs time too. */
+    private static final int FAILURES_FOR_EACH_REMINDER = 60;
+
     private final RunEngineUseCase runEngine;
     private final OrderCommandCodec codec;
     private final Meters meters;
+
+    /** The partitions that stand still. Two threads can hold the same partition for a moment (trap T18). */
+    private final Map<TopicPartition, Failure> failures = new ConcurrentHashMap<>();
 
     public OrderCommandConsumer(RunEngineUseCase runEngine, OrderCommandCodec codec, MeterRegistry registry) {
         this.runEngine = runEngine;
@@ -42,11 +49,12 @@ public class OrderCommandConsumer {
         Map<TopicPartition, Throwable> errors = new LinkedHashMap<>();
         List<Unreadable> unreadable = new ArrayList<>();
         for (TopicPartition partition : batch.partitions()) {
+            List<ConsumerRecord<String, String>> messages = batch.records(partition);
             try {
-                settle(partition, read(batch.records(partition), unreadable));
+                settle(partition, read(messages, unreadable));
+                reportRecovery(partition);
             } catch (Throwable error) {
-                log.error("{} stands still, and its batch comes again every second", partition, error);
-                meters.errors.increment();
+                reportFailure(partition, messages.get(0).offset(), error);
                 errors.put(partition, error);
             }
         }
@@ -86,12 +94,39 @@ public class OrderCommandConsumer {
         meters.trades.increment(outcome.trades());
     }
 
+    /** The same batch fails every second, maybe for hours. So the error is logged once, and then only a reminder. */
+    private void reportFailure(TopicPartition partition, long offset, Throwable error) {
+        meters.errors.increment();
+        Failure failure = failures.compute(partition, (key, last) -> Failure.after(last, offset, error));
+        if (failure.times() == 1) {
+            log.error("{} stands still at offset {}, and its batch comes again every second", partition, offset, error);
+        } else if (failure.times() % FAILURES_FOR_EACH_REMINDER == 0) {
+            log.warn("{} still stands still at offset {}, and its batch has failed {} times: {}", partition, offset,
+                    failure.times(), error.toString());
+        }
+    }
+
+    private void reportRecovery(TopicPartition partition) {
+        if (failures.remove(partition) != null) {
+            log.info("{} runs again", partition);
+        }
+    }
+
     /** Nothing gets lost here, because the sweeper sends the command again from the outbox. */
     private void skip(Unreadable unreadable) {
         ConsumerRecord<String, String> message = unreadable.message();
         log.warn("The message in {}-{} at offset {} is skipped, because it is not a command: {}",
                 message.topic(), message.partition(), message.offset(), unreadable.reason());
         meters.unreadable.increment();
+    }
+
+    /** The text of an error may change each time, for example a time in it. So only its type makes a new failure. */
+    private record Failure(long offset, Class<?> type, int times) {
+
+        private static Failure after(Failure last, long offset, Throwable error) {
+            boolean sameAsBefore = last != null && last.offset == offset && last.type == error.getClass();
+            return new Failure(offset, error.getClass(), sameAsBefore ? last.times + 1 : 1);
+        }
     }
 
     private record Unreadable(ConsumerRecord<String, String> message, String reason) {
