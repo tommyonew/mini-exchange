@@ -23,6 +23,19 @@ public class OutboxJdbcRepository implements AppendOutboxPort, RelayOutboxPort {
             ON CONFLICT (event_id) DO NOTHING;
             """;
 
+    private static final String TRY_LOCK = """
+            SELECT pg_try_advisory_xact_lock(4201);
+            """;
+
+    private static final String FIND_UNPUBLISHED = """
+            SELECT id, partition_id, message_key, payload FROM outbox
+            WHERE published_at IS NULL ORDER BY id LIMIT :limit;
+            """;
+
+    private static final String MARK_PUBLISHED = """
+            UPDATE outbox SET published_at = :now WHERE id = ANY(:ids::bigint[]);
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
     private final OrderCommandCodec codec;
 
@@ -39,15 +52,18 @@ public class OutboxJdbcRepository implements AppendOutboxPort, RelayOutboxPort {
 
     @Override
     public boolean tryLock() {
-        return false;
+        return jdbc.queryForObject(TRY_LOCK, Map.of(), Boolean.class);
     }
 
     @Override
     public List<OutboxRow> findUnpublished(int limit) {
-        return List.of();
+        return jdbc.query(FIND_UNPUBLISHED, Map.of("limit", limit),
+                (row, rowNumber) -> new OutboxRow(row.getLong("id"), row.getInt("partition_id"),
+                        row.getString("message_key"), row.getString("payload")));
     }
 
     @Override
     public void markPublished(List<Long> ids, Instant at) {
+        jdbc.update(MARK_PUBLISHED, Map.of("ids", ids.toArray(Long[]::new), "now", Timestamp.from(at)));
     }
 }
