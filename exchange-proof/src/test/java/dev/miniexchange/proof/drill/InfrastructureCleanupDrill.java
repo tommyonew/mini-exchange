@@ -26,7 +26,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
  * sleep. They have a project of their own and no ports, so it does not matter whether the ones of compose.yaml run.
  * With a busy disk, Docker needs up to 8 seconds for one command. So only a start that hangs gets a short limit.
  */
-@Timeout(600)
+@Timeout(300)
 @ExtendWith(OutputCaptureExtension.class)
 class InfrastructureCleanupDrill {
 
@@ -59,7 +59,9 @@ class InfrastructureCleanupDrill {
             case "$*" in *" up "*) "${0%%/*}/sleep" %d ;; esac
             exit 0
             """;
-    private static final Duration HANGS = Duration.ofMinutes(5);
+
+    /** Longer than the time limit of a test. So a command that is not ended makes the test red, not only slow. */
+    private static final Duration HANGS = Duration.ofMinutes(6);
 
     @TempDir
     private Path folder;

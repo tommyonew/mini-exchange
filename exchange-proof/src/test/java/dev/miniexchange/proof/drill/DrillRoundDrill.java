@@ -15,6 +15,7 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -148,13 +149,15 @@ class DrillRoundDrill extends DrillSetup {
             String cash = " WHERE account_id = 7 AND asset = 'IDR'";
             checkBetween(round, "UPDATE balance SET available = available + 1" + cash,
                     "UPDATE balance SET available = available - 1" + cash);
-            String order = " WHERE id = (SELECT min(id) FROM orders)";
+            Exchange live = findConfirmedLiveOrder(round.journal());
+            String order = " WHERE id = " + idOf(live);
             checkBetween(round, "UPDATE orders SET client_order_id = 'lost-' || client_order_id" + order,
                     "UPDATE orders SET client_order_id = replace(client_order_id, 'lost-', '')" + order);
-            String command = " WHERE event_id = (SELECT 'PLACE:' || min(id) FROM orders)";
+            String command = " WHERE event_id = 'PLACE:" + idOf(live) + "'";
             checkBetween(round, "UPDATE outbox SET message_key = 'lost-' || message_key" + command,
                     "UPDATE outbox SET message_key = replace(message_key, 'lost-', '')" + command);
-            confirmCancelOfLiveOrder(round.journal());
+            Cancel lost = new Cancel(live.request().order(), idOf(live));
+            round.journal().write(round.journal().write(lost), live.reply().orElseThrow());
         });
 
         assertThat(played.problems()).satisfiesExactly(
@@ -166,11 +169,15 @@ class DrillRoundDrill extends DrillSetup {
         assertThat(played.folder().resolve("report.txt")).content().startsWith("RED").contains(played.problems());
     }
 
-    private void confirmCancelOfLiveOrder(ClientJournal journal) {
-        long live = jdbc.queryForObject("SELECT min(id) FROM orders WHERE status = 'OPEN'", Long.class);
-        Exchange confirmed = journal.exchanges().stream().filter(exchange -> exchange.reply().orElseThrow()
-                instanceof Stored stored && stored.order().orderId() == live).findFirst().orElseThrow();
-        journal.write(journal.write(new Cancel(confirmed.request().order(), live)), confirmed.reply().orElseThrow());
+    /** Not every stored order will do. At the end of the traffic, a client can have an order without a reply. */
+    private Exchange findConfirmedLiveOrder(ClientJournal journal) {
+        List<Long> live = jdbc.queryForList("SELECT id FROM orders WHERE status = 'OPEN'", Long.class);
+        return journal.exchanges().stream().filter(exchange -> exchange.reply().orElseThrow() instanceof Stored
+                && live.contains(idOf(exchange))).findFirst().orElseThrow();
+    }
+
+    private static long idOf(Exchange confirmed) {
+        return ((Stored) confirmed.reply().orElseThrow()).order().orderId();
     }
 
     private void checkBetween(DrillRound round, String change, String back) throws Exception {
