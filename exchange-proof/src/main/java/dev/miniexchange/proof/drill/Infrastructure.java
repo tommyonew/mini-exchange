@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,8 +27,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  */
 public final class Infrastructure implements AutoCloseable {
 
-    private static final String FILE = findComposeFile().toString();
-    private static final long COMMAND_LIMIT_SECONDS = 120;
+    private static final Duration COMMAND_LIMIT = Duration.ofSeconds(120);
     private static final String TOPIC = "order-command";
 
     /** Kafka reads -1 as the end. */
@@ -43,12 +43,20 @@ public final class Infrastructure implements AutoCloseable {
             [ $# -eq 0 ] || docker compose --file "$0" down --volumes "$@"
             """;
 
+    private final Path file;
+    private final Duration commandLimit;
     private final Process remover;
 
     /** Returns when both are healthy. */
     public Infrastructure() throws IOException, InterruptedException {
+        this(findComposeFile(), COMMAND_LIMIT);
+    }
+
+    Infrastructure(Path file, Duration commandLimit) throws IOException, InterruptedException {
+        this.file = file;
+        this.commandLimit = commandLimit;
         List<String> running = compose("ps", "--services", "--status", "running").lines().toList();
-        List<String> command = new ArrayList<>(List.of("sh", "-c", REMOVE_AT_THE_END, FILE));
+        List<String> command = new ArrayList<>(List.of("sh", "-c", REMOVE_AT_THE_END, file.toString()));
         Stream.of("postgres", "kafka").filter(service -> !running.contains(service)).forEach(command::add);
         remover = new ProcessBuilder(command).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
         compose("up", "--detach", "--wait");
@@ -89,20 +97,20 @@ public final class Infrastructure implements AutoCloseable {
     @Override
     public void close() throws IOException, InterruptedException {
         remover.getOutputStream().close();
-        if (!remover.waitFor(COMMAND_LIMIT_SECONDS, TimeUnit.SECONDS) || remover.exitValue() != 0) {
-            throw new IllegalStateException("The containers of " + FILE + " are not removed");
+        if (!remover.waitFor(commandLimit.toMillis(), TimeUnit.MILLISECONDS) || remover.exitValue() != 0) {
+            throw new IllegalStateException("The containers of " + file + " are not removed");
         }
     }
 
     /** Runs docker compose and returns what it prints. */
-    private static String compose(String... arguments) throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>(List.of("docker", "compose", "--file", FILE));
+    private String compose(String... arguments) throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(List.of("docker", "compose", "--file", file.toString()));
         command.addAll(List.of(arguments));
         Path output = Files.createTempFile("compose", ".txt");
         try {
             Process process = new ProcessBuilder(command)
                     .redirectErrorStream(true).redirectOutput(output.toFile()).start();
-            if (!process.waitFor(COMMAND_LIMIT_SECONDS, TimeUnit.SECONDS) || process.exitValue() != 0) {
+            if (!process.waitFor(commandLimit.toMillis(), TimeUnit.MILLISECONDS) || process.exitValue() != 0) {
                 throw new IllegalStateException(command + " failed: " + Files.readString(output));
             }
             return Files.readString(output);
