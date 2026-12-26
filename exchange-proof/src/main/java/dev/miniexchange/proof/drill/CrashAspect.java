@@ -31,6 +31,24 @@ public class CrashAspect {
 
     static final int EXIT_CODE = 137;
 
+    /** Every row that an order can change, with its content. So a row that was changed has a new name. */
+    static final String FIND_ROWS = """
+            SELECT name FROM (
+                SELECT 'order ' || id || ' ' || status || ' ' || filled_quantity AS name, xmin AS writer FROM orders
+                UNION ALL
+                SELECT 'ledger ' || ref, xmin FROM ledger_txn
+                UNION ALL
+                SELECT 'command ' || event_id || CASE WHEN published_at IS NULL THEN ' unsent' ELSE ' sent' END, xmin
+                FROM outbox
+                UNION ALL
+                SELECT event_id || ' as number ' || seq || ' of partition ' || partition_id, xmin FROM processed_event
+                UNION ALL
+                SELECT 'trade ' || partition_id || ':' || seq || ':' || fill_no, xmin FROM trade
+                UNION ALL
+                SELECT 'partition ' || partition_id || ' at ' || last_seq || ' in epoch ' || epoch, xmin
+                FROM engine_partition) rows
+            """;
+
     public enum Point { K2 }
 
     private final Point chosen;
@@ -48,7 +66,7 @@ public class CrashAspect {
 
     /** What the open transaction of this thread has written. Without one, or when it wrote nothing, this is empty. */
     static List<String> findOpenRows(JdbcTemplate jdbc) {
-        return List.of();
+        return jdbc.queryForList(FIND_ROWS + "WHERE writer = pg_current_xact_id()::xid", String.class);
     }
 
     /** K2. It counts only new orders, because TX-1 stores nothing for a repeat. */
