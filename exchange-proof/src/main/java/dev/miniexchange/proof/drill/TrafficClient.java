@@ -77,7 +77,10 @@ public final class TrafficClient implements AutoCloseable {
 
     /** Each generator gets its own thread. The traffic goes on until close. */
     public void start(List<OrderGenerator> clients) {
-        clients.forEach(steps -> running.add(threads.submit(() -> sendAll(steps))));
+        clients.forEach(steps -> running.add(threads.submit(() -> {
+            sendAll(steps);
+            return steps;
+        })));
     }
 
     /**
@@ -94,7 +97,7 @@ public final class TrafficClient implements AutoCloseable {
     }
 
     /** An order that was refused has no id, so its cancel is left out. */
-    private Void sendAll(OrderGenerator steps) throws InterruptedException {
+    private void sendAll(OrderGenerator steps) throws InterruptedException {
         Map<PlaceOrderRequest, Long> orderIds = new HashMap<>();
         while (ended.getCount() > 0) {
             Step step = steps.next();
@@ -104,7 +107,6 @@ public final class TrafficClient implements AutoCloseable {
                 send(new Cancel(step.order(), orderIds.get(step.order())));
             }
         }
-        return null;
     }
 
     /** After a missing reply or a 500 it sends the same request again, section 5.2, until the traffic ends. */
