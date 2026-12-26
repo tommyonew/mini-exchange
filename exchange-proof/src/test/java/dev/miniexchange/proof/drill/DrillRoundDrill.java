@@ -3,8 +3,13 @@ package dev.miniexchange.proof.drill;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -13,8 +18,10 @@ import org.junit.jupiter.api.Timeout;
 class DrillRoundDrill extends DrillSetup {
 
     /** Most of these rounds are red on purpose. So they are not among the reports of the drills. */
+    private static final Path REPORTS = Path.of("target", "drill-self-test");
+
     DrillRoundDrill() {
-        super(Path.of("target", "drill-self-test"));
+        super(REPORTS);
     }
 
     @Test
@@ -26,6 +33,44 @@ class DrillRoundDrill extends DrillSetup {
 
         assertThat(played.problems()).containsExactlyInAnyOrder("confirmed orders: 0, needed: 100",
                 "trades: 0, needed: 50", "cancels that worked: 0, needed: 5");
+    }
+
+    /** A drill whose JVM is killed leaves this report. */
+    @Test
+    void should_have_a_red_report_as_soon_as_the_round_begins() throws Exception {
+        try (DrillRound round = new DrillRound(REPORTS, "begun", 7, infrastructure)) {
+            assertThat(round.folder().resolve("report.txt")).content().startsWith("RED  begun, seed 7, not finished");
+        }
+    }
+
+    @Test
+    void should_be_red_and_say_why_when_the_round_ends_in_step_1() throws Exception {
+        try (ServerSocket other = new ServerSocket(8080, 1, InetAddress.getByName("127.0.0.1"))) {
+            assertThatThrownBy(() -> play("blocked", 8, none -> { })).isInstanceOf(IllegalStateException.class);
+        }
+
+        assertThat(lastReport("blocked")).startsWith("RED  blocked, seed 8, ended early: ")
+                .contains("A service runs already on port 8080");
+    }
+
+    /** No check has found anything here. So only the missing checks can make the round red. */
+    @Test
+    void should_be_red_and_say_why_when_the_round_ends_before_the_checks() throws Exception {
+        assertThatThrownBy(() -> play("early", 9, round -> {
+            round.startService("--spring.datasource.url=jdbc:postgresql://127.0.0.1:1/none");
+            round.continueTraffic();
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(lastReport("early")).startsWith("RED  early, seed 9, ended early: ")
+                .contains("The service is not ready: exit code 1").doesNotContain(System.lineSeparator() + "RED");
+    }
+
+    private static String lastReport(String drill) throws IOException {
+        try (Stream<Path> rounds = Files.list(REPORTS)) {
+            Path last = rounds.filter(round -> round.toString().contains("-" + drill + "-")).sorted()
+                    .reduce((earlier, later) -> later).orElseThrow();
+            return Files.readString(last.resolve("report.txt"));
+        }
     }
 
     /** The clients are faster than the engine. So commands wait at every moment of the traffic. */

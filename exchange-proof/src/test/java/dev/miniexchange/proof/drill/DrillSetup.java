@@ -43,14 +43,23 @@ abstract class DrillSetup {
         }
     }
 
-    /** Plays a round from step 1 to the report. */
+    /** Plays a round from step 1 to the report. Whatever ends it early is also in the report. */
     final DrillRound play(String drill, long seed, Steps steps) throws Exception {
         DrillRound round = new DrillRound(reports, drill, seed, infrastructure);
         try (round) {
+            playAll(steps, round);
+        }
+        return round;
+    }
+
+    private static void playAll(Steps steps, DrillRound round) throws Exception {
+        try {
             round.clear();
             steps.play(round);
             round.check();
+        } catch (Exception | AssertionError reason) {
+            round.endedEarly(reason);
+            throw reason;
         }
-        return round;
     }
 }

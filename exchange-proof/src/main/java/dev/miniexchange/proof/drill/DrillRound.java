@@ -181,6 +181,10 @@ public final class DrillRound implements AutoCloseable {
         return services.get(services.size() - 1);
     }
 
+    /** Says in the report why the round could not go on. */
+    void endedEarly(Throwable reason) {
+    }
+
     ClientJournal journal() {
         return journal;
     }
