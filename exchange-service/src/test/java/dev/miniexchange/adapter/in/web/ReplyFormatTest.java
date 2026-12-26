@@ -110,6 +110,14 @@ class ReplyFormatTest {
         assertThat(reply).hasHeader("Retry-After", "1");
     }
 
+    @ParameterizedTest
+    @MethodSource("formats")
+    void should_send_an_unexpected_error_in_json_when_client_names_another_format(String accept) {
+        given(placeOrder.execute(any())).willThrow(new IllegalStateException("The connection is closed"));
+
+        WebTestSetup.assertUnknown(send(new Endpoint(HttpMethod.POST, "/api/v1/orders", ORDER, 500, ""), accept));
+    }
+
     /** All of them accept JSON. The last three prefer another format, and the service could write two of these. */
     static Stream<String> formats() {
         return Stream.of(

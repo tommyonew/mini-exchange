@@ -71,6 +71,15 @@ class AccountPublicControllerTest {
         assertUnknown(http.get().uri("/api/v1/accounts/7/balances").exchange());
     }
 
+    /** The reply 406 comes from Spring, before a controller is asked. */
+    @ParameterizedTest
+    @ValueSource(strings = {"text/plain", "application/yaml", "wrong"})
+    void should_return_406_when_client_does_not_accept_json(String type) {
+        assertThat(http.get().uri("/api/v1/accounts/7/balances").header("Accept", type)).hasStatus(406);
+
+        verifyNoInteractions(getBalances);
+    }
+
     private void assertNotAllowed(String accountId) {
         assertError(http.get().uri("/api/v1/accounts/{accountId}/balances", accountId).exchange(),
                 400, "VALIDATION_FAILED", "Missing or not allowed: accountId");
