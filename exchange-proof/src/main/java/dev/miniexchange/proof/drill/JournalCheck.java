@@ -19,6 +19,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
 
 /** Compares what the clients were told with what is stored: the checks C1 to C6 of section 6.2. */
@@ -35,6 +36,10 @@ public final class JournalCheck {
 
     /** One moment of the database. It is drained when no command is pending, section 4.7. */
     public record Database(long pendingCommands, List<StoredOrder> orders) {
+
+        public static Database read(DataSource source) {
+            return new Database(0, List.of());
+        }
     }
 
     /** A request that got 200, 201 or 202, and the order in the reply. */

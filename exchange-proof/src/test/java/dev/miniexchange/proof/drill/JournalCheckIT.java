@@ -1,0 +1,100 @@
+package dev.miniexchange.proof.drill;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import dev.miniexchange.api.OrderSide;
+import dev.miniexchange.api.PlaceOrderRequest;
+import dev.miniexchange.domain.order.OrderStatus;
+import dev.miniexchange.domain.order.OrderTerms;
+import dev.miniexchange.domain.order.Side;
+import dev.miniexchange.proof.drill.JournalCheck.Database;
+import dev.miniexchange.proof.drill.JournalCheck.StoredOrder;
+import dev.miniexchange.support.ExchangeSteps;
+import dev.miniexchange.support.IntegrationTest;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** What the checks read from the real database. The engine does not run here, so the tests write its results. */
+class JournalCheckIT extends IntegrationTest {
+
+    @Autowired
+    private ExchangeSteps steps;
+
+    @Autowired
+    private TransactionTemplate transaction;
+
+    @BeforeEach
+    void openAccounts() {
+        steps.deposit(7, "IDR", 1_000_000);
+        steps.deposit(8, "ALFA", 100);
+    }
+
+    @Test
+    void should_read_every_order_with_its_terms_and_its_state() {
+        long buy = place("a-1", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 100));
+        long sell = place("b-1", new OrderTerms(8, "ALFA", Side.SELL, 9_300, 50));
+        jdbc.update("UPDATE orders SET status = 'PARTIALLY_FILLED', filled_quantity = 20, engine_seq = 2 WHERE id = ?",
+                sell);
+
+        assertThat(read().orders()).containsExactlyInAnyOrder(
+                new StoredOrder(buy, new PlaceOrderRequest(7L, "a-1", "ALFA", OrderSide.BUY, 9_100L, 100L),
+                        OrderStatus.ACCEPTED),
+                new StoredOrder(sell, new PlaceOrderRequest(8L, "b-1", "ALFA", OrderSide.SELL, 9_300L, 50L),
+                        OrderStatus.PARTIALLY_FILLED));
+    }
+
+    /** Pending means that the order is live and that the engine has not processed the command, section 4.7. */
+    @Test
+    void should_count_only_the_commands_that_are_pending() {
+        long processed = place("a-1", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 10));
+        steps.requestCancel(processed);
+        jdbc.update("INSERT INTO processed_event VALUES (?, 0, 1, now())", "PLACE:" + processed);
+        jdbc.update("UPDATE orders SET status = 'OPEN', engine_seq = 1 WHERE id = ?", processed);
+        long filled = place("a-2", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 10));
+        steps.requestCancel(filled);
+        jdbc.update("UPDATE orders SET status = 'FILLED', filled_quantity = 10, engine_seq = 2 WHERE id = ?", filled);
+        place("a-3", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 10));
+
+        assertThat(read().pendingCommands()).isEqualTo(2);
+    }
+
+    /**
+     * A request that the client gave up can still store its order. If it came between the two questions, the order
+     * would wait in a system that looks drained. The lock holds the second question back until the order is there.
+     */
+    @Test
+    void should_read_orders_and_pending_commands_from_the_same_moment() throws Exception {
+        CompletableFuture<Database> answer = transaction.execute(open -> {
+            jdbc.execute("LOCK TABLE outbox IN ACCESS EXCLUSIVE MODE");
+            CompletableFuture<Database> reading = CompletableFuture.supplyAsync(this::read);
+            await().atMost(Duration.ofSeconds(60)).until(() -> reading.isDone() || isWaitingForTheOutbox());
+            place("a-1", new OrderTerms(7, "ALFA", Side.BUY, 9_100, 100));
+            return reading;
+        });
+
+        Database before = answer.get(60, TimeUnit.SECONDS);
+        assertThat(before.orders()).isEmpty();
+        assertThat(before.pendingCommands()).isZero();
+        assertThat(read().orders()).hasSize(1);
+        assertThat(read().pendingCommands()).isEqualTo(1);
+    }
+
+    private boolean isWaitingForTheOutbox() {
+        return jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE relation = 'outbox'::regclass AND NOT granted",
+                Long.class) > 0;
+    }
+
+    private Database read() {
+        return Database.read(jdbc.getDataSource());
+    }
+
+    private long place(String clientOrderId, OrderTerms terms) {
+        return steps.placeOrder(clientOrderId, terms).order().orderId();
+    }
+}
