@@ -11,21 +11,31 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * A drill removes what it created, and nothing else. The two containers of this test only sleep. They have a project of
- * their own and no ports, so it does not matter whether the ones of compose.yaml run.
+ * A drill removes what it created and ends what it started, and nothing else. The two containers of this test only
+ * sleep. They have a project of their own and no ports, so it does not matter whether the ones of compose.yaml run.
+ * With a busy disk, Docker needs up to 8 seconds for one command. So only a start that hangs gets a short limit.
  */
-@Timeout(120)
+@Timeout(600)
+@ExtendWith(OutputCaptureExtension.class)
 class InfrastructureCleanupDrill {
 
-    private static final Duration LIMIT = Duration.ofSeconds(5);
+    private static final Duration LIMIT = Duration.ofMinutes(2);
+    private static final Duration TOO_SHORT = Duration.ofSeconds(5);
     private static final String PROJECT = "mini-exchange-cleanup";
+
+    /** Compose recognises its containers by these labels. */
+    private static final String LABEL = "com.docker.compose.";
 
     /** Compose creates the first container at once. For the second one it waits for the script. */
     private static final String FILE = """
@@ -42,58 +52,86 @@ class InfrastructureCleanupDrill {
                 provider:
                   type: %s
             """;
+
+    /** It goes on without an error when its sleep is killed. */
     private static final String SCRIPT = """
             #!/bin/sh
             case "$*" in *" up "*) "${0%%/*}/sleep" %d ;; esac
+            exit 0
             """;
+    private static final Duration HANGS = Duration.ofMinutes(5);
 
     @TempDir
     private Path folder;
 
     @AfterEach
     void removeEverything() throws Exception {
-        commands().forEach(ProcessHandle::destroyForcibly);
-        docker("compose", "--file", folder.resolve("compose.yaml").toString(), "down", "--volumes");
+        commands("").forEach(ProcessHandle::destroyForcibly);
+        for (String container : containers()) {
+            docker("rm", "--force", "--volumes", container);
+        }
+        docker("compose", "--project-name", PROJECT, "down");
+        Files.deleteIfExists(folder.resolve("sleep"));
     }
 
     @Test
     void should_leave_no_container_and_no_command_when_the_start_takes_too_long() throws Exception {
-        Path file = writeFileThatNeeds(Duration.ofSeconds(60));
+        Path file = writeFile(HANGS);
 
-        assertThatThrownBy(() -> new Infrastructure(file, LIMIT)).isInstanceOf(IllegalStateException.class)
+        assertThatThrownBy(() -> new Infrastructure(file, TOO_SHORT)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("up, --detach, --wait");
 
         assertThat(containers()).as("containers").isEmpty();
-        assertThat(commands()).as("commands that still run").isEmpty();
+        assertThat(commands("")).as("commands that still run").isEmpty();
     }
 
-    /** The start goes on without the JVM. After the removal, it would create the second container. */
+    /** Without the JVM, the start would go on. When its sleep ends, it would create the second container. */
     @Test
     void should_leave_no_container_when_the_drill_is_killed_during_the_start() throws Exception {
-        Path file = writeFileThatNeeds(Duration.ofSeconds(4));
-        Process drill = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
-                System.getProperty("java.class.path"), Starter.class.getName(), file.toString())
-                .redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
-        await("the first container").atMost(Duration.ofSeconds(30)).until(() -> containers().size() == 1);
+        killDrillDuringTheStart(writeFile(HANGS));
 
-        drill.destroyForcibly();
-
-        await("the end of all commands").atMost(Duration.ofSeconds(30)).until(() -> commands().isEmpty());
+        await("the removal").atMost(LIMIT).until(() -> containers().isEmpty());
+        commands("/sleep").forEach(ProcessHandle::destroyForcibly);
+        await("the end of all commands").atMost(LIMIT).until(() -> commands("").isEmpty());
         assertThat(containers()).isEmpty();
     }
 
-    /** The JVM of a drill that has not got further than its first line. */
-    static class Starter {
+    /** Docker finishes a request also when the command that sent it is dead. Here this test creates the container. */
+    @Test
+    void should_also_remove_a_container_that_comes_after_the_start_was_ended() throws Exception {
+        killDrillDuringTheStart(writeFile(HANGS));
+        await("the end of the start").atMost(LIMIT).until(() -> commands(" up ").isEmpty());
 
-        public static void main(String[] file) throws Exception {
-            new Infrastructure(Path.of(file[0]), Duration.ofMinutes(1));
-        }
+        docker("create", "--label", LABEL + "project=" + PROJECT, "--label", LABEL + "service=kafka",
+                "--label", LABEL + "oneoff=False", "--label", LABEL + "config-hash=late", "postgres:16.16");
+
+        await("the end of all commands").atMost(LIMIT).until(() -> commands("").isEmpty());
+        assertThat(containers()).isEmpty();
+    }
+
+    @Test
+    void should_leave_no_file_when_the_drill_is_killed_during_the_start() throws Exception {
+        killDrillDuringTheStart(writeFile(HANGS));
+
+        assertThat(folder.resolve("temp")).isEmptyDirectory();
+    }
+
+    @Test
+    void should_not_end_the_same_command_of_somebody_else() throws Exception {
+        Path file = writeFile(HANGS);
+        Process other = new ProcessBuilder("docker", "compose", "--file", file.toString(), "up", "--detach", "--wait")
+                .redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
+        await("the other start").atMost(LIMIT).until(() -> commands("/sleep").size() == 1);
+
+        assertThatThrownBy(() -> new Infrastructure(file, TOO_SHORT)).isInstanceOf(IllegalStateException.class);
+
+        assertThat(other.isAlive()).isTrue();
     }
 
     /** Its data can be the only trace of an error. */
     @Test
     void should_keep_a_container_that_was_stopped_when_the_drill_began() throws Exception {
-        Path file = writeFileThatNeeds(Duration.ZERO);
+        Path file = writeFile(Duration.ZERO);
         docker("compose", "--file", file.toString(), "up", "--detach", "postgres");
         docker("compose", "--file", file.toString(), "stop");
         List<String> stopped = containers();
@@ -104,23 +142,56 @@ class InfrastructureCleanupDrill {
         assertThat(containers()).isEqualTo(stopped);
     }
 
-    private Path writeFileThatNeeds(Duration time) throws IOException {
+    /** No start is possible with this file. So the line cannot come after it. */
+    @Test
+    void should_say_before_the_start_what_it_waits_for_and_how_long(CapturedOutput output) throws Exception {
+        Path file = Files.writeString(folder.resolve("compose.yaml"), "services: none");
+
+        assertThatThrownBy(() -> new Infrastructure(file, LIMIT)).isInstanceOf(IllegalStateException.class);
+
+        assertThat(output).contains("PostgreSQL and Kafka of " + file + " are healthy, at most 120 seconds");
+    }
+
+    /** The JVM of a drill that has not got further than its first line. */
+    static class Starter {
+
+        public static void main(String[] file) throws Exception {
+            new Infrastructure(Path.of(file[0]), LIMIT);
+        }
+    }
+
+    private void killDrillDuringTheStart(Path file) throws Exception {
+        Files.createDirectory(folder.resolve("temp"));
+        Process drill = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Djava.io.tmpdir=" + folder.resolve("temp"), "-cp", System.getProperty("java.class.path"),
+                Starter.class.getName(), file.toString())
+                .redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
+        await("the first container").atMost(LIMIT).until(() -> containers().size() == 1);
+        drill.destroyForcibly().waitFor();
+    }
+
+    private Path writeFile(Duration sleep) throws IOException {
         Files.createSymbolicLink(folder.resolve("sleep"), Path.of("/bin/sleep"));
-        Path script = Files.writeString(folder.resolve("slow.sh"), SCRIPT.formatted(time.toSeconds()));
+        Path script = Files.writeString(folder.resolve("slow.sh"), SCRIPT.formatted(sleep.toSeconds()));
         assertThat(script.toFile().setExecutable(true)).isTrue();
         return Files.writeString(folder.resolve("compose.yaml"), FILE.formatted(PROJECT, script));
     }
 
     /** The ids, also of containers that do not run. */
     private static List<String> containers() throws Exception {
-        return docker("ps", "--all", "--quiet", "--filter", "label=com.docker.compose.project=" + PROJECT);
+        return docker("ps", "--all", "--quiet", "--filter", "label=" + LABEL + "project=" + PROJECT);
     }
 
-    /** Every process with a file of this test: docker, its child compose, the script, and the sleep of the script. */
-    private List<ProcessHandle> commands() {
-        return ProcessHandle.allProcesses().filter(process -> Stream.concat(process.info().command().stream(),
-                        process.info().arguments().stream().flatMap(Stream::of))
-                .anyMatch(word -> word.contains(folder.toString()))).toList();
+    /**
+     * Every process with a file of this test and with the given text: docker, its child compose, the script, the sleep
+     * of the script, and the shell that removes the containers.
+     */
+    private List<ProcessHandle> commands(String text) {
+        return ProcessHandle.allProcesses().filter(process -> {
+            String line = Stream.concat(process.info().command().stream(),
+                    process.info().arguments().stream().flatMap(Stream::of)).collect(Collectors.joining(" "));
+            return line.contains(folder.toString()) && line.contains(text);
+        }).toList();
     }
 
     private static List<String> docker(String... arguments) throws Exception {
