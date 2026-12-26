@@ -9,14 +9,20 @@ import java.util.stream.Stream;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** Runs the ten queries of audit.sql, section 6.1. */
+/**
+ * Runs the ten queries of audit.sql, section 6.1, in one read-only transaction. A caller that has a transaction already
+ * gets the audit inside of it, so a test can plant an error and roll it back. The two objects must use one DataSource.
+ */
 public class AuditRunner {
 
     private static final List<String> IDS = List.of("I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9", "I10");
     private static final Pattern START_OF_A_QUERY = Pattern.compile("^(?=-- I)", Pattern.MULTILINE);
 
     private final JdbcOperations jdbc;
+    private final TransactionTemplate snapshot;
     private final List<Query> queries;
 
     public AuditRunner(JdbcOperations jdbc, PlatformTransactionManager transactions) {
@@ -25,12 +31,15 @@ public class AuditRunner {
 
     AuditRunner(JdbcOperations jdbc, PlatformTransactionManager transactions, String file) {
         this.jdbc = jdbc;
+        this.snapshot = new TransactionTemplate(transactions);
+        this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.snapshot.setReadOnly(true);
         this.queries = cut(file);
     }
 
     /** Correct data gives an empty list. */
     public List<AuditFinding> audit() {
-        return queries.stream().flatMap(this::findings).toList();
+        return snapshot.execute(status -> queries.stream().flatMap(this::findings).toList());
     }
 
     private Stream<AuditFinding> findings(Query query) {
