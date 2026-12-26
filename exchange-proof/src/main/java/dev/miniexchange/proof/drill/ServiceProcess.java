@@ -1,27 +1,87 @@
 package dev.miniexchange.proof.drill;
 
 import dev.miniexchange.proof.drill.CrashAspect.Point;
+import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
-/** The service as its own Java process, section 6.3. */
+/** The service as its own Java process, section 6.3. It ends at the latest when the JVM of the drill ends. */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ServiceProcess implements AutoCloseable {
 
-    /** Returns at once. The settings go on top of application.yaml. */
+    private static final String JAVA = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    private static final Duration START_LIMIT = Duration.ofSeconds(60);
+    private static final Duration TICK = Duration.ofMillis(100);
+
+    private final Process process;
+    private final Path log;
+
+    /** Returns at once. The settings go on top of application.yaml, for example --exchange.sweeper.tick=2s. */
     public static ServiceProcess start(Path log, String... settings) throws IOException {
-        return new ServiceProcess();
+        List<String> command = new ArrayList<>(List.of(
+                JAVA, "-Xmx512m", "-cp", classPathWithoutTests(), DrillApplication.class.getName()));
+        command.addAll(List.of(settings));
+        return new ServiceProcess(new ProcessBuilder(command)
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start(), log);
+    }
+
+    /** The scan of the service would also find the components of the tests, for example ExchangeSteps. */
+    private static String classPathWithoutTests() {
+        return Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+                .filter(entry -> !entry.matches(".*(test-classes/?|-tests\\.jar)"))
+                .collect(Collectors.joining(File.pathSeparator));
     }
 
     public void awaitReady() throws IOException, InterruptedException {
+        long start = System.nanoTime();
+        while (find(DrillApplication.READY).isEmpty()) {
+            if (diesWithin(TICK) || System.nanoTime() - start > START_LIMIT.toNanos()) {
+                throw new IllegalStateException("The service is not ready: " + this);
+            }
+        }
     }
 
-    /** Returns what the crash point says about the call that died. */
+    /** Returns what the crash point says about the call that died. Any other end is an error, and so is no end. */
     public String awaitCrash(Point point, Duration limit) throws IOException, InterruptedException {
-        return "";
+        boolean dead = diesWithin(limit);
+        Optional<String> call = find(CrashAspect.sign(point));
+        if (!dead || process.exitValue() != CrashAspect.EXIT_CODE || call.isEmpty()) {
+            throw new IllegalStateException("No crash at " + point + ": " + this);
+        }
+        return call.get();
+    }
+
+    /** Waits for the end of the service, at most for the given time. */
+    boolean diesWithin(Duration time) throws InterruptedException {
+        return process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    /** The rest of the first line in the log that has this text. */
+    private Optional<String> find(String text) throws IOException {
+        // Every byte is a character here. So a line that is only half written is no error.
+        return Files.readString(log, StandardCharsets.ISO_8859_1).lines().filter(line -> line.contains(text))
+                .map(line -> line.substring(line.indexOf(text) + text.length())).findFirst();
+    }
+
+    /** A kill -9. */
+    @Override
+    public void close() throws InterruptedException {
+        process.destroyForcibly().waitFor();
     }
 
     @Override
-    public void close() throws InterruptedException {
+    public String toString() {
+        return (process.isAlive() ? "it runs" : "exit code " + process.exitValue()) + ", see " + log;
     }
 }
