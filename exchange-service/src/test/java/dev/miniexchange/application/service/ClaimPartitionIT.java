@@ -12,6 +12,7 @@ import dev.miniexchange.application.port.in.SettleBatchCommand;
 import dev.miniexchange.application.port.in.SettleBatchUseCase;
 import dev.miniexchange.application.port.out.EnginePartitionPort;
 import dev.miniexchange.application.port.out.PostLedgerPort;
+import dev.miniexchange.domain.exception.PartitionFencedException;
 import dev.miniexchange.domain.ledger.Deposit;
 import dev.miniexchange.domain.ledger.Postings;
 import dev.miniexchange.domain.matching.LiveOrder;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,6 +107,29 @@ class ClaimPartitionIT extends IntegrationTest {
                 String.class)).containsExactly("2 " + sell.orderId() + " 40", "3 " + sell.orderId() + " 60");
     }
 
+    /** The other direction. The claim has raised the epoch, but it commits only when the batch waits for it. */
+    @RepeatedTest(50)
+    void should_refuse_the_batch_when_it_waited_for_a_claim() {
+        OrderCommand sell = place(BOB_SELLS);
+        List<String> before = stored();
+        CyclicBarrier partitionIsClaimed = new CyclicBarrier(2);
+        CompletableFuture<BatchOutcome> waiting = CompletableFuture.supplyAsync(() -> {
+            meet(partitionIsClaimed);
+            return settle(5, engineWith(List.of()), sell);
+        });
+
+        transaction.executeWithoutResult(runningClaim -> {
+            claimPartition.execute(0);
+            meet(partitionIsClaimed);
+            assertThatItWaitsForThisTransaction(waiting);
+        });
+
+        assertThat(waiting).failsWithin(Duration.ofSeconds(5)).withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(PartitionFencedException.class);
+        assertThat(stored()).isEqualTo(before);
+        assertThat(epochs()).containsExactly(6L, 6L, 7L, 8L);
+    }
+
     /** One transaction for both steps. Otherwise a claim that failed would still stop the engine of the partition. */
     @Test
     void should_keep_the_old_epoch_when_live_orders_cannot_be_loaded() {
@@ -131,6 +156,20 @@ class ClaimPartitionIT extends IntegrationTest {
         return jdbc.queryForList("SELECT epoch FROM engine_partition ORDER BY partition_id", Long.class);
     }
 
+    /** Every row that a batch can write, without the epoch. */
+    private List<String> stored() {
+        return jdbc.queryForList("""
+                SELECT 'last_seq ' || partition_id || ' ' || last_seq FROM engine_partition
+                UNION ALL SELECT 'processed_event ' || p FROM processed_event p
+                UNION ALL SELECT 'orders ' || o FROM orders o
+                UNION ALL SELECT 'trade ' || t FROM trade t
+                UNION ALL SELECT 'ledger_txn ' || l FROM ledger_txn l
+                UNION ALL SELECT 'ledger_entry ' || e FROM ledger_entry e
+                UNION ALL SELECT 'balance ' || b FROM balance b
+                ORDER BY 1
+                """, String.class);
+    }
+
     private OrderCommand place(OrderTerms terms) {
         long orderId = jdbc.queryForObject("""
                 INSERT INTO orders (client_order_id, account_id, symbol, side, limit_price, quantity, accepted_at)
@@ -143,13 +182,13 @@ class ClaimPartitionIT extends IntegrationTest {
     }
 
     /** Awaitility asks in a thread of its own, so on a connection outside of this transaction. */
-    private void assertThatItWaitsForThisTransaction(CompletableFuture<?> claim) {
-        Integer batch = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+    private void assertThatItWaitsForThisTransaction(CompletableFuture<?> other) {
+        Integer thisOne = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
         await().atMost(Duration.ofSeconds(5)).pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(5))
-                .until(() -> claim.isDone() || jdbc.queryForObject("""
+                .until(() -> other.isDone() || jdbc.queryForObject("""
                         SELECT count(*) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))
-                        """, Long.class, batch) == 1);
-        assertThat(claim).as("the claim while the batch runs").isNotDone();
+                        """, Long.class, thisOne) == 1);
+        assertThat(other).as("the other transaction while this one runs").isNotDone();
     }
 
     private static void meet(CyclicBarrier barrier) {
