@@ -37,11 +37,13 @@ public final class Infrastructure implements AutoCloseable {
 
     /**
      * Removes the given services when its input ends. The input is a pipe from this JVM, so this also happens after a
-     * kill of the JVM. Without names, Docker would remove all services, so then it does nothing.
+     * kill of the JVM. Then the start can still be under way, and it would create containers after the removal. Without
+     * names, Docker would remove all services, so then it does nothing.
      */
     private static final String REMOVE_AT_THE_END = """
             trap '' INT TERM HUP
             cat
+            pkill -KILL -f "compose --file $0 up"
             [ $# -eq 0 ] || docker compose --file "$0" down --volumes "$@"
             """;
 
