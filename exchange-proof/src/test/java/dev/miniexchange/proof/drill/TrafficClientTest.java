@@ -102,6 +102,8 @@ class TrafficClientTest {
                 Arguments.of("201 without a body", answer(201, "")),
                 Arguments.of("201 with half an order", answer(201, ORDER.substring(0, 90))),
                 Arguments.of("201 without an order id", answer(201, ORDER.replace("orderId", "id"))),
+                Arguments.of("201 with the order id null", answer(201, ORDER.replace("Id\": 123", "Id\": null"))),
+                Arguments.of("201 with text after the order", answer(201, ORDER + " }")),
                 Arguments.of("201 with nothing", answer(201, "null")),
                 Arguments.of("404 that is not from the exchange", answer(404, "<html>Not Found</html>")),
                 Arguments.of("404 from Spring", answer(404, "{ \"status\": 404, \"error\": \"Not Found\" }")));
