@@ -31,16 +31,19 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.scheduling.config.FixedDelayTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.test.annotation.DirtiesContext;
 
 class OutboxRelaySchedulerTest {
 
-    /** What one tick does. A full batch has 500 commands. */
+    /** What one tick does. A full batch has 500 commands. Each relay ends with an error, so that no loop is endless. */
     @Nested
     @ExtendWith(MockitoExtension.class)
     class Tick {
 
         @Mock
         private RelayOutboxUseCase relay;
+
+        private final Error oneRunTooMany = new AssertionError("One run too many");
 
         private final MeterRegistry meters = new SimpleMeterRegistry();
 
@@ -54,7 +57,7 @@ class OutboxRelaySchedulerTest {
 
         @Test
         void should_run_again_at_once_when_batch_was_full() {
-            when(relay.execute()).thenReturn(500, 500, 3);
+            when(relay.execute()).thenReturn(500, 500, 3).thenThrow(oneRunTooMany);
 
             scheduler.sendCommands();
 
@@ -64,7 +67,7 @@ class OutboxRelaySchedulerTest {
         @ParameterizedTest
         @ValueSource(ints = {0, 1, 499})
         void should_stop_when_batch_was_not_full(int commands) {
-            when(relay.execute()).thenReturn(commands);
+            when(relay.execute()).thenReturn(commands).thenThrow(oneRunTooMany);
 
             scheduler.sendCommands();
 
@@ -73,7 +76,7 @@ class OutboxRelaySchedulerTest {
 
         @Test
         void should_count_every_command_when_batches_were_sent() {
-            when(relay.execute()).thenReturn(500, 3);
+            when(relay.execute()).thenReturn(500, 3).thenThrow(oneRunTooMany);
 
             scheduler.sendCommands();
 
@@ -91,12 +94,13 @@ class OutboxRelaySchedulerTest {
         }
     }
 
-    /** The timer of Spring with the real application.yaml. It needs no database and no Kafka. */
+    /** The timer of Spring with the real application.yaml. It stops after this class, and it needs no database. */
     @Nested
     @SpringBootTest(classes = {ExchangeConfig.class, OutboxRelayScheduler.class, SimpleMeterRegistry.class,
         FirstRunFails.class}, webEnvironment = WebEnvironment.NONE)
     @ImportAutoConfiguration(TaskSchedulingAutoConfiguration.class)
     @ExtendWith(OutputCaptureExtension.class)
+    @DirtiesContext
     class Timer {
 
         @Autowired
@@ -124,13 +128,15 @@ class OutboxRelaySchedulerTest {
         }
     }
 
+    /** The timer runs for about two seconds, so only a loop without an end comes to so many runs. */
     static class FirstRunFails implements RelayOutboxUseCase {
 
         private final AtomicInteger runs = new AtomicInteger();
 
         @Override
         public int execute() {
-            if (runs.incrementAndGet() == 1) {
+            int run = runs.incrementAndGet();
+            if (run == 1 || run > 100_000) {
                 throw new IllegalStateException("planted");
             }
             return 0;
