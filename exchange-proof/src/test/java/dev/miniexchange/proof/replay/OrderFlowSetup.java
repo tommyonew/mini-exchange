@@ -37,8 +37,8 @@ import org.springframework.test.context.TestPropertySource;
  * stand still, while the base class empties the tables. After the class, its service is closed. So its timers and its
  * consumer never touch the data of another class.
  *
- * <p>The clock stands still. So no command ever gets old enough for the sweeper. This is wanted: without a crash no
- * command may get lost, and one that does stays pending, so awaitDrained fails instead of hiding it.
+ * <p>The clock stands still until a test moves it. So the sweeper runs, but no command gets old enough for it. This is
+ * wanted: without a crash no command may get lost. A lost one stays pending, and awaitDrained fails.
  */
 @TestPropertySource(properties = {
     "exchange.relay.tick=10ms", "exchange.sweeper.tick=1s", "exchange.backlog.tick=1s"})
