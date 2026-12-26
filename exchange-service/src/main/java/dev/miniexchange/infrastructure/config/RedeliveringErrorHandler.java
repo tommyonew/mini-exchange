@@ -26,6 +26,8 @@ class RedeliveringErrorHandler extends DefaultErrorHandler {
             done = true;
         } finally {
             if (!done) {
+                // The Kafka client leaves an interrupt on the thread. Every later acknowledgment would fail on it.
+                Thread.interrupted();
                 goBack(batch, consumer);
             }
         }
