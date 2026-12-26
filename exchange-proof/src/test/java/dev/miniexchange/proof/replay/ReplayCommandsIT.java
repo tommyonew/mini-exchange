@@ -103,17 +103,34 @@ class ReplayCommandsIT extends ReplayCheckSetup {
                 processed(0, 0, "ALFA", cancelledSell, payload.replace(right, wrong))));
     }
 
-    /** The engine refuses an order that is in its book already. The replay must report the error and not fail. */
+    /**
+     * The engine refuses an order that is in its book already. The replay must report that and not fail. It never
+     * places the cancelled order, so the cancel comes too early for it.
+     */
     @Test
-    void should_report_the_second_command_when_two_commands_place_the_same_order() {
+    void should_skip_the_second_command_when_two_commands_place_the_same_order() {
         change("UPDATE outbox SET payload = (SELECT payload FROM outbox WHERE event_id = ?) WHERE event_id = ?",
                 "PLACE:" + partlyFilledBuy, "PLACE:" + cancelledSell);
 
         assertThatCode(replay::replay).doesNotThrowAnyException();
         assertThat(replay.replay()).extracting(Difference::subject, Difference::replayed).containsExactlyInAnyOrder(
-                tuple("command PLACE:" + cancelledSell, SKIPPED),
+                tuple("command PLACE:" + cancelledSell, SKIPPED), tuple("command CANCEL:" + cancelledSell, SKIPPED),
                 tuple("order " + cancelledSell, "OrderChange[orderId=" + cancelledSell
                         + ", status=ACCEPTED, filledQuantity=0, seq=0]"));
+    }
+
+    /** Now the wrong command comes first. The partly filled buy is missing, so nobody buys what Bob sells later. */
+    @Test
+    void should_skip_the_command_of_an_order_when_another_command_has_placed_it_before() {
+        change("UPDATE outbox SET payload = (SELECT payload FROM outbox WHERE event_id = ?) WHERE event_id = ?",
+                "PLACE:" + cancelledSell, "PLACE:" + partlyFilledBuy);
+
+        assertThatCode(replay::replay).doesNotThrowAnyException();
+        assertThat(replay.replay()).contains(new Difference("command PLACE:" + cancelledSell, SKIPPED,
+                processed(0, 0, "ALFA", cancelledSell, placePayload(cancelledSell, 9_500))));
+        assertThat(replay.replay()).extracting(Difference::subject).containsExactlyInAnyOrder(
+                "command PLACE:" + partlyFilledBuy, "command PLACE:" + cancelledSell, "order " + partlyFilledBuy,
+                "order " + sellBelowTheBuy, "order " + cancelledSell, "trade 0:5:1");
     }
 
     /**
