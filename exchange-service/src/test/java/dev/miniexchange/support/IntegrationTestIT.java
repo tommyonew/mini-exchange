@@ -9,9 +9,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.AdminClient;
+import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -37,7 +42,7 @@ class IntegrationTestIT extends IntegrationTest {
     private Clock clockOfTheService;
 
     @Autowired
-    private KafkaTemplate<?, ?> kafka;
+    private KafkaTemplate<String, String> kafka;
 
     @Autowired
     private KafkaAdmin kafkaAdmin;
@@ -106,6 +111,21 @@ class IntegrationTestIT extends IntegrationTest {
         assertThat(jdbc.queryForList("SELECT epoch + last_seq FROM engine_partition", Long.class)).containsOnly(0L);
     }
 
+    /** The second reset finds an empty topic. */
+    @Test
+    void should_empty_the_topic_when_a_test_begins() throws Exception {
+        for (int partition : List.of(0, 1, 1, 2, 3)) {
+            kafka.send("order-command", partition, "ALFA", "{}").get(5, TimeUnit.SECONDS);
+        }
+        assertThat(messagesOfEachPartition()).containsExactly(1L, 2L, 1L, 1L);
+
+        reset();
+        assertThat(messagesOfEachPartition()).containsExactly(0L, 0L, 0L, 0L);
+
+        reset();
+        assertThat(messagesOfEachPartition()).containsExactly(0L, 0L, 0L, 0L);
+    }
+
     @Test
     void should_never_give_an_order_id_twice_when_tables_were_emptied() {
         long idBefore = placeOrder();
@@ -113,6 +133,22 @@ class IntegrationTestIT extends IntegrationTest {
         reset();
 
         assertThat(placeOrder()).isGreaterThan(idBefore);
+    }
+
+    private List<Long> messagesOfEachPartition() throws Exception {
+        try (AdminClient admin = AdminClient.create(kafkaAdmin.getConfigurationProperties())) {
+            List<Long> first = offsets(admin, OffsetSpec.earliest());
+            List<Long> next = offsets(admin, OffsetSpec.latest());
+            return IntStream.range(0, 4).mapToObj(partition -> next.get(partition) - first.get(partition)).toList();
+        }
+    }
+
+    private static List<Long> offsets(AdminClient admin, OffsetSpec which) throws Exception {
+        Map<TopicPartition, ListOffsetsResultInfo> offsets = admin.listOffsets(IntStream.range(0, 4).boxed()
+                .collect(Collectors.toMap(partition -> new TopicPartition("order-command", partition),
+                        partition -> which))).all().get();
+        return IntStream.range(0, 4)
+                .mapToObj(partition -> offsets.get(new TopicPartition("order-command", partition)).offset()).toList();
     }
 
     private long placeOrder() {
