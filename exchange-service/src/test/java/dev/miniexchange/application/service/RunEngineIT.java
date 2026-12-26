@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doAnswer;
 
 import dev.miniexchange.application.port.in.BatchOutcome;
 import dev.miniexchange.application.port.in.ClaimPartitionUseCase;
+import dev.miniexchange.application.port.in.RunEngineUseCase;
 import dev.miniexchange.application.port.in.SettleBatchUseCase;
 import dev.miniexchange.application.port.out.EnginePartitionPort;
 import dev.miniexchange.domain.exception.PartitionFencedException;
@@ -44,6 +45,8 @@ class RunEngineIT extends IntegrationTest {
 
     private static final long ALICE = 7;
     private static final long BOB = 8;
+    private static final OrderCommand UNKNOWN_SELL =
+            new OrderCommand.Place("PLACE:0", 0, new OrderTerms(BOB, "ALFA", Side.SELL, 8_900, 100));
     private static final BatchOutcome ONE_RESTS = new BatchOutcome(1, 0, 0, 0);
     private static final BatchOutcome ONE_TRADES = new BatchOutcome(1, 1, 0, 0);
 
@@ -52,6 +55,9 @@ class RunEngineIT extends IntegrationTest {
 
     @Autowired
     private SettleBatchUseCase settleBatch;
+
+    @Autowired
+    private RunEngineUseCase engineOfSpring;
 
     @Autowired
     private ExchangeSteps steps;
@@ -77,8 +83,7 @@ class RunEngineIT extends IntegrationTest {
     void should_trade_correctly_when_engine_was_rebuilt_between_two_orders() {
         OrderCommand sell = place(BOB, Side.SELL, 9_000, 100);
         assertThatItSettles(List.of(sell), ONE_RESTS);
-        OrderCommand unknown = new OrderCommand.Place("PLACE:0", 0, new OrderTerms(BOB, "ALFA", Side.SELL, 8_900, 100));
-        assertThatThrownBy(() -> runEngine.execute(0, List.of(unknown)))
+        assertThatThrownBy(() -> runEngine.execute(0, List.of(UNKNOWN_SELL)))
                 .isInstanceOf(IncorrectUpdateSemanticsDataAccessException.class);
 
         OrderCommand buy = place(ALICE, Side.BUY, 9_100, 40);
@@ -169,6 +174,19 @@ class RunEngineIT extends IntegrationTest {
                 .containsExactlyInAnyOrder(new BatchOutcome(2, 1, 0, 0), new BatchOutcome(0, 0, 2, 0));
         assertThat(partition()).isEqualTo("epoch 1, last number 2");
         assertThat(balances()).contains("7 ALFA 40 0", "7 IDR 640000 0", "8 ALFA 0 60", "8 IDR 360000 0");
+    }
+
+    /** Trap T3, with the bean of Spring. The first call fails too, so that the bean has no engine of another test. */
+    @Test
+    void should_keep_the_claim_when_the_batch_is_rolled_back() {
+        assertThatThrownBy(() -> engineOfSpring.execute(0, List.of(UNKNOWN_SELL)));
+        jdbc.update("UPDATE engine_partition SET epoch = 40");
+
+        assertThatThrownBy(() -> engineOfSpring.execute(0, List.of(UNKNOWN_SELL)))
+                .isInstanceOf(IncorrectUpdateSemanticsDataAccessException.class);
+
+        assertThat(partition()).isEqualTo("epoch 41, last number 0");
+        assertThat(processedEvents()).isEmpty();
     }
 
     /** Only partitions 0 to 3 exist. The commands must not get lost, so they are not skipped. */
