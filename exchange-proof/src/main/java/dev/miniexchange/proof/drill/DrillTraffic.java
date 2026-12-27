@@ -33,6 +33,10 @@ final class DrillTraffic {
                 .mapToObj(number -> new OrderGenerator(seed, number)).toList());
     }
 
+    /** Only for the clients that were started last. */
+    void hold(boolean held) {
+    }
+
     /** Ends all clients, also when some have failed. It throws the first error, with the later ones as suppressed. */
     void pause() throws ExecutionException, InterruptedException {
         closeAll(groups);
