@@ -9,7 +9,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** The times come from a round of P4 that ran without the epoch check. Epoch 3 began at 20:32:23.855. */
+/** The times of the engines come from a round of P4 that ran without the epoch check. */
 class EpochProofsTest {
 
     private static final List<Engine> ENGINES = List.of(
