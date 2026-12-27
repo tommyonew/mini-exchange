@@ -3,6 +3,7 @@ package dev.miniexchange.proof.drill;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -116,7 +117,7 @@ final class ServiceLog {
                 entries.add(new Entry(last.time(), last.thread(), last.text() + System.lineSeparator() + line));
             }
         }
-        return entries.stream().filter(entry -> !entry.time().toInstant().isBefore(begin)).toList();
+        return entries.stream().filter(entry -> !isBefore(entry.time(), begin)).toList();
     }
 
     List<Engine> findEngines() throws IOException {
@@ -137,20 +138,25 @@ final class ServiceLog {
 
     /** The orders that the service wanted to store since this time. The commit comes after the line in the log. */
     List<Long> findOrders(Instant begin) throws IOException {
-        return service.findLines(" is accepted: ").stream().filter(line -> !timeOf(line).toInstant().isBefore(begin))
+        return service.findLines(" is accepted: ").stream().filter(line -> !isBefore(timeOf(line), begin))
                 .flatMap(line -> ORDER.matcher(line).results().map(order -> Long.valueOf(order.group(1)))).toList();
     }
 
     long count(String text, Instant begin) throws IOException {
-        return findTimes(text).stream().filter(time -> !time.toInstant().isBefore(begin)).count();
+        return findTimes(text).stream().filter(time -> !isBefore(time, begin)).count();
     }
 
     long countEntriesBetween(Instant begin, Instant end) throws IOException {
-        return findEntriesSince(begin).stream().filter(entry -> entry.time().toInstant().isBefore(end)).count();
+        return findEntriesSince(begin).stream().filter(entry -> isBefore(entry.time(), end)).count();
     }
 
     List<OffsetDateTime> findTimes(String text) throws IOException {
         return service.findLines(text).stream().map(ServiceLog::timeOf).toList();
+    }
+
+    /** The log cuts its times to milliseconds. So an entry of the same millisecond can look too old. */
+    private static boolean isBefore(OffsetDateTime time, Instant moment) {
+        return time.toInstant().isBefore(moment.truncatedTo(ChronoUnit.MILLIS));
     }
 
     private static OffsetDateTime timeOf(String line) {
