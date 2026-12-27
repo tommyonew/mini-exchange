@@ -23,10 +23,14 @@ final class DrillReport {
 
     DrillReport(Path reports, String drill, long seed) throws IOException {
         name = drill + ", seed " + seed;
-        String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        folder = reports.resolve(time + "-" + drill + "-seed" + seed);
+        folder = reports.resolve(timeNow() + "-" + drill + "-seed" + seed);
         Files.createDirectories(folder);
         write();
+    }
+
+    /** The names of the reports begin with it. */
+    static String timeNow() {
+        return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
     }
 
     /** A claim that does not hold makes the round red. */

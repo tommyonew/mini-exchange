@@ -3,6 +3,7 @@ package dev.miniexchange.proof.drill;
 import dev.miniexchange.api.DepositRequest;
 import java.nio.file.Path;
 import java.util.List;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.TestInstance;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** The containers for the rounds of one class, and the frame of a round. A drill adds its failure and its proofs. */
+@Slf4j
 @TestInstance(Lifecycle.PER_CLASS)
 abstract class DrillSetup {
 
@@ -47,7 +49,12 @@ abstract class DrillSetup {
     @AfterAll
     final void stopInfrastructure() throws Exception {
         if (infrastructure != null) {
-            infrastructure.close();
+            try {
+                summary.lines().forEach(log::info);
+                summary.write(reports);
+            } finally {
+                infrastructure.close();
+            }
         }
     }
 
@@ -56,6 +63,8 @@ abstract class DrillSetup {
         DrillRound round = new DrillRound(reports, drill, seed, infrastructure);
         try (round) {
             playAll(steps, round);
+        } finally {
+            summary.add(drill, seed, round.isGreen());
         }
         return round;
     }

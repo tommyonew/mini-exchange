@@ -219,6 +219,10 @@ public final class DrillRound implements AutoCloseable {
         report.endedEarly(reason);
     }
 
+    boolean isGreen() {
+        return report.isGreen();
+    }
+
     ClientJournal journal() {
         return journal;
     }

@@ -15,7 +15,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Random;
-import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -35,10 +34,10 @@ class CrashPointDrill extends DrillSetup {
     private static final Stored STORED = new Stored(new OrderResponse(950, 3, "s1-c2-100", "ALFA", OrderSide.BUY, 9100,
             100, 0, "ACCEPTED", Instant.parse("2026-12-25T03:00:00Z"), null));
 
-    /** One round for each point, or ten with -Ddrill.mode=full. The seeds are the numbers of the rounds. */
+    /** One round for each point, or ten in the full mode. */
     static Stream<Arguments> rounds() {
-        return LongStream.rangeClosed(1, "full".equals(System.getProperty("drill.mode")) ? 10 : 1).boxed()
-                .flatMap(seed -> Stream.of(Point.values()).map(point -> Arguments.of(point, seed)));
+        return DrillMode.seeds(1, 10).flatMap(seed ->
+                Stream.of(Point.values()).map(point -> Arguments.of(point, seed)));
     }
 
     /**
