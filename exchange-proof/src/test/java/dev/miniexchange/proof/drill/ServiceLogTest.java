@@ -100,6 +100,16 @@ class ServiceLogTest {
         assertThat(entries.findRefusals(PAUSED)).containsOnlyKeys(0);
     }
 
+    /** The log cuts its times to milliseconds. So an entry can look a bit older than the wake-up that it came after. */
+    @Test
+    void should_count_the_millisecond_of_the_wake_up_as_after_it() throws Exception {
+        Instant woken = Instant.parse("2026-12-27T20:20:06.100400Z");
+        Files.writeString(log, FENCED.formatted("06.100"));
+
+        assertThat(entries.findRefusals(woken)).containsOnlyKeys(0);
+        assertThat(entries.countEntriesBetween(PAUSED, woken)).isZero();
+    }
+
     /** Here the timeout hit a request of a client, or an older batch, and nobody knows why the batch failed. */
     @Test
     void should_not_take_another_error_for_a_refusal() throws Exception {
