@@ -119,12 +119,17 @@ public final class DrillRound implements AutoCloseable {
 
     /** Steps 2 and 3: gives the accounts their cash and shares, and starts the clients. */
     public void startTraffic() throws IOException, InterruptedException {
+        deposit(OrderGenerator.deposits());
+        client.start(IntStream.range(0, CLIENTS).mapToObj(number -> new OrderGenerator(seed, number)).toList());
+    }
+
+    /** A drill can give more than the usual cash and shares, before it starts the traffic. */
+    public void deposit(List<DepositRequest> deposits) throws IOException, InterruptedException {
         lastService().awaitReady();
         RestClient http = RestClient.create(lastService().address().toString());
-        for (DepositRequest deposit : OrderGenerator.deposits()) {
+        for (DepositRequest deposit : deposits) {
             waitUntil(deposit, () -> isStored(http, deposit));
         }
-        client.start(IntStream.range(0, CLIENTS).mapToObj(number -> new OrderGenerator(seed, number)).toList());
     }
 
     /** After a 500 nobody knows what is stored. So the same deposit goes out again, as section 5.2 says for orders. */
