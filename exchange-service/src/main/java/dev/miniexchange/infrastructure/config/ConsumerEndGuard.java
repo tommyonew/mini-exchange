@@ -9,6 +9,7 @@ import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.errors.FencedInstanceIdException;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.boot.autoconfigure.kafka.DefaultKafkaConsumerFactoryCustomizer;
 import org.springframework.context.event.EventListener;
@@ -21,12 +22,12 @@ import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.MessageListenerContainer;
 
 /**
- * Lets each consumer come to its end when the listener stops, and leaves nothing of it behind (section 5.5). Spring
- * Boot finds this bean and lets it change the consumers and the listener before they run.
+ * Lets each consumer come to its end when Kafka has shut it out or the listener stops, and leaves nothing of it behind
+ * (section 5.5). Spring Boot finds this bean and lets it change the consumers and the listener before they run.
  */
 @Slf4j
 @RequiredArgsConstructor
-class ConsumerEndGuard implements DefaultKafkaConsumerFactoryCustomizer, MethodInterceptor,
+class ConsumerEndGuard implements DefaultKafkaConsumerFactoryCustomizer,
         ContainerCustomizer<Object, Object, ConcurrentMessageListenerContainer<Object, Object>> {
 
     private static final Set<String> LAST_STEPS = Set.of("commitSync", "unsubscribe", "close");
@@ -46,7 +47,7 @@ class ConsumerEndGuard implements DefaultKafkaConsumerFactoryCustomizer, MethodI
     @SuppressWarnings("unchecked")
     private Consumer<Object, Object> guard(Consumer<Object, Object> consumer) {
         ProxyFactory guarded = new ProxyFactory(consumer);
-        guarded.addAdvice(this);
+        guarded.addAdvice(new Guard());
         return (Consumer<Object, Object>) guarded.getProxy();
     }
 
@@ -55,26 +56,6 @@ class ConsumerEndGuard implements DefaultKafkaConsumerFactoryCustomizer, MethodI
         SimpleAsyncTaskExecutor starter = new SimpleAsyncTaskExecutor("order-consumer-");
         starter.setThreadGroup(threads);
         listener.getContainerProperties().setListenerTaskExecutor(starter);
-    }
-
-    /**
-     * At its end, a consumer gives back the offset of its last batch and closes. Kafka can refuse that, for example
-     * because it has shut out this consumer too. Without this method, Spring Kafka breaks off there: the consumer stays
-     * open, and the listener never tells that all have stopped.
-     */
-    @Override
-    public Object invoke(MethodInvocation call) throws Throwable {
-        try {
-            return call.proceed();
-        } catch (KafkaException e) {
-            String step = call.getMethod().getName();
-            if (!LAST_STEPS.contains(step) || isListening()) {
-                throw e;
-            }
-            // Nothing is lost. A batch without its offset comes again, and the engine skips it as a duplicate.
-            log.warn("A consumer ends although Kafka refused its {}: {}", step, e.toString());
-            return null;
-        }
     }
 
     private boolean isListening() {
@@ -91,5 +72,45 @@ class ConsumerEndGuard implements DefaultKafkaConsumerFactoryCustomizer, MethodI
         threads.enumerate(left);
         Stream.of(left).filter(Objects::nonNull).filter(thread -> thread.getName().startsWith(HEARTBEAT_THREAD))
                 .forEach(Thread::interrupt);
+    }
+
+    /** Stands between Spring Kafka and the Kafka client of one consumer, on the thread of this consumer. */
+    private class Guard implements MethodInterceptor {
+
+        private FencedInstanceIdException shutOut;
+
+        /**
+         * A consumer that was shut out must not poll again. Between two attempts of a batch, Spring Kafka logs that
+         * error and goes on. The Kafka client then joins again with a second heartbeat thread, and its close() wakes
+         * only one of the two. If that is the wrong one, the consumer never ends.
+         */
+        @Override
+        public Object invoke(MethodInvocation call) throws Throwable {
+            String step = call.getMethod().getName();
+            if (shutOut != null && step.equals("poll")) {
+                throw shutOut;
+            }
+            try {
+                return call.proceed();
+            } catch (FencedInstanceIdException e) {
+                shutOut = e;
+                return goOnOnlyAtTheEnd(step, e);
+            } catch (KafkaException e) {
+                return goOnOnlyAtTheEnd(step, e);
+            }
+        }
+
+        /**
+         * At its end, a consumer gives back the offset of its last batch and closes. When Kafka refuses that, Spring
+         * Kafka would break off: the consumer stays open, and the listener never tells that all have stopped.
+         */
+        private Object goOnOnlyAtTheEnd(String step, KafkaException refusal) {
+            if (!LAST_STEPS.contains(step) || isListening()) {
+                throw refusal;
+            }
+            // Nothing is lost. A batch without its offset comes again, and the engine skips it as a duplicate.
+            log.warn("A consumer ends although Kafka refused its {}: {}", step, refusal.toString());
+            return null;
+        }
     }
 }
