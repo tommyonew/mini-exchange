@@ -1,5 +1,6 @@
 package dev.miniexchange.infrastructure.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
@@ -10,6 +11,8 @@ import java.util.Properties;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -17,6 +20,7 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.MockConsumer;
 import org.apache.kafka.clients.consumer.OffsetResetStrategy;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.FencedInstanceIdException;
 import org.springframework.kafka.core.ConsumerFactory;
 
@@ -117,6 +121,26 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
                 step.run();
                 throw new FencedInstanceIdException("planted");
             });
+        }
+
+        /** Kafka answers the join, maybe with no partition at all. Returns when the listener has heard it. */
+        void joins(TopicPartition... partitions) {
+            List.of(partitions).forEach(partition -> updateBeginningOffsets(Map.of(partition, 0L)));
+            FutureTask<Void> answer = new FutureTask<>(() -> rebalance(List.of(partitions)), null);
+            steps.add(answer);
+            assertThat(answer).succeedsWithin(HANG_LIMIT);
+        }
+
+        void joinsAfter(Runnable step) {
+            steps.add(() -> {
+                step.run();
+                rebalance(List.of());
+            });
+        }
+
+        /** Works on a batch. Meanwhile it does not hear that the listener stops. */
+        void works(CountDownLatch endOfTheBatch) {
+            steps.add(() -> assertThat(endOfTheBatch).satisfies(end -> end.await(60, TimeUnit.SECONDS)));
         }
 
         void hasAnErrorOfTheJvm() {

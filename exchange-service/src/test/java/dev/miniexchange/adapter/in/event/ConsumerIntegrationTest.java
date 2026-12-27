@@ -18,14 +18,17 @@ import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.ExchangeSteps;
 import dev.miniexchange.support.IntegrationTest;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.awaitility.core.ConditionTimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.invocation.InvocationOnMock;
@@ -33,6 +36,7 @@ import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
@@ -72,6 +76,9 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
     private ApplicationContext service;
 
     @Autowired
+    private ConsumerFactory<?, ?> consumers;
+
+    @Autowired
     private RunEngineUseCase runEngine;
 
     @Autowired
@@ -88,8 +95,10 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
         doAnswer(call -> lastStep.answer(call)).when(partitions).advanceSequence(eq(0), anyLong());
     }
 
+    /** A test can end while the consumers are away. They must run first, or else the stop does nothing. */
     @AfterEach
     void stopListener() {
+        listener().start();
         listener().stop();
     }
 
@@ -115,6 +124,37 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
     static ConcurrentMessageListenerContainer<?, ?> listenerOf(ApplicationContext service) {
         return (ConcurrentMessageListenerContainer<?, ?>) service.getBean(KafkaListenerEndpointRegistry.class)
                 .getListenerContainers().iterator().next();
+    }
+
+    void shutOut(String name) {
+        shutOut(name, listener());
+    }
+
+    /**
+     * Another consumer joins the group with the name of one of ours and leaves again. Kafka refuses ours at its next
+     * heartbeat. Returns when all four have stopped. Then the listener has forgotten them.
+     */
+    void shutOut(String name, ConcurrentMessageListenerContainer<?, ?> listener) {
+        List<?> four = listener.getContainers();
+        join(name).close();
+        await().atMost(HANG_LIMIT).until(() -> !listener.getContainers().equals(four));
+    }
+
+    KafkaConsumer<String, String> join(String name) {
+        Map<String, Object> settings = new HashMap<>(consumers.getConfigurationProperties());
+        settings.put("group.instance.id", name);
+        KafkaConsumer<String, String> consumer = new KafkaConsumer<>(settings);
+        consumer.subscribe(List.of("order-command"));
+        try {
+            await().atMost(HANG_LIMIT).pollInSameThread().until(() -> {
+                consumer.poll(Duration.ofMillis(100));
+                return !consumer.assignment().isEmpty();
+            });
+        } catch (ConditionTimeoutException e) {
+            consumer.close();
+            throw e;
+        }
+        return consumer;
     }
 
     long place(long accountId, String symbol, Side side, long limitPrice, long quantity) {

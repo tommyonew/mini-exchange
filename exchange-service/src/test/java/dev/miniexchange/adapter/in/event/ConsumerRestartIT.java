@@ -3,6 +3,7 @@ package dev.miniexchange.adapter.in.event;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.application.port.in.ClaimPartitionUseCase;
 import dev.miniexchange.application.port.in.SettleBatchUseCase;
 import dev.miniexchange.application.service.RunEngineService;
@@ -11,15 +12,23 @@ import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.IntegrationTest;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.MemberToRemove;
+import org.apache.kafka.clients.admin.RemoveMembersFromConsumerGroupOptions;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.annotation.DirtiesContext.HierarchyMode;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestContextManager;
@@ -29,7 +38,10 @@ import org.springframework.test.context.TestPropertySource;
 class ConsumerRestartIT extends ConsumerIntegrationTest {
 
     @Autowired
-    private ConsumerFactory<?, ?> consumers;
+    private TestRestTemplate http;
+
+    @Autowired
+    private ThreadPoolTaskScheduler scheduler;
 
     @Autowired
     private ClaimPartitionUseCase claimPartition;
@@ -37,11 +49,9 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
     @Autowired
     private SettleBatchUseCase settleBatch;
 
-    /** A test can end while the consumers are away. They must run, or else the stop of the base class does nothing. */
     @AfterEach
-    void runBeforeTheStop() {
+    void removeTheError() {
         failInTheConsumer(null);
-        listener().start();
     }
 
     /** Nobody else took partition 0, so the engine and its book are still right when the consumers are back. */
@@ -138,6 +148,7 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
         await().atMost(HANG_LIMIT).until(() -> !listener().isRunning());
 
         assertThatItStaysStopped(listener());
+        assertThatTheHealthCheckSays(HttpStatus.SERVICE_UNAVAILABLE, "DOWN");
         assertThat(messagesToDeliver()).isEqualTo(1);
 
         failInTheConsumer(null);
@@ -154,11 +165,76 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
         itsListener.start();
         awaitAllPartitions(itsListener);
         shutOut("exchange-2-0", itsListener);
+        assertThatTheHealthCheckSays(HttpStatus.OK, "UP");
 
         second.markApplicationContextDirty(HierarchyMode.EXHAUSTIVE);
 
         assertThatItStaysStopped(itsListener);
         assertThatItStaysStopped(listener());
+    }
+
+    /** The planned start waits for a thread of the scheduler. So the consumers are away until the test ends this. */
+    @Test
+    void should_answer_the_health_check_with_503_until_the_consumers_are_back() {
+        startListener();
+        assertThatTheHealthCheckSays(HttpStatus.OK, "UP");
+        CountDownLatch endOfTheWait = new CountDownLatch(1);
+        try {
+            IntStream.range(0, 3).forEach(thread -> scheduler.execute(() -> awaitEnd(endOfTheWait)));
+            shutOut("exchange-1-1");
+            assertThatTheHealthCheckSays(HttpStatus.SERVICE_UNAVAILABLE, "DOWN");
+        } finally {
+            endOfTheWait.countDown();
+        }
+
+        awaitAllPartitions();
+
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThatTheHealthCheckSays(HttpStatus.OK, "UP"));
+    }
+
+    /** The fifth consumer has the first name in the alphabet. So Kafka gives nothing to the last one of the service. */
+    @Test
+    void should_say_up_when_kafka_has_no_partition_for_a_consumer_that_is_back() throws Exception {
+        startListener();
+        try (KafkaConsumer<String, String> fifth = join("a-fifth-consumer")) {
+            await().atMost(HANG_LIMIT).pollInSameThread().untilAsserted(() -> {
+                fifth.poll(Duration.ofMillis(100));
+                assertThat(partitionsOfEachConsumer()).containsExactly(1, 1, 1, 0);
+            });
+            shutOut("exchange-1-1");
+
+            await().atMost(HANG_LIMIT).untilAsserted(() -> assertThatTheHealthCheckSays(HttpStatus.OK, "UP"));
+
+            assertThat(partitionsOfEachConsumer()).containsExactly(1, 1, 1, 0);
+        } finally {
+            removeFromTheGroup("a-fifth-consumer");
+        }
+    }
+
+    private List<Integer> partitionsOfEachConsumer() {
+        return listener().getContainers().stream().map(consumer -> consumer.getAssignedPartitions().size()).toList();
+    }
+
+    /** Kafka waits 10 seconds for a consumer with a fixed name that has left. The next test needs its partition. */
+    private void removeFromTheGroup(String name) throws ExecutionException, InterruptedException {
+        try (Admin admin = Admin.create(kafkaAdmin.getConfigurationProperties())) {
+            admin.removeMembersFromConsumerGroup("exchange-engine",
+                    new RemoveMembersFromConsumerGroupOptions(List.of(new MemberToRemove(name)))).all().get();
+        }
+    }
+
+    private static void awaitEnd(CountDownLatch end) {
+        try {
+            end.await(HANG_LIMIT.toSeconds(), TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void assertThatTheHealthCheckSays(HttpStatus code, String status) {
+        ResponseEntity<JsonNode> reply = http.getForEntity("/actuator/health", JsonNode.class);
+        assertThat(reply.getStatusCode()).isEqualTo(code);
+        assertThat(reply.getBody().at("/status").asText()).isEqualTo(status);
     }
 
     /** Three times as long as the wait before a planned start. */
@@ -175,28 +251,6 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
             }
             return batch;
         });
-    }
-
-    private void shutOut(String name) {
-        shutOut(name, listener());
-    }
-
-    /**
-     * Another consumer joins the group with the name of one of ours and leaves again. Kafka refuses ours at its next
-     * heartbeat. Returns when all four have stopped. Then the listener has forgotten them.
-     */
-    private void shutOut(String name, ConcurrentMessageListenerContainer<?, ?> listener) {
-        List<?> four = listener.getContainers();
-        Map<String, Object> settings = new HashMap<>(consumers.getConfigurationProperties());
-        settings.put("group.instance.id", name);
-        try (KafkaConsumer<String, String> other = new KafkaConsumer<>(settings)) {
-            other.subscribe(List.of("order-command"));
-            await().atMost(HANG_LIMIT).pollInSameThread().until(() -> {
-                other.poll(Duration.ofMillis(100));
-                return !other.assignment().isEmpty();
-            });
-        }
-        await().atMost(HANG_LIMIT).until(() -> !listener.getContainers().equals(four));
     }
 
     private long epochOfPartition0() {

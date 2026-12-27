@@ -3,6 +3,8 @@ package dev.miniexchange.infrastructure.config;
 import java.time.Duration;
 import java.util.Map;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
@@ -50,5 +52,10 @@ public class KafkaConfig {
     @Bean
     ConsumerRestarter orderConsumerRestarter(KafkaListenerEndpointRegistry listeners, TaskScheduler scheduler) {
         return new ConsumerRestarter(listeners, scheduler);
+    }
+
+    @Bean
+    HealthIndicator orderConsumersHealthIndicator(ConsumerRestarter consumers) {
+        return () -> Health.up().build();
     }
 }
