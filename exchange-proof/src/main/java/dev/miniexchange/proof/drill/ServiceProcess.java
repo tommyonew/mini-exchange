@@ -115,9 +115,13 @@ public final class ServiceProcess implements AutoCloseable {
 
     /** The rest of each line in the log that has this text. */
     private List<String> findAll(String text) throws IOException {
+        return findLines(text).stream().map(line -> line.substring(line.indexOf(text) + text.length())).toList();
+    }
+
+    /** The lines in the log that have this text. */
+    List<String> findLines(String text) throws IOException {
         // Every byte is a character here. So a line that is only half written is no error.
-        return Files.readString(log, StandardCharsets.ISO_8859_1).lines().filter(line -> line.contains(text))
-                .map(line -> line.substring(line.indexOf(text) + text.length())).toList();
+        return Files.readString(log, StandardCharsets.ISO_8859_1).lines().filter(line -> line.contains(text)).toList();
     }
 
     /** A kill -9. */

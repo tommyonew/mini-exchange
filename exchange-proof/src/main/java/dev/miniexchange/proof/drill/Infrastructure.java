@@ -147,6 +147,16 @@ public final class Infrastructure implements AutoCloseable {
         }
     }
 
+    public String kill(String service) throws IOException, InterruptedException {
+        return "";
+    }
+
+    public void start(String service) throws IOException, InterruptedException {
+    }
+
+    public void loseKafkaData() throws IOException, InterruptedException {
+    }
+
     /** All tables as SQL, the evidence of a red round. */
     String dumpTables() throws IOException, InterruptedException {
         // This waits for a container that is paused. Docker would refuse the command there.

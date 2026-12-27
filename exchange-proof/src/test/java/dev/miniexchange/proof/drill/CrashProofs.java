@@ -50,7 +50,7 @@ final class CrashProofs {
         this.round = round;
         this.jdbc = jdbc;
         this.point = point;
-        awaitEndOfTransactions();
+        awaitEndOfTransactions(jdbc);
         int end = crash.indexOf(CrashAspect.OPEN_ROWS);
         call = crash.substring(0, end);
         openRows = toList(crash.substring(end));
@@ -63,11 +63,11 @@ final class CrashProofs {
     }
 
     /** A commit that went out just before the crash can still be under way. */
-    private void awaitEndOfTransactions() {
-        await("the end of all transactions").atMost(LIMIT).until(() -> number("""
+    static void awaitEndOfTransactions(JdbcTemplate jdbc) {
+        await("the end of all transactions").atMost(LIMIT).until(() -> jdbc.queryForObject("""
                 SELECT count(*) FROM pg_stat_activity
                 WHERE datname = current_database() AND state <> 'idle' AND pid <> pg_backend_pid()
-                """) == 0);
+                """, Long.class) == 0);
     }
 
     /** From the text of a list, for example "commands [17, 18]". */

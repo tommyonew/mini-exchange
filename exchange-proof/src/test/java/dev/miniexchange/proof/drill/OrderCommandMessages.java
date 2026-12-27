@@ -43,6 +43,12 @@ final class OrderCommandMessages {
                 .map(ConsumerRecord::offset).toList()).toList();
     }
 
+    static Set<String> findTopics() {
+        try (KafkaConsumer<String, String> reader = openReader()) {
+            return reader.listTopics().keySet();
+        }
+    }
+
     /** The place after what the engine has acknowledged. It is never among the messages of older rounds. */
     static long findNextOffset(int partition) {
         TopicPartition place = new TopicPartition(TOPIC, partition);

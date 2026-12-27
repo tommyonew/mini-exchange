@@ -101,6 +101,42 @@ class ContainersDrill {
         }
     }
 
+    /** Drill P1. The kill is no clean stop, and what was committed before it is still there. */
+    @Test
+    void should_keep_every_commit_when_postgres_is_killed_and_started_again() throws Exception {
+        infrastructure.clear();
+        jdbc.execute("CREATE TABLE kept (id BIGINT)");
+        jdbc.execute("INSERT INTO kept VALUES (7)");
+
+        assertThat(infrastructure.kill("postgres")).isEqualTo("exited, exit code 137");
+        assertThat(openPorts()).containsExactly(KAFKA);
+        infrastructure.start("postgres");
+
+        assertThat(jdbc.queryForList("SELECT id FROM kept", Long.class)).containsExactly(7L);
+    }
+
+    /** Drill P3. Somebody else can have started the container, so it is not removed. */
+    @Test
+    void should_have_the_same_container_without_a_topic_when_kafka_has_lost_its_data() throws Exception {
+        List<String> containers = containers();
+        try (Admin admin = Admin.create(KAFKA_ADDRESS)) {
+            if (admin.listTopics().names().get().isEmpty()) {
+                admin.createTopics(List.of(new NewTopic("order-command", 4, (short) 1))).all().get();
+            }
+
+            infrastructure.loseKafkaData();
+
+            assertThat(admin.listTopics().names().get()).isEmpty();
+        }
+        assertThat(containers()).hasSize(2).isEqualTo(containers);
+    }
+
+    private static List<String> containers() throws Exception {
+        Process list = new ProcessBuilder("docker", "ps", "--all", "--quiet", "--filter",
+                "label=com.docker.compose.project=mini-exchange").start();
+        return list.inputReader().lines().toList();
+    }
+
     /** Docker starts no command in a container that is paused. */
     @Test
     void should_save_the_tables_when_the_database_stands_still_for_a_while() throws Exception {

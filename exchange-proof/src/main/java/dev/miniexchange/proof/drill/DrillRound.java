@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
@@ -50,6 +51,12 @@ public final class DrillRound implements AutoCloseable {
             WHERE o.status = 'CANCELLED'
             """;
 
+    /** Writes one or more lines of the report. */
+    public interface Proof {
+
+        void write() throws IOException;
+    }
+
     /** Without this much, a round proves nothing. */
     private record Needed(String what, int atLeast, LongSupplier count) {
 
@@ -69,8 +76,8 @@ public final class DrillRound implements AutoCloseable {
             new Needed("cancels that worked", 5, () -> count(COUNT_CANCELS)));
 
     private final ClientJournal journal = new ClientJournal();
-    private final TrafficClient client =
-            new TrafficClient(() -> lastService().address(), journal, REPLY_LIMIT, PAUSE);
+    private final List<TrafficClient> traffic = new ArrayList<>();
+    private final List<Proof> proofsAfterDraining = new ArrayList<>();
     private final List<ServiceProcess> services = new CopyOnWriteArrayList<>();
     private final Infrastructure infrastructure;
     private final JdbcTemplate jdbc;
@@ -106,7 +113,23 @@ public final class DrillRound implements AutoCloseable {
     /** Steps 2 and 3: gives the accounts their cash and shares, and starts the clients. */
     public void startTraffic() throws IOException, InterruptedException {
         deposit(OrderGenerator.deposits());
-        client.start(IntStream.range(0, CLIENTS).mapToObj(number -> new OrderGenerator(seed, number)).toList());
+        resumeTraffic();
+    }
+
+    /** Eight new clients, because each client makes its order ids by counting from 1. */
+    public void resumeTraffic() {
+        int first = traffic.size() * CLIENTS;
+        TrafficClient clients = new TrafficClient(() -> lastService().address(), journal, REPLY_LIMIT, PAUSE);
+        traffic.add(clients);
+        clients.start(IntStream.range(first, first + CLIENTS)
+                .mapToObj(number -> new OrderGenerator(seed, number)).toList());
+    }
+
+    /** When Kafka is away for long, eight clients send more orders than the engine can settle in step 6. */
+    public void pauseTraffic() throws ExecutionException, InterruptedException {
+        for (TrafficClient clients : traffic) {
+            clients.close();
+        }
     }
 
     /** A drill can give more than the usual cash and shares, before it starts the traffic. */
@@ -145,20 +168,33 @@ public final class DrillRound implements AutoCloseable {
         lastService().diesWithin(TRAFFIC_AFTER_THE_RESTART);
     }
 
+    /** Writes a line that only tells something. */
+    void tell(String fact) {
+        report.tell(fact);
+    }
+
     /** Writes one line of the report. A claim that does not hold makes the round red. */
     public void prove(boolean holds, String claim) {
         report.prove(holds, claim);
     }
 
+    /** For a proof that needs the end of step 6. */
+    public void proveAfterDraining(Proof proof) {
+        proofsAfterDraining.add(proof);
+    }
+
     /** Ends the traffic, then steps 6 and 7. */
-    public void check() throws ExecutionException, InterruptedException {
-        client.close();
+    public void check() throws IOException, ExecutionException, InterruptedException {
+        pauseTraffic();
         long end = System.nanoTime();
         Database now = drain();
         boolean drained = now.pendingCommands() == 0;
         prove(drained, "pending commands %d ms after the traffic: %d".formatted(
                 Duration.ofNanos(System.nanoTime() - end).toMillis(), now.pendingCommands()));
         prove(!lastService().diesWithin(Duration.ZERO), "last service: " + lastService());
+        for (Proof proof : proofsAfterDraining) {
+            proof.write();
+        }
         checks.runAll(now);
         needed.forEach(minimum -> prove(!minimum.isMissing(), minimum.toString()));
         report.tellReplies(journal);
@@ -214,7 +250,7 @@ public final class DrillRound implements AutoCloseable {
             report.tell("left out: all checks, no service was started");
         } else if (!allChecksHaveRun) {
             try {
-                client.close();
+                pauseTraffic();
             } finally {
                 checks.runPossible();
             }
@@ -241,7 +277,7 @@ public final class DrillRound implements AutoCloseable {
                 report.tell("service: %s, commands sent again by its sweeper: %d"
                         .formatted(service, service.commandsSentAgain()));
             }
-            client.close();
+            pauseTraffic();
         } finally {
             for (ServiceProcess service : services) {
                 service.close();
