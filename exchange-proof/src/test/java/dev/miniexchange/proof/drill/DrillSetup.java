@@ -78,8 +78,10 @@ abstract class DrillSetup {
             steps.play(round);
             round.check();
         } catch (Throwable reason) {
-            round.endedEarly(reason);
-            throw reason;
+            // An error in the last checks comes along as suppressed, and does not replace the reason.
+            try (AutoCloseable lastChecks = () -> round.endedEarly(reason)) {
+                throw reason;
+            }
         }
     }
 

@@ -4,12 +4,14 @@ import dev.miniexchange.proof.audit.AuditRunner;
 import dev.miniexchange.proof.drill.JournalCheck.Database;
 import dev.miniexchange.proof.replay.ReplayCheck;
 import java.util.List;
-import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionException;
 
 /** Step 7 of a round: the audit, the journal checks and the replay. The clients must have ended. */
 @RequiredArgsConstructor
@@ -26,20 +28,32 @@ final class DrillChecks {
         proveNothingFound("replay", replay());
     }
 
-    /** After a round that ended early. For example, PostgreSQL can be away, or the tables do not exist yet. */
+    /** After a round that ended early. An error that nobody expects goes on to the caller, after the other checks. */
     void runPossible() {
-        runIfPossible("audit", this::audit);
-        runIfPossible("journal", () -> checkJournal(Database.read(database)));
-        runIfPossible("replay", this::replay);
+        try {
+            runIfPossible("audit", this::audit);
+        } finally {
+            try {
+                runIfPossible("journal", () -> checkJournal(Database.read(database)));
+            } finally {
+                runIfPossible("replay", this::replay);
+            }
+        }
     }
 
-    private void runIfPossible(String check, Callable<List<?>> findings) {
+    /** PostgreSQL can be away, the tables may not exist yet, or a request of a client that failed is still open. */
+    private void runIfPossible(String check, Supplier<List<?>> findings) {
+        String leftOut = "it broke off";
         try {
-            proveNothingFound(check, findings.call());
-        } catch (Exception e) {
+            proveNothingFound(check, findings.get());
+            leftOut = "";
+        } catch (DataAccessException | TransactionException | IllegalStateException e) {
             // An error of PostgreSQL has more lines, with the whole statement.
-            String reason = NestedExceptionUtils.getMostSpecificCause(e).toString();
-            report.tell("left out: " + check + ", " + reason.lines().findFirst().orElseThrow());
+            leftOut = NestedExceptionUtils.getMostSpecificCause(e).toString().lines().findFirst().orElseThrow();
+        } finally {
+            if (!leftOut.isEmpty()) {
+                report.tell("left out: " + check + ", " + leftOut);
+            }
         }
     }
 

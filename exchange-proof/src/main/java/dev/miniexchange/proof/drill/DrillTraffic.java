@@ -33,10 +33,18 @@ final class DrillTraffic {
                 .mapToObj(number -> new OrderGenerator(seed, number)).toList());
     }
 
-    /** Ends all clients. */
+    /** Ends all clients, also when some have failed. It throws the first error, with the later ones as suppressed. */
     void pause() throws ExecutionException, InterruptedException {
-        for (TrafficClient clients : groups) {
-            clients.close();
+        closeAll(groups);
+    }
+
+    /** Java closes the last group also when the block before has failed, and then it keeps both errors. */
+    private static void closeAll(List<TrafficClient> groups) throws ExecutionException, InterruptedException {
+        if (!groups.isEmpty()) {
+            int last = groups.size() - 1;
+            try (TrafficClient clients = groups.get(last)) {
+                closeAll(groups.subList(0, last));
+            }
         }
     }
 }

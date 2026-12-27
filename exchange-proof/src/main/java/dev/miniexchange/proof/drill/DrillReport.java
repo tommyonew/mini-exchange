@@ -7,9 +7,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Queue;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -27,7 +29,7 @@ final class DrillReport {
 
     private final List<String> lines = new ArrayList<>();
     private final List<String> problems = new ArrayList<>();
-    private final List<Proof> late = new ArrayList<>();
+    private final Queue<Proof> late = new ArrayDeque<>();
     private final String name;
     private final Path folder;
     private boolean checked;
@@ -53,14 +55,14 @@ final class DrillReport {
         }
     }
 
-    /** For a proof that needs a drained system. */
+    /** For a proof that needs a drained system. Until it is written, the round cannot be green. */
     void proveAfterDraining(Proof proof) {
         late.add(proof);
     }
 
     void writeLateProofs() throws IOException {
-        for (Proof proof : late) {
-            proof.write();
+        while (!late.isEmpty()) {
+            late.remove().write();
         }
     }
 
@@ -81,6 +83,9 @@ final class DrillReport {
     }
 
     void allChecksHaveRun() {
+        if (!late.isEmpty()) {
+            prove(false, "missing proofs after draining: " + late.size());
+        }
         checked = true;
     }
 
