@@ -2,10 +2,13 @@ package dev.miniexchange.infrastructure.config;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.Consumer;
@@ -46,6 +49,9 @@ class ConsumerRestarter implements ConsumerAwareRebalanceListener {
     /** The consumers that are back in the group since the last stop. It is null as long as nobody is missing. */
     private final AtomicReference<Set<Consumer<?, ?>>> returned = new AtomicReference<>();
 
+    /** After an unexpected error, no stop plans a new start any more. Only a stop that was asked for ends this. */
+    private final AtomicBoolean staysStopped = new AtomicBoolean();
+
     private boolean serviceCloses;
 
     /** From the stop until the start, the listener knows it. After the start, all four must join the group again. */
@@ -68,12 +74,13 @@ class ConsumerRestarter implements ConsumerAwareRebalanceListener {
             // Somebody asked for this stop. A consumer that is shut out at the same time changes nothing.
             reasons.clear();
             returned.set(null);
-        } else if (reasons.equals(Set.of(Reason.FENCED))) {
+            staysStopped.set(false);
+        } else if (!staysStopped.get() && reasons.equals(Set.of(Reason.FENCED))) {
             if (returned.getAndSet(ConcurrentHashMap.newKeySet()) == null) {
                 log.warn("Kafka has shut out a consumer, and all have stopped. They start again after one second");
             }
             planStart(stop);
-        } else {
+        } else if (!staysStopped.getAndSet(true)) {
             log.error("The consumers have stopped and stay stopped: {}. Start the service again", reasons);
         }
     }
@@ -86,18 +93,43 @@ class ConsumerRestarter implements ConsumerAwareRebalanceListener {
         }
     }
 
-    /** Never runs at the same time as the method below. */
+    /**
+     * Never runs at the same time as the method below. Some of the four may run already when the start breaks off, and
+     * they must not go on alone. An unexpected error goes on to the scheduler, which logs it.
+     */
     private synchronized void startAgain(int stop) {
         if (serviceCloses || stops.get() != stop) {
             return;
         }
+        boolean expected = false;
         try {
             listener().start();
+            expected = true;
         } catch (KafkaException e) {
+            if (hasAnErrorOfTheJvm(e)) {
+                throw e;
+            }
+            expected = true;
             log.warn("The consumers could not start: {}", NestedExceptionUtils.getMostSpecificCause(e).toString());
-            // Some of the four may run already. After their end, the next start is planned as before.
+            // After the end of those that run, the next start is planned as before.
             listener().stopAbnormally(() -> { });
+        } finally {
+            if (!expected) {
+                giveUp();
+            }
         }
+    }
+
+    /** The Kafka client puts every error in a KafkaException when it cannot be made. */
+    private static boolean hasAnErrorOfTheJvm(KafkaException failure) {
+        return Stream.<Throwable>iterate(failure, Objects::nonNull, Throwable::getCause)
+                .anyMatch(Error.class::isInstance);
+    }
+
+    private void giveUp() {
+        staysStopped.set(true);
+        listener().stopAbnormally(() -> { });
+        log.error("The consumers could not start and stay stopped. The next error says why. Start the service again");
     }
 
     /** Comes before Spring stops the listener. So a start that has begun is stopped too, and no other one follows. */
