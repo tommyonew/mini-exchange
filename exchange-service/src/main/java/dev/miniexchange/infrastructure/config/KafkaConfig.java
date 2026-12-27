@@ -49,13 +49,15 @@ public class KafkaConfig {
         return handler;
     }
 
+    /** Spring Boot gives this bean to the listener, so it also hears when a consumer has joined the group. */
     @Bean
     ConsumerRestarter orderConsumerRestarter(KafkaListenerEndpointRegistry listeners, TaskScheduler scheduler) {
         return new ConsumerRestarter(listeners, scheduler);
     }
 
+    /** While the consumers are away, new orders get 201 and wait. Nothing else would show it. */
     @Bean
     HealthIndicator orderConsumersHealthIndicator(ConsumerRestarter consumers) {
-        return () -> Health.up().build();
+        return () -> (consumers.areAway() ? Health.down() : Health.up()).build();
     }
 }
