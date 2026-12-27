@@ -128,6 +128,7 @@ class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
 
         @Override
         public void close() {
+            thread = Thread.currentThread();        // it may never have polled, when the start broke off
             endsAfter.forEach(FakeConsumer::awaitEnd);
             super.close();
             refuse("close");

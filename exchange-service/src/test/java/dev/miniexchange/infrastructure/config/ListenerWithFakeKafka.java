@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledFuture;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.actuate.health.Status;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.kafka.DefaultKafkaConsumerFactoryCustomizer;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
@@ -77,6 +80,10 @@ abstract class ListenerWithFakeKafka {
         await().atMost(HANG_LIMIT).until(() -> !listener.isRunning());
     }
 
+    Status health() {
+        return service.getBean("orderConsumersHealthIndicator", HealthIndicator.class).health().getStatus();
+    }
+
     /** Without a stereotype, so that no other test finds it (see ExchangeApplication). */
     @ImportAutoConfiguration(KafkaAutoConfiguration.class)
     @Import(KafkaConfig.class)
@@ -117,9 +124,11 @@ abstract class ListenerWithFakeKafka {
             return super.schedule(() -> { }, time);
         }
 
-        /** An error ends only this task, as in the real scheduler. */
-        void runLast() {
-            new FutureTask<>(starts.get(starts.size() - 1), null).run();
+        /** An error ends only this task, as in the real scheduler, which also logs it. */
+        Future<?> runLast() {
+            FutureTask<?> start = new FutureTask<>(starts.get(starts.size() - 1), null);
+            start.run();
+            return start;
         }
     }
 }

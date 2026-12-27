@@ -4,13 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.infrastructure.config.FakeKafka.FakeConsumer;
+import java.io.IOException;
 import java.lang.Thread.State;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.Future;
+import java.util.stream.Stream;
 import org.apache.kafka.common.KafkaException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.actuate.health.Status;
 import org.springframework.boot.test.system.CapturedOutput;
 
 /** Section 5.5: only a consumer that Kafka has shut out is started again. */
@@ -175,6 +182,41 @@ class ConsumerRestarterTest extends ListenerWithFakeKafka {
 
             assertThat(output).contains("has been fenced").doesNotContain("Error while stopping the container");
         }
+    }
+
+    static Stream<Named<Runnable>> unexpectedErrors() {
+        return Stream.of(
+                Named.of("an error of the JVM", () -> {
+                    throw new OutOfMemoryError("planted");
+                }),
+                Named.of("an error of the JVM inside a KafkaException", () -> {
+                    throw new KafkaException("planted", new OutOfMemoryError("planted"));
+                }),
+                Named.of("an error of the JVM that has a cause itself", () -> {
+                    throw new KafkaException("planted", new ExceptionInInitializerError(new IOException("planted")));
+                }),
+                Named.of("an exception that nobody knows", () -> {
+                    throw new IllegalStateException("planted");
+                }));
+    }
+
+    /** Two consumers run already when the third one fails. They must not go on without the others. */
+    @ParameterizedTest
+    @MethodSource("unexpectedErrors")
+    void should_stay_stopped_when_an_unexpected_error_breaks_off_the_start(Runnable failure, CapturedOutput output) {
+        shutOut(kafka.lastFour().get(1));
+        kafka.beforeConsumer(7, failure);
+
+        Future<?> start = planned.runLast();
+
+        assertThat(listener.isRunning()).isFalse();
+        awaitTheEndOfAllFour();
+        assertThat(kafka.lastFour()).allMatch(FakeConsumer::closed);
+        assertThat(planned.waits).as("plans, only the one before the error").hasSize(1);
+        assertThat(health()).isEqualTo(Status.DOWN);
+        assertThat(start).as("the scheduler hears of the error").failsWithin(Duration.ZERO);
+        assertThat(output.toString().lines().filter(line -> line.contains("stay stopped"))).singleElement().asString()
+                .contains(" ERROR ");
     }
 
     /** For example when the name of the server has no address. Two consumers run already when the third one fails. */

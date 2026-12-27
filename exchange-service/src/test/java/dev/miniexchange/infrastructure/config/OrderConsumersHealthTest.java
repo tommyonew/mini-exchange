@@ -11,8 +11,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.actuate.health.HealthIndicator;
-import org.springframework.boot.actuate.health.Status;
 import org.springframework.boot.test.system.CapturedOutput;
 
 /** Section 5.5: the health check says DOWN from the stop until all four consumers are back in the consumer group. */
@@ -156,9 +154,5 @@ class OrderConsumersHealthTest extends ListenerWithFakeKafka {
     private void join(int... numbers) {
         IntStream.of(numbers).forEach(number ->
                 kafka.lastFour().get(number).joins(new TopicPartition("order-command", number)));
-    }
-
-    private Status health() {
-        return service.getBean("orderConsumersHealthIndicator", HealthIndicator.class).health().getStatus();
     }
 }

@@ -10,7 +10,6 @@ import dev.miniexchange.domain.matching.OrderCommand;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
 import dev.miniexchange.support.IntegrationTest;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -232,11 +231,6 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
 
         assertThatItStaysStopped(itsListener);
         assertThatItStaysStopped(listener());
-    }
-
-    /** Three times as long as the wait before a planned start. */
-    private static void assertThatItStaysStopped(ConcurrentMessageListenerContainer<?, ?> listener) {
-        await().during(Duration.ofSeconds(3)).atMost(HANG_LIMIT).until(() -> !listener.isRunning());
     }
 
     /** OrderCommandConsumer turns each error into an exception. So this one comes just before it. */
