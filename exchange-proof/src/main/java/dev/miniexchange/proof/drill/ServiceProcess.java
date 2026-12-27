@@ -82,8 +82,10 @@ public final class ServiceProcess implements AutoCloseable {
         return call.get();
     }
 
+    /** From the log. The service has a counter too, but that is gone when the service is dead. */
     long commandsSentAgain() throws IOException {
-        return 0;
+        return findAll("The sweeper has marked ").stream()
+                .mapToLong(rest -> Long.parseLong(rest.substring(0, rest.indexOf(' ')))).sum();
     }
 
     /** Waits for the end of the service, at most for the given time. */
@@ -91,11 +93,15 @@ public final class ServiceProcess implements AutoCloseable {
         return process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
     }
 
-    /** The rest of the first line in the log that has this text. */
     private Optional<String> find(String text) throws IOException {
+        return findAll(text).stream().findFirst();
+    }
+
+    /** The rest of each line in the log that has this text. */
+    private List<String> findAll(String text) throws IOException {
         // Every byte is a character here. So a line that is only half written is no error.
         return Files.readString(log, StandardCharsets.ISO_8859_1).lines().filter(line -> line.contains(text))
-                .map(line -> line.substring(line.indexOf(text) + text.length())).findFirst();
+                .map(line -> line.substring(line.indexOf(text) + text.length())).toList();
     }
 
     /** A kill -9. */

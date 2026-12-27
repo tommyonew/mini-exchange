@@ -14,6 +14,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
@@ -21,6 +22,7 @@ import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -160,12 +162,11 @@ public final class DrillRound implements AutoCloseable {
         prove(drained, "pending commands %d ms after the traffic: %d".formatted(
                 Duration.ofNanos(System.nanoTime() - end).toMillis(), now.pendingCommands()));
         prove(!lastService().diesWithin(Duration.ZERO), "last service: " + lastService());
-        JournalCheck check = new JournalCheck(journal, () -> now);
-        proveNothingFound("audit",
-                new AuditRunner(jdbc, new DataSourceTransactionManager(jdbc.getDataSource())).audit());
-        proveNothingFound("journal", drained ? check.checkAfterDraining() : check.checkBeforeDraining());
-        proveNothingFound("replay", new ReplayCheck(jdbc.getDataSource()).replay());
+        proveNothingFound("audit", audit());
+        proveNothingFound("journal", checkJournal(now));
+        proveNothingFound("replay", replay());
         needed.forEach(minimum -> prove(!minimum.isMissing(), minimum.toString()));
+        report.tellReplies(journal);
         report.tell("first command after the last start: " + timeUntilTheEngineWentOn());
         report.allChecksHaveRun();
     }
@@ -195,6 +196,23 @@ public final class DrillRound implements AutoCloseable {
                 """, String.class, start, start);
     }
 
+    private List<?> audit() {
+        return new AuditRunner(jdbc, new DataSourceTransactionManager(jdbc.getDataSource())).audit();
+    }
+
+    private List<?> checkJournal(Database now) {
+        JournalCheck check = new JournalCheck(journal, () -> now);
+        if (now.pendingCommands() == 0) {
+            return check.checkAfterDraining();
+        }
+        report.tell("left out: C4 and C5, " + now.pendingCommands() + " commands are pending");
+        return check.checkBeforeDraining();
+    }
+
+    private List<?> replay() {
+        return new ReplayCheck(jdbc.getDataSource()).replay();
+    }
+
     private void proveNothingFound(String check, List<?> findings) {
         prove(findings.isEmpty(), check + ": " + findings);
     }
@@ -214,9 +232,30 @@ public final class DrillRound implements AutoCloseable {
         return services.get(services.size() - 1);
     }
 
-    /** Says in the report why the round could not go on. */
+    /** Says in the report why the round could not go on. An error that has led to this can show in the checks. */
     void endedEarly(Throwable reason) {
+        boolean allChecksHaveRun = report.haveAllChecksRun();
         report.endedEarly(reason);
+        if (services.isEmpty()) {
+            report.tell("left out: all checks, no service was started");
+        } else if (!allChecksHaveRun) {
+            checkIfPossible("audit", this::audit);
+            checkIfPossible("journal", () -> {
+                client.close();
+                return checkJournal(Database.read(jdbc.getDataSource()));
+            });
+            checkIfPossible("replay", this::replay);
+        }
+    }
+
+    private void checkIfPossible(String check, Callable<List<?>> findings) {
+        try {
+            proveNothingFound(check, findings.call());
+        } catch (Exception e) {
+            // An error of PostgreSQL has more lines, with the whole statement.
+            String reason = NestedExceptionUtils.getMostSpecificCause(e).toString();
+            report.tell("left out: " + check + ", " + reason.lines().findFirst().orElseThrow());
+        }
     }
 
     boolean isGreen() {
@@ -234,8 +273,11 @@ public final class DrillRound implements AutoCloseable {
     /** Leaves no client and no service behind, however the round ended. Then it writes the report. */
     @Override
     public void close() throws IOException, ExecutionException, InterruptedException {
-        services.forEach(service -> report.tell("service: " + service));
         try {
+            for (ServiceProcess service : services) {
+                report.tell("service: %s, commands sent again by its sweeper: %d"
+                        .formatted(service, service.commandsSentAgain()));
+            }
             client.close();
         } finally {
             for (ServiceProcess service : services) {

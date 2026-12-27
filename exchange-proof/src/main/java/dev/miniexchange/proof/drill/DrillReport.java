@@ -1,5 +1,7 @@
 package dev.miniexchange.proof.drill;
 
+import dev.miniexchange.proof.drill.ClientJournal.Refused;
+import dev.miniexchange.proof.drill.ClientJournal.Reply;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -7,6 +9,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** The report of one round, in a folder of its own. It is red from the beginning until all checks have run. */
@@ -46,7 +51,15 @@ final class DrillReport {
         lines.add("     " + fact);
     }
 
+    /** For example how often the service answered 503, because too many orders waited. */
     void tellReplies(ClientJournal journal) {
+        tell("replies: " + journal.exchanges().stream().flatMap(exchange -> exchange.reply().stream())
+                .collect(Collectors.groupingBy(DrillReport::kindOf, TreeMap::new, Collectors.counting())));
+    }
+
+    private static String kindOf(Reply reply) {
+        return reply instanceof Refused refused ? refused.status() + " " + refused.code()
+                : reply.getClass().getSimpleName().toLowerCase(Locale.ROOT);
     }
 
     void allChecksHaveRun() {
@@ -57,6 +70,10 @@ final class DrillReport {
     void endedEarly(Throwable reason) {
         checked = false;
         end = "ended early: " + reason;
+    }
+
+    boolean haveAllChecksRun() {
+        return checked;
     }
 
     boolean isGreen() {
