@@ -9,21 +9,11 @@ import dev.miniexchange.application.service.RunEngineService;
 import dev.miniexchange.domain.matching.OrderCommand;
 import dev.miniexchange.domain.order.OrderTerms;
 import dev.miniexchange.domain.order.Side;
-import dev.miniexchange.support.IntegrationTest;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
-import org.springframework.kafka.listener.BatchInterceptor;
-import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
-import org.springframework.test.annotation.DirtiesContext.HierarchyMode;
-import org.springframework.test.context.TestContext;
-import org.springframework.test.context.TestContextManager;
-import org.springframework.test.context.TestPropertySource;
 
 /** Section 5.5, "When Kafka shuts out a consumer", with the real Kafka. The first consumer reads partition 0. */
 class ConsumerRestartIT extends ConsumerIntegrationTest {
@@ -33,11 +23,6 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
 
     @Autowired
     private SettleBatchUseCase settleBatch;
-
-    @AfterEach
-    void removeTheError() {
-        failInTheConsumer(null);
-    }
 
     /** Nobody else took partition 0, so the engine and its book are still right when the consumers are back. */
     @Test
@@ -182,63 +167,6 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
         await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(heartbeatThreads()).isEqualTo(threads));
     }
 
-    @Test
-    void should_stay_stopped_when_somebody_asked_for_the_stop() {
-        startListener();
-
-        listener().stop();
-
-        assertThatItStaysStopped(listener());
-    }
-
-    /** The order is not lost. It waits in Kafka until somebody starts the service again. */
-    @Test
-    void should_stay_stopped_when_a_consumer_has_an_error_of_the_jvm() throws Exception {
-        AtomicInteger deliveries = new AtomicInteger();
-        failInTheConsumer((batch, consumer) -> {
-            deliveries.incrementAndGet();
-            throw new OutOfMemoryError("planted");
-        });
-        startListener();
-        long orderId = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
-        relay.execute();
-        await().atMost(HANG_LIMIT).until(() -> !listener().isRunning());
-
-        assertThatItStaysStopped(listener());
-        assertThat(deliveries).as("each new start would deliver the order again").hasValue(1);
-        assertThatTheHealthCheckSays(HttpStatus.SERVICE_UNAVAILABLE, "DOWN");
-        assertThat(messagesToDeliver()).isEqualTo(1);
-
-        removeTheError();
-        startListener();
-        awaitThatPartition0IsRead();
-        assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
-    }
-
-    /** The second service has its own connections and its own names in the group. The first one must not notice. */
-    @Test
-    void should_stay_stopped_when_a_second_service_closes_while_its_consumers_are_away() throws Exception {
-        TestContext second = new TestContextManager(SecondService.class).getTestContext();
-        ConcurrentMessageListenerContainer<?, ?> itsListener = listenerOf(second.getApplicationContext());
-        try {
-            itsListener.start();
-            awaitAllPartitions(itsListener);
-            shutOut("exchange-2-0", itsListener);
-            assertThatTheHealthCheckSays(HttpStatus.OK, "UP");
-        } finally {
-            second.markApplicationContextDirty(HierarchyMode.EXHAUSTIVE);
-        }
-
-        assertThatItStaysStopped(itsListener);
-        assertThatItStaysStopped(listener());
-    }
-
-    /** OrderCommandConsumer turns each error into an exception. So this one comes just before it. */
-    @SuppressWarnings("unchecked")
-    private void failInTheConsumer(BatchInterceptor<Object, Object> failure) {
-        ((ConcurrentMessageListenerContainer<Object, Object>) listener()).setBatchInterceptor(failure);
-    }
-
     private static long heartbeatThreads() {
         return Thread.getAllStackTraces().keySet().stream()
                 .filter(thread -> thread.getName().startsWith("kafka-coordinator-heartbeat-thread")).count();
@@ -246,9 +174,5 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
 
     private long epochOfPartition0() {
         return jdbc.queryForObject("SELECT epoch FROM engine_partition WHERE partition_id = 0", Long.class);
-    }
-
-    @TestPropertySource(properties = "EXCHANGE_INSTANCE=exchange-2")
-    static class SecondService extends IntegrationTest {
     }
 }

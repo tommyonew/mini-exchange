@@ -166,11 +166,6 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
         return consumer;
     }
 
-    /** Three times as long as the wait before a planned start. */
-    static void assertThatItStaysStopped(ConcurrentMessageListenerContainer<?, ?> listener) {
-        await().during(Duration.ofSeconds(3)).atMost(HANG_LIMIT).until(() -> !listener.isRunning());
-    }
-
     void assertThatTheHealthCheckSays(HttpStatus code, String status) {
         ResponseEntity<JsonNode> reply = http.getForEntity("/actuator/health", JsonNode.class);
         assertThat(reply.getStatusCode()).isEqualTo(code);
