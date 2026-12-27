@@ -9,6 +9,7 @@ import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.application.port.in.RelayOutboxUseCase;
 import dev.miniexchange.application.port.in.RunEngineUseCase;
 import dev.miniexchange.application.port.out.EnginePartitionPort;
@@ -21,7 +22,9 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.OffsetSpec;
@@ -34,7 +37,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.ApplicationContext;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaAdmin;
@@ -65,6 +71,9 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
 
     @Autowired
     RelayOutboxUseCase relay;
+
+    @Autowired
+    TestRestTemplate http;
 
     /** What happens at the last statement of TX-2 in partition 0. A test can put an error here. */
     volatile Answer<?> lastStep = InvocationOnMock::callRealMethod;
@@ -155,6 +164,20 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
             throw e;
         }
         return consumer;
+    }
+
+    void assertThatTheHealthCheckSays(HttpStatus code, String status) {
+        ResponseEntity<JsonNode> reply = http.getForEntity("/actuator/health", JsonNode.class);
+        assertThat(reply.getStatusCode()).isEqualTo(code);
+        assertThat(reply.getBody().at("/status").asText()).isEqualTo(status);
+    }
+
+    static void awaitEnd(CountDownLatch end) {
+        try {
+            end.await(HANG_LIMIT.toSeconds(), TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     long place(long accountId, String symbol, Side side, long limitPrice, long quantity) {
