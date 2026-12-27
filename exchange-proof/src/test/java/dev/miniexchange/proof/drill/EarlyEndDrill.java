@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import dev.miniexchange.proof.drill.ClientJournal.Cancel;
+import dev.miniexchange.proof.drill.ClientJournal.Stored;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.time.Duration;
@@ -73,6 +75,21 @@ class EarlyEndDrill extends DrillSetup {
         })).isInstanceOf(NoClassDefFoundError.class);
 
         assertThat(lastReport("late")).startsWith("RED  late, seed 10, ended early: ").contains("planted");
+    }
+
+    /** No check expects an order without its fields. Such an error must not hide why the round has ended. */
+    @Test
+    void should_keep_the_reason_and_the_other_checks_when_a_check_breaks_off() throws Exception {
+        assertThatThrownBy(() -> play("broken", 15, round -> {
+            round.startService().awaitReady();
+            ClientJournal journal = round.journal();
+            journal.write(journal.write(new Cancel(null, 1)), new Stored(null));
+            throw new IllegalStateException("planted");
+        })).hasMessage("planted").satisfies(reason ->
+                assertThat(reason.getSuppressed()).singleElement().isInstanceOf(NullPointerException.class));
+
+        assertThat(lastReport("broken")).startsWith("RED  broken, seed 15, ended early: ")
+                .contains("planted", "ok   audit: []", "left out: journal, ", "ok   replay: []");
     }
 
     /** The other rounds of its drill go on. So the summary must name it. */

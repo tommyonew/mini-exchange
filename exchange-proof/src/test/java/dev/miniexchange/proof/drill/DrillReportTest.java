@@ -21,6 +21,30 @@ class DrillReportTest {
     private static final Reply STORED = new Stored(new OrderResponse(950, 3, "s1-c2-100", "ALFA", OrderSide.BUY, 9100,
             100, 0, "ACCEPTED", Instant.parse("2026-12-25T03:00:00Z"), null));
 
+    /** The drill has announced it. So the round must not be green without it. */
+    @Test
+    void should_be_red_when_a_proof_after_draining_is_missing(@TempDir Path reports) throws Exception {
+        DrillReport report = new DrillReport(reports, "P3", 1);
+        report.proveAfterDraining(() -> report.prove(true, "sent again"));
+
+        report.allChecksHaveRun();
+
+        assertThat(report.isGreen()).isFalse();
+        assertThat(report.problems()).containsExactly("missing proofs after draining: 1");
+    }
+
+    @Test
+    void should_be_green_when_every_proof_after_draining_holds(@TempDir Path reports) throws Exception {
+        DrillReport report = new DrillReport(reports, "P3", 1);
+        report.proveAfterDraining(() -> report.prove(true, "sent again"));
+
+        report.writeLateProofs();
+        report.allChecksHaveRun();
+
+        assertThat(report.isGreen()).isTrue();
+        assertThat(report.write()).startsWith("GREEN").contains("ok   sent again");
+    }
+
     /** Traffic that is mostly refused proves little. So the report shows it. */
     @Test
     void should_count_the_replies_by_their_kind(@TempDir Path reports) throws Exception {

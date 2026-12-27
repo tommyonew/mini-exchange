@@ -41,7 +41,7 @@ class InfrastructureDrill extends DrillSetup {
             round.continueTraffic();
             proofs.proveOrdersWaited();
             round.proveAfterDraining(() -> proofs.proveEnginesWereBuiltAgain(service));
-        }));
+        }), "partitions with a new engine after the kill: ");
     }
 
     @ParameterizedTest(name = "P2, seed {0}")
@@ -64,7 +64,7 @@ class InfrastructureDrill extends DrillSetup {
             round.resumeTraffic();
             round.continueTraffic();
             round.proveAfterDraining(() -> proofs.tellShutOuts(service));
-        }));
+        }), "Kafka has shut out ");
     }
 
     @ParameterizedTest(name = "P3, seed {0}")
@@ -86,7 +86,7 @@ class InfrastructureDrill extends DrillSetup {
             round.continueTraffic();
             round.awaitEnoughTraffic();
             round.proveAfterDraining(() -> proofs.proveOrdersWereSentAgain(next));
-        }));
+        }), "orders had their only message in the lost data, ");
     }
 
     /** With the usual money, most orders of a longer traffic would be refused. */
@@ -97,8 +97,9 @@ class InfrastructureDrill extends DrillSetup {
         return service;
     }
 
-    private static void assertGreen(DrillRound played) {
+    /** The report must also have the line that a drill writes after draining. */
+    private static void assertGreen(DrillRound played, String lateLine) {
         assertThat(played.problems()).isEmpty();
-        assertThat(played.folder().resolve("report.txt")).content().startsWith("GREEN");
+        assertThat(played.folder().resolve("report.txt")).content().startsWith("GREEN").contains(lateLine);
     }
 }

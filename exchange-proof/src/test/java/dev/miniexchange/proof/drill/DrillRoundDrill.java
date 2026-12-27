@@ -12,6 +12,7 @@ import dev.miniexchange.proof.drill.ClientJournal.Exchange;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +50,19 @@ class DrillRoundDrill extends DrillSetup {
         try (DrillRound round = new DrillRound(REPORTS, "begun", 7, infrastructure)) {
             assertThat(round.folder().resolve("report.txt")).content().startsWith("RED  begun, seed 7, not finished");
         }
+    }
+
+    /** Without its late proof, a drill could be green and say nothing about its failure. */
+    @Test
+    void should_be_red_when_a_proof_after_draining_does_not_hold() throws Exception {
+        DrillRound played = play("unproved", 16, round -> {
+            round.startService();
+            round.continueTraffic();
+            round.proveAfterDraining(() -> round.prove(false, "planted"));
+        });
+
+        assertThat(played.problems()).contains("planted");
+        assertThat(lastReport("unproved")).startsWith("RED").contains("RED  planted");
     }
 
     /** After a 500, nobody knows what is stored, section 5.2. */
@@ -144,6 +158,7 @@ class DrillRoundDrill extends DrillSetup {
      */
     @Test
     void should_drain_when_kafka_has_lost_the_messages() throws Exception {
+        List<Long> sentAgain = new ArrayList<>();
         DrillRound played = play("lost", 3, round -> {
             ServiceProcess first = round.startService(ENGINE_OFF);
             round.startTraffic();
@@ -155,11 +170,13 @@ class DrillRoundDrill extends DrillSetup {
             infrastructure.deleteMessages();
             ServiceProcess next = round.startService();
             round.awaitEnoughTraffic();
-            round.proveAfterDraining(() -> assertThat(next.commandsSentAgain()).isGreaterThanOrEqualTo(100)
-                    .isEqualTo((long) CrashProofs.readCounter(next, "exchange.sweeper.reopened")));
+            round.proveAfterDraining(() -> sentAgain.addAll(List.of(next.commandsSentAgain(),
+                    (long) CrashProofs.readCounter(next, "exchange.sweeper.reopened"))));
         });
 
         assertThat(played.problems()).isEmpty();
+        assertThat(sentAgain).as("from the log, and from the counter").hasSize(2).allMatch(number -> number >= 100);
+        assertThat(sentAgain.get(0)).isEqualTo(sentAgain.get(1));
         assertThat(summary.lines()).contains("lost: rounds 1, red 0, seeds of the red rounds []");
         assertThat(lastReport("lost"))
                 .containsPattern("service-2.log, commands sent again by its sweeper: [1-9]\\d\\d");
