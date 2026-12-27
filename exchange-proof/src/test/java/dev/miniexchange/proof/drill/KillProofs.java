@@ -3,12 +3,7 @@ package dev.miniexchange.proof.drill;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import dev.miniexchange.api.OrderResponse;
-import dev.miniexchange.proof.drill.ClientJournal.Exchange;
-import dev.miniexchange.proof.drill.ClientJournal.Reply;
 import dev.miniexchange.proof.drill.ClientJournal.Request;
-import dev.miniexchange.proof.drill.ClientJournal.Stored;
-import dev.miniexchange.proof.drill.ClientJournal.Unknown;
 import java.io.IOException;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -21,8 +16,6 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -44,23 +37,25 @@ final class KillProofs {
     private final JdbcTemplate jdbc;
     private final int moment;
 
-    /** All requests before this one had their reply before the kill. */
-    private int firstOpenRequest;
-    private List<Integer> openRequests;
+    private OpenRequests requests;
     private Instant begin;
     private Instant killed;
 
     /** For P3: the place commands of the orders that the engine did not know when Kafka lost its data. */
     private List<String> onlyInKafka;
 
-    /** The seed chooses the moment, anywhere in the time of the traffic. */
     KillProofs(DrillRound round, JdbcTemplate jdbc, long seed) {
         this.round = round;
         this.jdbc = jdbc;
+        moment = chooseMoment(seed);
+    }
+
+    /** In milliseconds, anywhere in the time of the traffic. */
+    static int chooseMoment(long seed) {
         Random random = new Random(seed);
         // The first number is nearly the same for every eighth seed.
         random.nextInt(TRAFFIC);
-        moment = random.nextInt(TRAFFIC);
+        return random.nextInt(TRAFFIC);
     }
 
     /**
@@ -68,13 +63,10 @@ final class KillProofs {
      * P1 with the last of the four engines.
      */
     void kill(ServiceProcess service, Callable<String> kill) throws Exception {
-        await("the first confirmed order").atMost(LIMIT).until(() -> !findRequests(Stored.class::isInstance).isEmpty());
+        OpenRequests.awaitFirstConfirmedOrder(round.journal());
         begin = Instant.now();
         service.runFor(Duration.ofMillis(moment));
-        List<Exchange> before = round.journal().exchanges();
-        openRequests = IntStream.range(0, before.size())
-                .filter(number -> before.get(number).reply().isEmpty()).boxed().toList();
-        firstOpenRequest = openRequests.stream().findFirst().orElse(before.size());
+        requests = new OpenRequests(round.journal());
         String end = kill.call();
         killed = Instant.now();
         assertThat(end).as("the end after the kill").contains("exit code 137");
@@ -87,11 +79,8 @@ final class KillProofs {
 
     /** For R. The kill of a process takes no time, so the requests that were open just before it were under way. */
     void proveWorkWasCutOff() {
-        List<Exchange> now = round.journal().exchanges();
-        Set<Request> cutOff = openRequests.stream().map(now::get)
-                .filter(exchange -> exchange.reply().filter(KillProofs::isCutOff).isPresent())
-                .map(Exchange::request).collect(Collectors.toSet());
-        awaitAnswers(cutOff);
+        Set<Request> cutOff = requests.findCutOff();
+        requests.awaitAnswers(cutOff);
         Map<Integer, Long> waiting = countWaitingOrders();
         round.prove(!cutOff.isEmpty() || !waiting.isEmpty(), describeKill()
                 + "%d requests were under way, got no reply and were answered later, and %s"
@@ -105,16 +94,10 @@ final class KillProofs {
     void proveOrdersWaited() {
         Map<Integer, Long> waiting = countWaitingOrders();
         round.prove(!waiting.isEmpty(), describeKill() + describe(waiting));
-        Set<Request> failed = findRequests(Unknown.class::isInstance);
-        awaitAnswers(failed);
+        Set<Request> failed = requests.findFailed();
+        requests.awaitAnswers(failed);
         round.tell("%d requests failed, at the kill or while PostgreSQL was away, and were answered later"
                 .formatted(failed.size()));
-    }
-
-    /** This needs a service that is ready, because the clients send these requests again until they get an answer. */
-    private void awaitAnswers(Set<Request> requests) {
-        await("an answer to each of " + requests).atMost(LIMIT)
-                .until(() -> findRequests(reply -> !(reply instanceof Unknown)).containsAll(requests));
     }
 
     /** By partition. A partition without such an order is left out. */
@@ -199,11 +182,8 @@ final class KillProofs {
                         .formatted(confirmed, unsent));
     }
 
-    /** The service and this drill have the same clock. */
     private long countConfirmedAfterTheKill() {
-        return round.journal().exchanges().stream().flatMap(exchange -> exchange.reply().stream())
-                .filter(Stored.class::isInstance).map(reply -> ((Stored) reply).order())
-                .filter(order -> order.acceptedAt().isAfter(killed)).map(OrderResponse::orderId).distinct().count();
+        return OpenRequests.countConfirmedSince(round.journal(), killed);
     }
 
     /** The service must go on until the given time after the kill. */
@@ -255,17 +235,5 @@ final class KillProofs {
 
     private long count(String sql, Object... values) {
         return jdbc.queryForObject(sql, Long.class, values);
-    }
-
-    /** Without a connection, a request was not sent. */
-    private static boolean isCutOff(Reply reply) {
-        return reply instanceof Unknown unknown && !unknown.reason().contains("ConnectException");
-    }
-
-    /** The different requests with such a reply. Those that had their reply before the kill are left out. */
-    private Set<Request> findRequests(Predicate<Reply> which) {
-        return round.journal().exchanges().stream().skip(firstOpenRequest)
-                .filter(exchange -> exchange.reply().filter(which).isPresent())
-                .map(Exchange::request).collect(Collectors.toSet());
     }
 }
