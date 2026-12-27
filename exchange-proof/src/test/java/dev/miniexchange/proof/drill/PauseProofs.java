@@ -34,6 +34,11 @@ final class PauseProofs {
 
     /** The first service stands still from here on, at the latest. */
     private Instant paused;
+
+    /** The first service had them in its hands at the pause, or they had just come. */
+    private OpenRequests cutOff;
+
+    /** Those, and what the clients sent to the service while it stood still. It can answer all of them later. */
     private OpenRequests requests;
 
     /** The partitions whose batch was neither stored nor given up. */
@@ -61,20 +66,22 @@ final class PauseProofs {
         sendUntil("the moment of the pause", ENOUGH, () -> hasPassed(begin, moment));
         round.holdTraffic(false);
         await("a pause in the middle of a batch").pollInterval(TICK).atMost(LIMIT).until(this::isPausedWithWork);
-        round.tell(("paused %d ms after the traffic had begun, chosen by the seed were %d ms: %d requests were under "
-                + "way, and partitions %s were in the middle of a batch").formatted(
-                        Duration.between(begin, paused).toMillis(), moment.toMillis(), requests.count(), openBatches));
+        round.tell(("paused %d ms after the traffic had begun, chosen by the seed were %d ms: %d requests were cut "
+                + "off, and partitions %s were in the middle of a batch").formatted(
+                        Duration.between(begin, paused).toMillis(), moment.toMillis(), cutOff.countStillOpen(),
+                        openBatches));
         round.tell("commands in Kafka that the first service had not acknowledged at the pause, by partition: "
                 + OrderCommandMessages.countUnacknowledged());
     }
 
     private boolean isPausedWithWork() throws IOException, InterruptedException {
+        cutOff = new OpenRequests(round.journal());
         first.pause();
         paused = Instant.now();
         requests = new OpenRequests(round.journal());
         awaitEndOfStatements();
         openBatches = findOpenBatches();
-        boolean works = !openBatches.isEmpty() && requests.count() > 0;
+        boolean works = !openBatches.isEmpty() && cutOff.countStillOpen() > 0;
         if (!works) {
             first.wakeUp();
         }
@@ -110,9 +117,10 @@ final class PauseProofs {
         ServiceLog log = new ServiceLog(second);
         sendUntil("the second service with all partitions and all requests", ENOUGH, () -> hasPassed(paused, atLeast)
                 && log.findPartitionsWithEngine().equals(PARTITIONS) && requests.areAnswered());
-        round.tell("the second service has answered the %d requests that got no reply because of the pause, and it has "
-                .formatted(requests.findCutOff().size()) + "confirmed %d orders before the wake-up"
-                        .formatted(OpenRequests.countConfirmedSince(round.journal(), paused)));
+        round.tell("the second service has answered the %d requests that the pause has cut off and all others that the "
+                .formatted(cutOff.findCutOff().size()) + "first one left, %d in all. ".formatted(
+                        requests.findCutOff().size()) + "It has confirmed %d orders before the wake-up".formatted(
+                                OpenRequests.countConfirmedSince(round.journal(), paused)));
     }
 
     /** Both engines must have work now. The first one still has its open batches. */

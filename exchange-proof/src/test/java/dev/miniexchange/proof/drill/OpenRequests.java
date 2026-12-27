@@ -41,13 +41,10 @@ final class OpenRequests {
                 .anyMatch(exchange -> exchange.reply().filter(Stored.class::isInstance).isPresent()));
     }
 
-    int count() {
-        return open.size();
-    }
-
     /** Those that have no reply until now. */
     long countStillOpen() {
-        return open.size();
+        List<Exchange> now = journal.exchanges();
+        return open.stream().filter(number -> now.get(number).reply().isEmpty()).count();
     }
 
     /** True when no client waits for a reply from before the failure, and each repeat has its answer. */
