@@ -31,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -68,7 +69,7 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
     private EnginePartitionPort partitions;
 
     @Autowired
-    private KafkaListenerEndpointRegistry listeners;
+    private ApplicationContext service;
 
     @Autowired
     private RunEngineUseCase runEngine;
@@ -98,13 +99,22 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
     }
 
     void awaitAllPartitions() {
-        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(listener().getContainers())
+        awaitAllPartitions(listener());
+    }
+
+    static void awaitAllPartitions(ConcurrentMessageListenerContainer<?, ?> listener) {
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(listener.getContainers())
                 .as("each thread has one partition").hasSize(4)
                 .allSatisfy(thread -> assertThat(thread.getAssignedPartitions()).hasSize(1)));
     }
 
     ConcurrentMessageListenerContainer<?, ?> listener() {
-        return (ConcurrentMessageListenerContainer<?, ?>) listeners.getListenerContainers().iterator().next();
+        return listenerOf(service);
+    }
+
+    static ConcurrentMessageListenerContainer<?, ?> listenerOf(ApplicationContext service) {
+        return (ConcurrentMessageListenerContainer<?, ?>) service.getBean(KafkaListenerEndpointRegistry.class)
+                .getListenerContainers().iterator().next();
     }
 
     long place(long accountId, String symbol, Side side, long limitPrice, long quantity) {

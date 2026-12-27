@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.MockConsumer;
@@ -26,6 +28,20 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
     /** Every consumer that Spring has made, the oldest first. Each start of the listener makes four. */
     private final List<FakeConsumer> consumers = new CopyOnWriteArrayList<>();
 
+    /** Runs when the listener makes a consumer with this number. The first one has number 1. */
+    private final Map<Integer, Runnable> beforeConsumer = new ConcurrentHashMap<>();
+
+    /** Runs once, at the first question of a start, when the listener does not run yet. */
+    private final AtomicReference<Runnable> beforeStart = new AtomicReference<>(() -> { });
+
+    void beforeConsumer(int number, Runnable step) {
+        beforeConsumer.put(number, step);
+    }
+
+    void beforeNextStart(Runnable step) {
+        beforeStart.set(step);
+    }
+
     int madeConsumers() {
         return consumers.size();
     }
@@ -40,6 +56,7 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
     @Override
     public Consumer<Object, Object> createConsumer(String groupId, String clientIdPrefix, String clientIdSuffix,
             Properties settings) {
+        beforeConsumer.getOrDefault(consumers.size() + 1, () -> { }).run();
         FakeConsumer consumer = new FakeConsumer();
         consumers.add(consumer);
         return consumer;
@@ -57,6 +74,7 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
 
     @Override
     public Map<String, Object> getConfigurationProperties() {
+        beforeStart.getAndSet(() -> { }).run();
         return Map.of("group.id", "exchange-engine", "auto.offset.reset", "earliest");
     }
 
@@ -91,11 +109,20 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
         }
 
         void isShutOut() {
-            fails(new FencedInstanceIdException("planted"));
+            isShutOutAfter(() -> { });
         }
 
-        void fails(Throwable error) {
-            steps.add(() -> sneakyThrow(error));
+        void isShutOutAfter(Runnable step) {
+            steps.add(() -> {
+                step.run();
+                throw new FencedInstanceIdException("planted");
+            });
+        }
+
+        void hasAnErrorOfTheJvm() {
+            steps.add(() -> {
+                throw new OutOfMemoryError("planted");
+            });
         }
 
         /** The end of this consumer waits until the threads of the others have ended. */
@@ -110,11 +137,6 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-        }
-
-        @SuppressWarnings("unchecked")
-        private static <E extends Throwable> void sneakyThrow(Throwable error) throws E {
-            throw (E) error;
         }
     }
 }
