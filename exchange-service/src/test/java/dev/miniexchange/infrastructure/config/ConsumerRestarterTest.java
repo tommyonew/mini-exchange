@@ -229,6 +229,31 @@ class ConsumerRestarterTest extends ListenerWithFakeKafka {
                 .contains(" ERROR ");
     }
 
+    /** Those that run already are shut out and end before anybody looks at the error. So a new start is planned. */
+    @Test
+    void should_stay_stopped_when_kafka_shuts_out_a_consumer_while_an_error_breaks_off_the_start() {
+        shutOut(kafka.lastFour().get(1));
+        kafka.beforeConsumer(7, () -> {
+            kafka.lastConsumer().isShutOut();
+            throw new KafkaException("planted", new OutOfMemoryError("planted")) {
+                @Override
+                public synchronized Throwable getCause() {
+                    awaitTheEndOfAllFour();
+                    return super.getCause();
+                }
+            };
+        });
+        planned.runLast();
+        assertThat(planned.waits).as("plans, also one after the error").hasSizeGreaterThan(1);
+        kafka.beforeConsumer(7, () -> { });
+
+        planned.runLast();
+
+        assertThat(listener.isRunning()).isFalse();
+        assertThat(kafka.madeConsumers()).isEqualTo(6);
+        assertThat(health()).isEqualTo(Status.DOWN);
+    }
+
     /** For example when the name of the server has no address. Two consumers run already when the third one fails. */
     @Test
     void should_try_again_after_one_second_when_the_kafka_client_cannot_be_made() {
