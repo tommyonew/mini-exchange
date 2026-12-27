@@ -106,6 +106,21 @@ class OrderConsumersHealthTest extends ListenerWithFakeKafka {
         assertThat(output).containsOnlyOnce("Kafka has shut out a consumer").containsOnlyOnce("consumers are back");
     }
 
+    /** The first three were back, but they have ended again. */
+    @Test
+    void should_say_down_when_only_one_has_joined_since_the_last_stop() {
+        startListener();
+        shutOut(kafka.lastFour().get(1));
+        planned.runLast();
+        join(0, 1, 2);
+        shutOut(kafka.lastFour().get(1));
+        planned.runLast();
+
+        join(3);
+
+        assertThat(health()).isEqualTo(DOWN);
+    }
+
     @Test
     void should_say_down_when_a_consumer_has_an_error_of_the_jvm() {
         startListener();
