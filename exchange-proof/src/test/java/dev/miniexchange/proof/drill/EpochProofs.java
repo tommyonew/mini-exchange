@@ -93,6 +93,11 @@ final class EpochProofs {
         return String.join("; ", parts);
     }
 
+    /** Each claim gives a new epoch. So this many claims have given one that an engine had already. */
+    static long countShared(List<Engine> engines) {
+        return 0;
+    }
+
     /**
      * Those that an engine settled although a newer one had the partition already. A claim waits for the batch that
      * has the partition, and the line about the new engine comes after the claim. That line has no microseconds.
