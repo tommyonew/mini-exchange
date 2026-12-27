@@ -35,6 +35,7 @@ final class DrillTraffic {
 
     /** Only for the clients that were started last. */
     void hold(boolean held) {
+        groups.get(groups.size() - 1).hold(held);
     }
 
     /** Ends all clients, also when some have failed. It throws the first error, with the later ones as suppressed. */

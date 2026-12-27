@@ -127,6 +127,11 @@ public final class DrillRound implements AutoCloseable {
         traffic.pause();
     }
 
+    /** While the clients are held, they send nothing new. */
+    void holdTraffic(boolean held) {
+        traffic.hold(held);
+    }
+
     /** A drill can give more than the usual cash and shares, before it starts the traffic. */
     public void deposit(List<DepositRequest> deposits) throws IOException, InterruptedException {
         lastService().awaitReady();
