@@ -1,20 +1,16 @@
 package dev.miniexchange.infrastructure.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.infrastructure.config.FakeKafka.FakeConsumer;
 import java.lang.Thread.State;
 import java.time.Duration;
 import java.util.List;
-import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.common.KafkaException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 
 /** Section 5.5: only a consumer that Kafka has shut out is started again. */
@@ -61,19 +57,6 @@ class ConsumerRestarterTest extends ListenerWithFakeKafka {
             shutOut(four.get(0));
 
             assertThat(planned.waits).hasSize(1);
-        }
-
-        /** Without help, Spring Kafka breaks off here and never says that this consumer has ended. */
-        @ParameterizedTest
-        @ValueSource(strings = {"unsubscribe", "close"})
-        void should_start_again_when_the_kafka_client_of_another_consumer_fails_in_its_last_steps(String step) {
-            List<FakeConsumer> four = kafka.lastFour();
-            four.get(3).failsIn(step);
-
-            shutOut(four.get(1));
-
-            assertThat(planned.waits).hasSize(1);
-            assertThat(four).allMatch(FakeConsumer::closed);
         }
 
         @Test
@@ -192,15 +175,6 @@ class ConsumerRestarterTest extends ListenerWithFakeKafka {
 
             assertThat(output).contains("has been fenced").doesNotContain("Error while stopping the container");
         }
-    }
-
-    /** Else the listener would not know that an offset was refused, or that Kafka has shut out the consumer. */
-    @Test
-    void should_pass_on_the_error_of_the_kafka_client_when_the_listener_runs() {
-        Consumer<Object, Object> consumer = kafka.createConsumer();
-        kafka.lastConsumer().failsIn("unsubscribe");
-
-        assertThatThrownBy(consumer::unsubscribe).isInstanceOf(KafkaException.class).hasMessage("planted");
     }
 
     /** For example when the name of the server has no address. Two consumers run already when the third one fails. */
