@@ -91,6 +91,16 @@ class DrillRoundDrill extends DrillSetup {
         assertThat(lastReport("late")).startsWith("RED  late, seed 10, ended early: ").contains("planted");
     }
 
+    /** The other rounds of its drill go on. So the summary must name it. */
+    @Test
+    void should_count_a_round_that_ended_early_as_red() {
+        assertThatThrownBy(() -> play("counted", 12, none -> {
+            throw new IllegalStateException("planted");
+        })).hasMessage("planted");
+
+        assertThat(summary.lines()).contains("counted: rounds 1, red 1, seeds of the red rounds [12]");
+    }
+
     /** After a 500, nobody knows what is stored, section 5.2. */
     @Test
     void should_send_a_deposit_again_when_the_service_had_an_error() throws Exception {
@@ -206,6 +216,7 @@ class DrillRoundDrill extends DrillSetup {
         });
 
         assertThat(played.problems()).isEmpty();
+        assertThat(summary.lines()).contains("lost: rounds 1, red 0, seeds of the red rounds []");
     }
 
     /** Its book belongs to the old tables. So it would write old orders into the new ones. */

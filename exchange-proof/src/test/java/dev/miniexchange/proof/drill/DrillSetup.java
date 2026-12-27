@@ -24,6 +24,7 @@ abstract class DrillSetup {
         void play(DrillRound round) throws Exception;
     }
 
+    final DrillSummary summary = new DrillSummary();
     private final Path reports;
     Infrastructure infrastructure;
     JdbcTemplate jdbc;
