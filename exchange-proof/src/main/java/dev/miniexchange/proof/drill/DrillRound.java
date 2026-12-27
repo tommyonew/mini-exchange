@@ -97,6 +97,11 @@ public final class DrillRound implements AutoCloseable {
         return lastService();
     }
 
+    /** For drill P4: the service runs next to the first one. From now on, the clients send to this one. */
+    public ServiceProcess startSecondService(String... settings) throws IOException {
+        return startService(settings);
+    }
+
     /** Steps 2 and 3: gives the accounts their cash and shares, and starts the clients. */
     public void startTraffic() throws IOException, InterruptedException {
         deposit(OrderGenerator.deposits());
