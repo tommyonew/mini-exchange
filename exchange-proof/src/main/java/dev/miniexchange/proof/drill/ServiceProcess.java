@@ -28,6 +28,7 @@ public final class ServiceProcess implements AutoCloseable {
     private static final String HOST = "127.0.0.1";
     private static final int PORT = 8080;
     private static final Duration START_LIMIT = Duration.ofSeconds(60);
+    private static final Duration KILL_LIMIT = Duration.ofSeconds(60);
     private static final Duration TICK = Duration.ofMillis(100);
 
     private final Process process;
@@ -82,11 +83,19 @@ public final class ServiceProcess implements AutoCloseable {
         return call.get();
     }
 
+    /** Waits. The service must go on for this time. */
     public void runFor(Duration time) throws InterruptedException {
-        diesWithin(time);
+        if (diesWithin(time)) {
+            throw new IllegalStateException("The service has ended by itself: " + this);
+        }
     }
 
-    public void kill() {
+    /** A kill -9 from outside, as in drill R. The caller looks at the exit code, which shows whether it has worked. */
+    public void kill() throws InterruptedException {
+        if (!process.isAlive()) {
+            throw new IllegalStateException("The service has ended before the kill: " + this);
+        }
+        process.destroyForcibly().waitFor(KILL_LIMIT.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** From the log. The service has a counter too, but that is gone when the service is dead. */
