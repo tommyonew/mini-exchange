@@ -16,6 +16,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +32,9 @@ public final class ServiceProcess implements AutoCloseable {
     private static final Duration START_LIMIT = Duration.ofSeconds(60);
     private static final Duration KILL_LIMIT = Duration.ofSeconds(60);
     private static final Duration TICK = Duration.ofMillis(100);
+
+    /** The space shows that the whole number is there. */
+    private static final Pattern SENT_AGAIN = Pattern.compile("The sweeper has marked (\\d+) ");
 
     private final Process process;
     private final Path log;
@@ -100,8 +105,8 @@ public final class ServiceProcess implements AutoCloseable {
 
     /** From the log. The service has a counter too, but that is gone when the service is dead. */
     long commandsSentAgain() throws IOException {
-        return findAll("The sweeper has marked ").stream()
-                .mapToLong(rest -> Long.parseLong(rest.substring(0, rest.indexOf(' ')))).sum();
+        return findLines("The sweeper has marked").stream().map(SENT_AGAIN::matcher).filter(Matcher::find)
+                .mapToLong(number -> Long.parseLong(number.group(1))).sum();
     }
 
     /** Waits for the end of the service, at most for the given time. */
@@ -109,13 +114,9 @@ public final class ServiceProcess implements AutoCloseable {
         return process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
     }
 
+    /** The rest of the first line in the log that has this text. */
     private Optional<String> find(String text) throws IOException {
-        return findAll(text).stream().findFirst();
-    }
-
-    /** The rest of each line in the log that has this text. */
-    private List<String> findAll(String text) throws IOException {
-        return findLines(text).stream().map(line -> line.substring(line.indexOf(text) + text.length())).toList();
+        return findLines(text).stream().map(line -> line.substring(line.indexOf(text) + text.length())).findFirst();
     }
 
     /** The lines in the log that have this text. */
