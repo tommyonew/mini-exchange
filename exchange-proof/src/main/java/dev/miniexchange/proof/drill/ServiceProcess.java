@@ -82,6 +82,13 @@ public final class ServiceProcess implements AutoCloseable {
         return call.get();
     }
 
+    public void runFor(Duration time) throws InterruptedException {
+        diesWithin(time);
+    }
+
+    public void kill() {
+    }
+
     /** From the log. The service has a counter too, but that is gone when the service is dead. */
     long commandsSentAgain() throws IOException {
         return findAll("The sweeper has marked ").stream()

@@ -76,6 +76,29 @@ class ServiceProcessTest {
     }
 
     @Test
+    void should_die_by_the_signal_when_it_is_killed() throws Exception {
+        service.kill();
+
+        assertThat(service.toString()).startsWith("exit code 137,");
+    }
+
+    /** Then the kill has proved nothing, and its round must not go on. */
+    @Test
+    void should_refuse_the_kill_when_the_service_has_ended_by_itself() throws Exception {
+        assertThat(service.diesWithin(LIMIT)).isTrue();
+
+        assertThatThrownBy(() -> service.kill()).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("has ended before the kill").hasMessageContaining("exit code 1,");
+    }
+
+    /** A service must live through the failure of a container. */
+    @Test
+    void should_say_that_the_service_has_ended_when_it_had_to_go_on() {
+        assertThatThrownBy(() -> service.runFor(LIMIT)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("has ended by itself").hasMessageContaining("exit code 1,");
+    }
+
+    @Test
     void should_leave_no_process_behind_when_closed() throws Exception {
         List<ProcessHandle> started = services();
         assertThat(started).hasSize(1);
