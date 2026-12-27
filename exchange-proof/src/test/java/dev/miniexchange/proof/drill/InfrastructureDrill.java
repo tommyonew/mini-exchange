@@ -30,11 +30,12 @@ class InfrastructureDrill extends DrillSetup {
             proofs.awaitAllEngines(service);
             try {
                 proofs.kill(service, () -> infrastructure.kill("postgres"));
-                service.runFor(Duration.ofSeconds(3));
+                proofs.runUntil(service, Duration.ofSeconds(3));
+                proofs.proveAway("PostgreSQL", Duration.ofSeconds(3));
             } finally {
                 infrastructure.start("postgres");
             }
-            proofs.awaitNextCommand("PostgreSQL");
+            proofs.awaitNextCommand();
             postgres.proveItHasStartedAgain();
             postgres.proveCommitsAreDurable();
             round.continueTraffic();
@@ -53,12 +54,13 @@ class InfrastructureDrill extends DrillSetup {
                 proofs.kill(service, () -> infrastructure.kill("kafka"));
                 proofs.awaitOrdersAfterTheKill();
                 round.pauseTraffic();
-                service.runFor(proofs.timeUntil(Duration.ofSeconds(10)));
+                proofs.runUntil(service, Duration.ofSeconds(10));
                 proofs.proveOrdersWereConfirmedAfterTheKill();
+                proofs.proveAway("Kafka", Duration.ofSeconds(10));
             } finally {
                 infrastructure.start("kafka");
             }
-            proofs.awaitNextCommand("Kafka");
+            proofs.awaitNextOrder();
             round.resumeTraffic();
             round.continueTraffic();
             round.proveAfterDraining(() -> proofs.tellShutOuts(service));

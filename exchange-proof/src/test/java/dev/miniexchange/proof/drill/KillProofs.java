@@ -17,6 +17,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
@@ -160,13 +161,30 @@ final class KillProofs {
                 .formatted(commands.size()) + "them again, except " + missing);
     }
 
-    /** After the failure, the same service settles commands again. Nobody has started it again. */
-    void awaitNextCommand(String container) {
+    /** For P1. PostgreSQL was dead at the end of the kill. So whatever has a later time was stored after its return. */
+    void awaitNextCommand() {
+        awaitEngine("PostgreSQL", "SELECT min(processed_at) FROM processed_event WHERE processed_at > ?");
+    }
+
+    /**
+     * For P2. Without Kafka, the engine can still settle commands that it got before the kill. An order that was
+     * accepted after the kill can only reach it through the Kafka that is back.
+     */
+    void awaitNextOrder() {
+        awaitEngine("Kafka", "SELECT min(processed_at) FROM orders WHERE accepted_at > ?");
+    }
+
+    /** After the failure, the same service goes on. Nobody has started it again. */
+    private void awaitEngine(String container, String findFirst) {
         Instant healthy = Instant.now();
-        await("a command after the new start of " + container).atMost(LIMIT).until(() -> count(
-                "SELECT count(*) FROM processed_event WHERE processed_at > ?", Timestamp.from(healthy)) > 0);
-        round.tell("%s was healthy again %d ms after the kill, and the engine went on %d ms later".formatted(container,
-                Duration.between(killed, healthy).toMillis(), Duration.between(healthy, Instant.now()).toMillis()));
+        Timestamp first = await("the engine after the return of " + container).atMost(LIMIT).until(
+                () -> jdbc.queryForObject(findFirst, Timestamp.class, Timestamp.from(killed)), Objects::nonNull);
+        round.tell("%s was healthy again %d ms after the kill, and the engine went on %d ms after the kill".formatted(
+                container, millisAfterTheKill(healthy), millisAfterTheKill(first.toInstant())));
+    }
+
+    private long millisAfterTheKill(Instant time) {
+        return Duration.between(killed, time).toMillis();
     }
 
     /** For P1, before the kill. An engine that did not exist yet cannot be dropped. */
@@ -207,9 +225,18 @@ final class KillProofs {
                 .filter(order -> order.acceptedAt().isAfter(killed)).map(OrderResponse::orderId).distinct().count();
     }
 
-    /** What is left of the given time after the kill. */
-    Duration timeUntil(Duration afterTheKill) {
-        return Duration.between(Instant.now(), killed.plus(afterTheKill));
+    /** The service must go on until the given time after the kill. */
+    void runUntil(ServiceProcess service, Duration afterTheKill) throws InterruptedException {
+        while (millisAfterTheKill(Instant.now()) < afterTheKill.toMillis()) {
+            service.runFor(afterTheKill.minusMillis(millisAfterTheKill(Instant.now())));
+        }
+    }
+
+    /** Just before the new start. The caller gives the time of section 6.3, also when it has waited shorter. */
+    void proveAway(String container, Duration needed) {
+        long away = millisAfterTheKill(Instant.now());
+        round.prove(away >= needed.toMillis(), "%s was away for %d ms before its new start, needed: %d"
+                .formatted(container, away, needed.toMillis()));
     }
 
     /** Section 5.5: after a standstill, Kafka can shut out the consumers. The health check says DOWN in this time. */
