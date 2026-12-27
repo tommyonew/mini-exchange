@@ -49,6 +49,10 @@ final class PauseProofs {
         this.firstLog = new ServiceLog(first);
     }
 
+    Instant paused() {
+        return paused;
+    }
+
     /** Step 4. The pause comes at the first moment after the chosen one that has a batch and a request under way. */
     void pauseInTheMiddleOfABatch(long seed) throws IOException, InterruptedException {
         OpenRequests.awaitFirstConfirmedOrder(round.journal());
@@ -181,9 +185,17 @@ final class PauseProofs {
         round.prove(!first.diesWithin(Duration.ZERO) && inThePause == 0,
                 "process %d still runs, its state is %s, and its log has %d entries from the time of the pause"
                         .formatted(first.pid(), first.state(), inThePause));
-        round.tell("late work of the first service for requests from before the pause: %d orders and %d cancels stored,"
-                .formatted(firstLog.count(" is accepted: ", woken), firstLog.count("A cancel of order ", woken))
-                + " %d requests failed".formatted(firstLog.count(" failed with an unexpected error", woken)));
+        tellLateRequests();
         round.tell("at the end, the partitions belong to " + OrderCommandMessages.awaitOwners());
+    }
+
+    /** The journal checks these requests like all the others. */
+    private void tellLateRequests() throws IOException {
+        List<Long> late = firstLog.findOrders(woken);
+        long stored = late.stream().filter(order -> jdbc.queryForObject(
+                "SELECT count(*) FROM orders WHERE id = ?", Long.class, order) > 0).count();
+        round.tell("late work of the first service after the wake-up: %d requests failed. "
+                .formatted(firstLog.count(" failed with an unexpected error", woken))
+                + "It wanted to store %d orders, and %d of them are stored".formatted(late.size(), stored));
     }
 }

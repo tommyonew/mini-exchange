@@ -33,7 +33,8 @@ class PausedEngineDrill extends DrillSetup {
             proofs.wakeUpTheFirstService();
             proofs.sendAfterTheWakeUp(Duration.ofSeconds(5));
             round.proveAfterDraining(proofs::proveOpenBatchesWereRefused);
-            round.proveAfterDraining(new EpochProofs(round, jdbc, first, second)::proveEpochsNeverGoBack);
+            round.proveAfterDraining(() -> new EpochProofs(round, jdbc, first, second)
+                    .proveEpochsNeverGoBack(proofs.paused()));
         });
 
         assertThat(played.problems()).isEmpty();

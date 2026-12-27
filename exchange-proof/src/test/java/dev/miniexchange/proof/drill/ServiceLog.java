@@ -14,6 +14,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
 /** What the log of a service tells a drill. The service and the drill have the same clock. */
@@ -30,6 +31,9 @@ final class ServiceLog {
             Pattern.compile("(\\d{4}-\\d\\d-\\d\\dT\\S+) +\\w+ \\d+ --- \\[(.+?)] .*");
     private static final Pattern FENCED =
             Pattern.compile("PartitionFencedException: Epoch (\\d+ of partition \\d+) is over");
+    private static final Pattern ENGINE = Pattern.compile("Partition (\\d+)" + NEW_ENGINE + "(\\d+): ");
+    private static final Pattern SETTLED = Pattern.compile(" settled a batch in epoch (\\d+): \\[(.+?)], ");
+    private static final Pattern ORDER = Pattern.compile(": Order (\\d+) of .+ is accepted: ");
     private static final String TIMEOUT = "terminating connection due to idle-in-transaction timeout";
 
     private record Entry(OffsetDateTime time, String thread, String text) {
@@ -116,17 +120,25 @@ final class ServiceLog {
     }
 
     List<Engine> findEngines() throws IOException {
-        return List.of();
+        return service.findLines(NEW_ENGINE).stream()
+                .flatMap(line -> ENGINE.matcher(line).results().map(engine -> new Engine(
+                        Integer.parseInt(engine.group(1)), Long.parseLong(engine.group(2)), timeOf(line)))).toList();
     }
 
     /** By command, the epoch of the engine that settled it. */
     Map<String, Long> findEpochs() throws IOException {
-        return Map.of();
+        Map<String, Long> epochs = new HashMap<>();
+        for (String line : service.findLines(" settled a batch ")) {
+            SETTLED.matcher(line).results().forEach(batch -> Stream.of(batch.group(2).split(", "))
+                    .forEach(command -> epochs.put(command, Long.valueOf(batch.group(1)))));
+        }
+        return epochs;
     }
 
     /** The orders that the service wanted to store since this time. The commit comes after the line in the log. */
     List<Long> findOrders(Instant begin) throws IOException {
-        return List.of();
+        return service.findLines(" is accepted: ").stream().filter(line -> !timeOf(line).toInstant().isBefore(begin))
+                .flatMap(line -> ORDER.matcher(line).results().map(order -> Long.valueOf(order.group(1)))).toList();
     }
 
     long count(String text, Instant begin) throws IOException {
