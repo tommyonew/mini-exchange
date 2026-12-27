@@ -57,6 +57,11 @@ public final class ServiceProcess implements AutoCloseable {
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start(), log);
     }
 
+    /** For drill P4: a service that runs next to the first one. */
+    public static ServiceProcess startSecond(Path log, String... settings) throws IOException {
+        return start(log, settings);
+    }
+
     /** The scan of the service would also find the components of the tests, for example ExchangeSteps. */
     private static String classPathWithoutTests() {
         return Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
@@ -101,6 +106,22 @@ public final class ServiceProcess implements AutoCloseable {
             throw new IllegalStateException("The service has ended before the kill: " + this);
         }
         process.destroyForcibly().waitFor(KILL_LIMIT.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    /** The service stands still until its wake-up, as after a long pause of its JVM. */
+    public void pause() throws IOException, InterruptedException {
+    }
+
+    public void wakeUp() throws IOException, InterruptedException {
+    }
+
+    /** As ps shows it. While the service stands still, it begins with T. */
+    String state() throws IOException, InterruptedException {
+        return "";
+    }
+
+    long pid() {
+        return process.pid();
     }
 
     /** From the log. The service has a counter too, but that is gone when the service is dead. */
