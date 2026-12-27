@@ -89,8 +89,8 @@ final class KillProofs {
         Instant healthy = Instant.now();
         await("a command after the new start of " + container).atMost(LIMIT).until(() -> count(
                 "SELECT count(*) FROM processed_event WHERE processed_at > ?", Timestamp.from(healthy)) > 0);
-        round.tell("the engine went on %d ms after %s was healthy again".formatted(
-                Duration.between(healthy, Instant.now()).toMillis(), container));
+        round.tell("%s was healthy again %d ms after the kill, and the engine went on %d ms later".formatted(container,
+                Duration.between(killed, healthy).toMillis(), Duration.between(healthy, Instant.now()).toMillis()));
     }
 
     /** Section 5.5: after an error, the engine of a partition is dropped. So there are more than the first four. */
