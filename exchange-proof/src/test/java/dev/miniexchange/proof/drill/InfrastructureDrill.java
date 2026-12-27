@@ -25,7 +25,9 @@ class InfrastructureDrill extends DrillSetup {
         assertGreen(play("P1", seed, round -> {
             ServiceProcess service = startWithMuchMoney(round);
             KillProofs proofs = new KillProofs(round, jdbc, seed);
-            proofs.proveCommitsAreDurable();
+            PostgresProofs postgres = new PostgresProofs(round, jdbc);
+            postgres.proveCommitsAreDurable();
+            proofs.awaitAllEngines(service);
             try {
                 proofs.kill(service, () -> infrastructure.kill("postgres"));
                 service.runFor(Duration.ofSeconds(3));
@@ -33,10 +35,11 @@ class InfrastructureDrill extends DrillSetup {
                 infrastructure.start("postgres");
             }
             proofs.awaitNextCommand("PostgreSQL");
-            proofs.proveCommitsAreDurable();
+            postgres.proveItHasStartedAgain();
+            postgres.proveCommitsAreDurable();
             round.continueTraffic();
-            proofs.proveWorkWasCutOff();
-            proofs.tellEngines(service);
+            proofs.proveOrdersWaited();
+            round.proveAfterDraining(() -> proofs.proveEnginesWereBuiltAgain(service));
         }));
     }
 

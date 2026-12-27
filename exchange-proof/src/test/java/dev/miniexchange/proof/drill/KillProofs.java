@@ -16,13 +16,14 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -36,6 +37,7 @@ final class KillProofs {
     /** In milliseconds. Step 3 of a round: the clients send for about three seconds before the failure. */
     private static final int TRAFFIC = 3_000;
 
+    private static final Set<Integer> PARTITIONS = Set.of(0, 1, 2, 3);
     private static final int ORDERS_WITHOUT_KAFKA = 200;
     private static final int ORDERS_ONLY_IN_KAFKA = 10;
 
@@ -45,7 +47,8 @@ final class KillProofs {
 
     /** All requests before this one had their reply before the kill. */
     private int firstOpenRequest;
-    private Instant firstOrder;
+    private List<Integer> openRequests;
+    private Instant begin;
     private Instant killed;
 
     /** For P3: the place commands of the orders that the engine did not know when Kafka lost its data. */
@@ -61,34 +64,76 @@ final class KillProofs {
         moment = random.nextInt(TRAFFIC);
     }
 
-    /** Step 4. The kill returns how its victim has ended. The traffic begins with the first confirmed order. */
+    /**
+     * Step 4. The kill returns how its victim has ended. The traffic has begun with the first confirmed order, and in
+     * P1 with the last of the four engines.
+     */
     void kill(ServiceProcess service, Callable<String> kill) throws Exception {
         await("the first confirmed order").atMost(LIMIT).until(() -> !findRequests(Stored.class::isInstance).isEmpty());
-        firstOrder = Instant.now();
+        begin = Instant.now();
         service.runFor(Duration.ofMillis(moment));
         List<Exchange> before = round.journal().exchanges();
-        firstOpenRequest = (int) before.stream().takeWhile(exchange -> exchange.reply().isPresent()).count();
+        openRequests = IntStream.range(0, before.size())
+                .filter(number -> before.get(number).reply().isEmpty()).boxed().toList();
+        firstOpenRequest = openRequests.stream().findFirst().orElse(before.size());
         String end = kill.call();
         killed = Instant.now();
         assertThat(end).as("the end after the kill").contains("exit code 137");
     }
 
     private String describeKill() {
-        return "killed %d ms after the first order, chosen by the seed were %d ms: "
-                .formatted(Duration.between(firstOrder, killed).toMillis(), moment);
+        return "killed %d ms after the traffic had begun, chosen by the seed were %d ms: "
+                .formatted(Duration.between(begin, killed).toMillis(), moment);
+    }
+
+    /** For R. The kill of a process takes no time, so the requests that were open just before it were under way. */
+    void proveWorkWasCutOff() {
+        List<Exchange> now = round.journal().exchanges();
+        Set<Request> cutOff = openRequests.stream().map(now::get)
+                .filter(exchange -> exchange.reply().filter(KillProofs::isCutOff).isPresent())
+                .map(Exchange::request).collect(Collectors.toSet());
+        awaitAnswers(cutOff);
+        Map<Integer, Long> waiting = countWaitingOrders();
+        round.prove(!cutOff.isEmpty() || !waiting.isEmpty(), describeKill()
+                + "%d requests were under way, got no reply and were answered later, and %s"
+                        .formatted(cutOff.size(), describe(waiting)));
+    }
+
+    /**
+     * For P1. The service lives and its clients go on to send, so a request that failed does not show that the kill has
+     * hit any work. Only the orders that the engine had not settled yet show it.
+     */
+    void proveOrdersWaited() {
+        Map<Integer, Long> waiting = countWaitingOrders();
+        round.prove(!waiting.isEmpty(), describeKill() + describe(waiting));
+        Set<Request> failed = findRequests(Unknown.class::isInstance);
+        awaitAnswers(failed);
+        round.tell("%d requests failed, at the kill or while PostgreSQL was away, and were answered later"
+                .formatted(failed.size()));
     }
 
     /** This needs a service that is ready, because the clients send these requests again until they get an answer. */
-    void proveWorkWasCutOff() {
-        Set<Request> cutOff = findRequests(KillProofs::isCutOff);
-        await("an answer to each of " + cutOff).atMost(LIMIT)
-                .until(() -> findRequests(reply -> !(reply instanceof Unknown)).containsAll(cutOff));
-        long waiting = count("""
-                SELECT count(*) FROM orders WHERE accepted_at < ? AND (processed_at IS NULL OR processed_at > ?)
-                """, Timestamp.from(killed), Timestamp.from(killed));
-        round.prove(!cutOff.isEmpty() || waiting > 0, describeKill()
-                + "%d requests got no reply and were answered later, and %d orders waited for the engine"
-                        .formatted(cutOff.size(), waiting));
+    private void awaitAnswers(Set<Request> requests) {
+        await("an answer to each of " + requests).atMost(LIMIT)
+                .until(() -> findRequests(reply -> !(reply instanceof Unknown)).containsAll(requests));
+    }
+
+    /** By partition. A partition without such an order is left out. */
+    private Map<Integer, Long> countWaitingOrders() {
+        Map<Integer, Long> waiting = new TreeMap<>();
+        jdbc.query("""
+                SELECT i.partition_id, count(*) FROM orders o JOIN instrument i ON i.symbol = o.symbol
+                WHERE o.accepted_at < ? AND (o.processed_at IS NULL OR o.processed_at > ?)
+                GROUP BY i.partition_id
+                """, row -> {
+                    waiting.put(row.getInt(1), row.getLong(2));
+                }, Timestamp.from(killed), Timestamp.from(killed));
+        return waiting;
+    }
+
+    private static String describe(Map<Integer, Long> waiting) {
+        return "%d orders waited for the engine, by partition %s"
+                .formatted(waiting.values().stream().mapToLong(Long::longValue).sum(), waiting);
     }
 
     /**
@@ -115,14 +160,6 @@ final class KillProofs {
                 .formatted(commands.size()) + "them again, except " + missing);
     }
 
-    /** Rule 12. Without these settings, a kill of PostgreSQL would prove nothing. */
-    void proveCommitsAreDurable() {
-        List<String> settings = Stream.of("fsync", "synchronous_commit", "full_page_writes")
-                .map(name -> name + " " + jdbc.queryForObject("SHOW " + name, String.class)).toList();
-        round.prove(settings.equals(List.of("fsync on", "synchronous_commit on", "full_page_writes on")),
-                "settings of PostgreSQL: " + settings);
-    }
-
     /** After the failure, the same service settles commands again. Nobody has started it again. */
     void awaitNextCommand(String container) {
         Instant healthy = Instant.now();
@@ -132,9 +169,21 @@ final class KillProofs {
                 Duration.between(killed, healthy).toMillis(), Duration.between(healthy, Instant.now()).toMillis()));
     }
 
-    /** Section 5.5: after an error, the engine of a partition is dropped. So there are more than the first four. */
-    void tellEngines(ServiceProcess service) throws IOException {
-        round.tell("engines that the service has built: " + service.findLines(" has a new engine in epoch ").size());
+    /** For P1, before the kill. An engine that did not exist yet cannot be dropped. */
+    void awaitAllEngines(ServiceProcess service) {
+        await("the engines of all partitions").atMost(LIMIT)
+                .until(() -> new ServiceLog(service).findPartitionsWithNewEngine(Instant.EPOCH).equals(PARTITIONS));
+    }
+
+    /**
+     * Section 5.5: after an error, the engine of a partition is dropped and built again. This needs a drained system,
+     * because a partition gets its new engine with its next batch.
+     */
+    void proveEnginesWereBuiltAgain(ServiceProcess service) throws IOException {
+        ServiceLog log = new ServiceLog(service);
+        Set<Integer> again = log.findPartitionsWithNewEngine(killed);
+        round.prove(again.equals(PARTITIONS), "partitions with a new engine after the kill: %s, engines in all: %d"
+                .formatted(again, log.countEngines()));
     }
 
     /** For P2. The number is a small part of what the outbox can hold, and enough for the proof. */
@@ -165,15 +214,10 @@ final class KillProofs {
 
     /** Section 5.5: after a standstill, Kafka can shut out the consumers. The health check says DOWN in this time. */
     void tellShutOuts(ServiceProcess service) throws IOException {
-        List<OffsetDateTime> away = findTimes(service, "Kafka has shut out a consumer");
-        List<OffsetDateTime> back = findTimes(service, "consumers are back in the consumer group");
+        List<OffsetDateTime> away = new ServiceLog(service).findTimes("Kafka has shut out a consumer");
+        List<OffsetDateTime> back = new ServiceLog(service).findTimes("consumers are back in the consumer group");
         round.tell(away.isEmpty() ? "Kafka has shut out no consumer"
                 : "Kafka has shut out a consumer. The health check said DOWN from %s until %s".formatted(away, back));
-    }
-
-    private static List<OffsetDateTime> findTimes(ServiceProcess service, String text) throws IOException {
-        return service.findLines(text).stream()
-                .map(line -> OffsetDateTime.parse(line.substring(0, line.indexOf(' ')))).toList();
     }
 
     /** For P3. The relay has sent more orders than the engine has settled. */
@@ -213,7 +257,7 @@ final class KillProofs {
         return jdbc.queryForObject(sql, Long.class, values);
     }
 
-    /** No reply, or a 500. A request without a connection was not sent, so it was not under way. */
+    /** Without a connection, a request was not sent. */
     private static boolean isCutOff(Reply reply) {
         return reply instanceof Unknown unknown && !unknown.reason().contains("ConnectException");
     }
