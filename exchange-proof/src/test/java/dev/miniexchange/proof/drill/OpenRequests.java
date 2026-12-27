@@ -45,6 +45,11 @@ final class OpenRequests {
         return open.size();
     }
 
+    /** Those that have no reply until now. */
+    long countStillOpen() {
+        return open.size();
+    }
+
     /** True when no client waits for a reply from before the failure, and each repeat has its answer. */
     boolean areAnswered() {
         List<Exchange> now = journal.exchanges();
