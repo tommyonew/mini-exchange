@@ -94,6 +94,10 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
 
     void startListener() {
         listener().start();
+        awaitAllPartitions();
+    }
+
+    void awaitAllPartitions() {
         await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(listener().getContainers())
                 .as("each thread has one partition").hasSize(4)
                 .allSatisfy(thread -> assertThat(thread.getAssignedPartitions()).hasSize(1)));

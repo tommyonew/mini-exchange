@@ -5,9 +5,11 @@ import java.util.Map;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ProducerListener;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.FixedBackOff;
 
@@ -43,5 +45,10 @@ public class KafkaConfig {
         DefaultErrorHandler handler = new RedeliveringErrorHandler(orderCommandBackOff);
         handler.setClassifications(Map.of(), true);
         return handler;
+    }
+
+    @Bean
+    ConsumerRestarter orderConsumerRestarter(KafkaListenerEndpointRegistry listeners, TaskScheduler scheduler) {
+        return new ConsumerRestarter(listeners, scheduler);
     }
 }

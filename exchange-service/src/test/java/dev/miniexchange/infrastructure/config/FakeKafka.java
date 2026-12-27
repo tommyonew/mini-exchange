@@ -1,0 +1,120 @@
+package dev.miniexchange.infrastructure.config;
+
+import static org.awaitility.Awaitility.await;
+
+import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.MockConsumer;
+import org.apache.kafka.clients.consumer.OffsetResetStrategy;
+import org.apache.kafka.common.errors.FencedInstanceIdException;
+import org.springframework.kafka.core.ConsumerFactory;
+
+/** Takes the place of Kafka behind the listener of Spring. Each consumer does what a test asks for. */
+class FakeKafka implements ConsumerFactory<Object, Object> {
+
+    private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
+
+    /** Every consumer that Spring has made, the oldest first. Each start of the listener makes four. */
+    private final List<FakeConsumer> consumers = new CopyOnWriteArrayList<>();
+
+    int madeConsumers() {
+        return consumers.size();
+    }
+
+    /** The four consumers of the last start, when all of them are at work. */
+    List<FakeConsumer> lastFour() {
+        List<FakeConsumer> last = consumers.subList(consumers.size() - 4, consumers.size());
+        await().atMost(HANG_LIMIT).until(() -> last.stream().allMatch(consumer -> consumer.thread != null));
+        return last;
+    }
+
+    @Override
+    public Consumer<Object, Object> createConsumer(String groupId, String clientIdPrefix, String clientIdSuffix,
+            Properties settings) {
+        FakeConsumer consumer = new FakeConsumer();
+        consumers.add(consumer);
+        return consumer;
+    }
+
+    @Override
+    public Consumer<Object, Object> createConsumer(String groupId, String clientIdPrefix, String clientIdSuffix) {
+        return createConsumer(groupId, clientIdPrefix, clientIdSuffix, new Properties());
+    }
+
+    @Override
+    public boolean isAutoCommit() {
+        return false;
+    }
+
+    @Override
+    public Map<String, Object> getConfigurationProperties() {
+        return Map.of("group.id", "exchange-engine", "auto.offset.reset", "earliest");
+    }
+
+    static class FakeConsumer extends MockConsumer<Object, Object> {
+
+        private final BlockingQueue<Runnable> steps = new LinkedBlockingQueue<>();
+        private volatile Collection<FakeConsumer> endsAfter = List.of();
+        private volatile Thread thread;
+
+        FakeConsumer() {
+            super(OffsetResetStrategy.EARLIEST);
+        }
+
+        @Override
+        public ConsumerRecords<Object, Object> poll(Duration timeout) {
+            thread = Thread.currentThread();
+            try {
+                Runnable step = steps.poll(5, TimeUnit.MILLISECONDS);
+                if (step != null) {
+                    step.run();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return ConsumerRecords.empty();
+        }
+
+        @Override
+        public void close() {
+            endsAfter.forEach(FakeConsumer::awaitEnd);
+            super.close();
+        }
+
+        void isShutOut() {
+            fails(new FencedInstanceIdException("planted"));
+        }
+
+        void fails(Throwable error) {
+            steps.add(() -> sneakyThrow(error));
+        }
+
+        /** The end of this consumer waits until the threads of the others have ended. */
+        void endsAfter(Collection<FakeConsumer> others) {
+            endsAfter = others;
+        }
+
+        /** Then the listener knows it too, because it hears of the end on this thread. */
+        void awaitEnd() {
+            try {
+                thread.join(HANG_LIMIT.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <E extends Throwable> void sneakyThrow(Throwable error) throws E {
+            throw (E) error;
+        }
+    }
+}
