@@ -2,7 +2,7 @@
 
 A small stock exchange backend in Java 17 and Spring Boot 3. It takes limit orders over HTTP, matches buyers with sellers, and moves cash and shares in a double-entry ledger. Its goal is to never lose an order and never process one twice.
 
-This is a work in progress. The crash drills and load tests are not finished, so there are no results for them yet.
+This is a work in progress. The crash drills cover seven exact points so far. The full crash run and the load tests are not finished, so there are no published results yet.
 
 ## How it works
 
@@ -18,7 +18,7 @@ Every movement in the ledger adds up to zero, and the database refuses one that 
 | --- | --- |
 | `exchange-api` | Requests, replies and the Kafka message |
 | `exchange-service` | The exchange itself |
-| `exchange-proof` | Tools that check the exchange from the outside, so far the audit |
+| `exchange-proof` | Tools that check the exchange from the outside: audit, client journal, replay and crash drills |
 
 ## Status
 
@@ -29,16 +29,21 @@ Every movement in the ledger adds up to zero, and the database refuses one that 
 - The ledger, with holds and releases
 - The way from the database through Kafka to the engine, with retries, takeover by a second engine, and the sweeper
 - A limit on waiting orders: when it is reached, new orders get `503`
-- An audit of ten SQL queries over the whole database. The tests plant 15 errors, and the expected query finds each one.
+- An audit of ten SQL queries over the whole database. The tests plant 17 errors, and the expected query finds each one.
+- A client journal, which keeps every request and reply. Seven checks compare what the clients were told with what is stored.
+- A replay, which gives all processed commands to a new matching engine and compares the trades and the orders with the database
+- A test with 2,000 random orders over HTTP, followed by the audit, the journal checks and the replay
+- A crash drill, which runs the service as its own process. Eight clients send orders while the service dies at one of seven exact points, for example in the middle of a trade. After a restart, the audit, the journal checks and the replay look for anything that was lost or doubled.
 
 The tests use a real PostgreSQL and a real Kafka in containers. They force errors at many points and check what is stored afterwards.
 
 **Still in progress:**
 
-- A client journal, which compares what clients were told with what is stored
-- A full run with random orders, followed by the audit and a replay of all trades
-- Crash drills that kill the service, PostgreSQL and Kafka during traffic
+- Crash drills that kill the service at random moments, kill PostgreSQL and Kafka during traffic, and pause an engine that wakes up late
+- Drills with one protection removed on purpose. They must fail, otherwise the drills prove nothing.
 - Load tests
+
+**Known problem:** when Kafka stands still for more than 10 seconds, it can shut out a consumer of the service. The service then accepts orders but does not match them until it is started again, and the health check still says `UP`. The orders are stored and go on after the restart. A fix is in progress.
 
 **Limits:** there is no login, so the service listens only on `127.0.0.1`. There are no market orders and no fees. PostgreSQL and Kafka run as one server each, without a copy. All symbols, accounts and prices are invented.
 
@@ -48,29 +53,18 @@ You need Java 17 and Docker.
 
 ```bash
 ./mvnw test      # unit tests and structure rules, no Docker needed
-./mvnw verify    # everything: also the tests with PostgreSQL and Kafka, coverage and code style
+./mvnw verify    # also the tests with PostgreSQL and Kafka, coverage and code style
+./mvnw verify -Pdrill    # also the crash drill, takes about 8 minutes
 ```
+
+The crash drill needs the ports 8080, 15432 and 19092. It uses the containers of `compose.yaml` and **deletes all data in them**.
 
 ## Run
 
 Start PostgreSQL and Kafka:
 
 ```bash
-docker run -d --name mini-exchange-postgres -p 127.0.0.1:15432:5432 \
-  -e POSTGRES_DB=exchange -e POSTGRES_USER=exchange -e POSTGRES_PASSWORD=exchange \
-  postgres:16.16
-
-docker run -d --name mini-exchange-kafka -p 127.0.0.1:19092:19092 \
-  -e KAFKA_NODE_ID=1 \
-  -e KAFKA_PROCESS_ROLES=broker,controller \
-  -e KAFKA_LISTENERS=PLAINTEXT://:19092,CONTROLLER://:9093 \
-  -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:19092 \
-  -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT \
-  -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
-  -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 \
-  -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
-  -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false \
-  apache/kafka:3.9.2
+docker compose up -d --wait
 ```
 
 The password is only for this local database. Build and start the service:
@@ -100,7 +94,7 @@ Right after a start, the engine needs a few seconds to join Kafka, and the order
 Always delete the data of PostgreSQL and Kafka together:
 
 ```bash
-docker rm -f -v mini-exchange-postgres mini-exchange-kafka
+docker compose down --volumes
 ```
 
 ## How it is made
