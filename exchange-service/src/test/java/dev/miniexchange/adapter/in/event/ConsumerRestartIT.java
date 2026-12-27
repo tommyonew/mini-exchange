@@ -13,10 +13,12 @@ import dev.miniexchange.support.IntegrationTest;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.kafka.listener.BatchInterceptor;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.test.annotation.DirtiesContext.HierarchyMode;
 import org.springframework.test.context.TestContext;
@@ -65,33 +67,33 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
                 "8 ALFA 0 50", "8 IDR 450000 0");
     }
 
-    /** The other service fills the whole sell order. In the old book of this service it is still there. */
+    /** The old book of this service does not know the better price. No constraint of the database would notice that. */
     @Test
     void should_trade_with_a_new_engine_when_another_service_had_the_partition_meanwhile() {
         startListener();
-        long sell = place(BOB, "ALFA", Side.SELL, 9_000, 100);
+        long sell = place(BOB, "ALFA", Side.SELL, 9_000, 60);
         relay.execute();
         awaitThatPartition0IsRead();
         long epoch = epochOfPartition0();
 
         shutOut("exchange-1-0");
-        long during = place(ALICE, "ALFA", Side.BUY, 9_100, 100);
-        OrderTerms terms = new OrderTerms(ALICE, "ALFA", Side.BUY, 9_100, 100);
+        long during = place(BOB, "ALFA", Side.SELL, 8_900, 40);
+        OrderTerms terms = new OrderTerms(BOB, "ALFA", Side.SELL, 8_900, 40);
         new RunEngineService(claimPartition, settleBatch, clock)
                 .execute(0, List.of(new OrderCommand.Place("PLACE:" + during, during, terms)));
         relay.execute();
         awaitAllPartitions();
-        long after = place(ALICE, "ALFA", Side.BUY, 9_000, 10);
+        long after = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
         relay.execute();
         awaitThatPartition0IsRead();
 
         assertThat(epochOfPartition0() - epoch).as("claims, one by each service").isEqualTo(2);
-        assertThat(orders()).containsExactly(sell + " FILLED 100 1", during + " FILLED 100 2", after + " OPEN 0 3");
-        assertThat(trades()).containsExactly("2 1 ALFA " + sell + " " + during + " 9000 100");
+        assertThat(orders()).containsExactly(sell + " OPEN 0 1", during + " FILLED 40 2", after + " FILLED 40 3");
+        assertThat(trades()).containsExactly("3 1 ALFA " + during + " " + after + " 8900 40");
         assertThat(balances()).containsExactly(
                 "0 ALFA -100 0", "0 IDR -1000000 0",
-                "7 ALFA 100 0", "7 IDR 10000 90000",
-                "8 ALFA 0 0", "8 IDR 900000 0");
+                "7 ALFA 40 0", "7 IDR 644000 0",
+                "8 ALFA 0 60", "8 IDR 356000 0");
     }
 
     @Test
@@ -130,11 +132,14 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
         long first = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
         relay.execute();
         awaitBatchesOfPartition0(2);
-        join("exchange-1-0").close();
-        join("exchange-1-1").close();
-        await().atMost(HANG_LIMIT).until(() -> !listener().isRunning());
+        try {
+            join("exchange-1-0").close();
+            join("exchange-1-1").close();
+            await().atMost(HANG_LIMIT).until(() -> !listener().isRunning());
+        } finally {
+            endOfTheBatch.countDown();
+        }
 
-        endOfTheBatch.countDown();
         awaitAllPartitions();
         long second = place(ALICE, "ALFA", Side.BUY, 9_000, 10);
         relay.execute();
@@ -155,17 +160,22 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
     /** The order is not lost. It waits in Kafka until somebody starts the service again. */
     @Test
     void should_stay_stopped_when_a_consumer_has_an_error_of_the_jvm() throws Exception {
-        failInTheConsumer(new OutOfMemoryError("planted"));
+        AtomicInteger deliveries = new AtomicInteger();
+        failInTheConsumer((batch, consumer) -> {
+            deliveries.incrementAndGet();
+            throw new OutOfMemoryError("planted");
+        });
         startListener();
         long orderId = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
         relay.execute();
         await().atMost(HANG_LIMIT).until(() -> !listener().isRunning());
 
         assertThatItStaysStopped(listener());
+        assertThat(deliveries).as("each new start would deliver the order again").hasValue(1);
         assertThatTheHealthCheckSays(HttpStatus.SERVICE_UNAVAILABLE, "DOWN");
         assertThat(messagesToDeliver()).isEqualTo(1);
 
-        failInTheConsumer(null);
+        removeTheError();
         startListener();
         awaitThatPartition0IsRead();
         assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
@@ -176,12 +186,14 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
     void should_stay_stopped_when_a_second_service_closes_while_its_consumers_are_away() throws Exception {
         TestContext second = new TestContextManager(SecondService.class).getTestContext();
         ConcurrentMessageListenerContainer<?, ?> itsListener = listenerOf(second.getApplicationContext());
-        itsListener.start();
-        awaitAllPartitions(itsListener);
-        shutOut("exchange-2-0", itsListener);
-        assertThatTheHealthCheckSays(HttpStatus.OK, "UP");
-
-        second.markApplicationContextDirty(HierarchyMode.EXHAUSTIVE);
+        try {
+            itsListener.start();
+            awaitAllPartitions(itsListener);
+            shutOut("exchange-2-0", itsListener);
+            assertThatTheHealthCheckSays(HttpStatus.OK, "UP");
+        } finally {
+            second.markApplicationContextDirty(HierarchyMode.EXHAUSTIVE);
+        }
 
         assertThatItStaysStopped(itsListener);
         assertThatItStaysStopped(listener());
@@ -194,13 +206,8 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
 
     /** OrderCommandConsumer turns each error into an exception. So this one comes just before it. */
     @SuppressWarnings("unchecked")
-    private void failInTheConsumer(Error error) {
-        ((ConcurrentMessageListenerContainer<Object, Object>) listener()).setBatchInterceptor((batch, consumer) -> {
-            if (error != null) {
-                throw error;
-            }
-            return batch;
-        });
+    private void failInTheConsumer(BatchInterceptor<Object, Object> failure) {
+        ((ConcurrentMessageListenerContainer<Object, Object>) listener()).setBatchInterceptor(failure);
     }
 
     private long epochOfPartition0() {
