@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.proof.drill.CrashAspect.Point;
 import java.time.Duration;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -111,7 +112,7 @@ final class CrashProofs {
             case K1 -> openRows.size() == 1 && isOpen("order ");
             case K2 -> openRows.isEmpty();
             case K3, K6 -> openRows.isEmpty() && !commands.isEmpty();
-            case K4 -> isOpen("trade ") && !isOpen("ledger ");
+            case K4 -> !commands.isEmpty() && isOpen("trade ") && !isOpen("ledger ");
             case K5 -> !commands.isEmpty() && isOpen("partition ");
             case K7 -> openRows.size() == 1 && isOpen("partition ");
         };
@@ -141,11 +142,15 @@ final class CrashProofs {
                 "before the restart, stored are " + unsent + ", and the numbers of their messages are " + copies);
     }
 
-    /** Kafka goes on where the engine has acknowledged. A batch before that place comes back only by the sweeper. */
+    /**
+     * Kafka goes on where the engine has acknowledged, and that must be exactly at this batch. A batch before that
+     * place comes back only by the sweeper. One behind it shows that older batches were never acknowledged.
+     */
     private void proveDeliveryAgain() {
         List<List<Long>> copies = OrderCommandMessages.findOffsets(commands);
         long next = OrderCommandMessages.findNextOffset(partition);
-        round.prove(copies.stream().allMatch(offsets -> !offsets.isEmpty() && offsets.get(0) >= next),
+        round.prove(!copies.contains(List.of())
+                        && copies.stream().mapToLong(offsets -> offsets.get(0)).min().equals(OptionalLong.of(next)),
                 "Kafka delivers " + commands + " again: the offsets are " + copies + ", and the next one is " + next);
     }
 

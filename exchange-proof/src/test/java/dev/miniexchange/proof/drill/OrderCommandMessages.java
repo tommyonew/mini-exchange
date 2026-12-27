@@ -43,11 +43,13 @@ final class OrderCommandMessages {
                 .map(ConsumerRecord::offset).toList()).toList();
     }
 
+    /** The place after what the engine has acknowledged. It is never among the messages of older rounds. */
     static long findNextOffset(int partition) {
         TopicPartition place = new TopicPartition(TOPIC, partition);
         try (KafkaConsumer<String, String> reader = openReader()) {
+            long first = reader.beginningOffsets(Set.of(place)).get(place);
             return Optional.ofNullable(reader.committed(Set.of(place)).get(place)).map(OffsetAndMetadata::offset)
-                    .orElse(0L);
+                    .filter(next -> next > first).orElse(first);
         }
     }
 
