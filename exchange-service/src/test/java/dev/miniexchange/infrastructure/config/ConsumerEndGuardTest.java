@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.errors.FencedInstanceIdException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -22,7 +23,7 @@ class ConsumerEndGuardTest extends ListenerWithFakeKafka {
     void should_start_again_when_the_kafka_client_of_another_consumer_fails_in_its_last_steps(String step) {
         startListener();
         List<FakeConsumer> four = kafka.lastFour();
-        four.get(3).failsIn(step);
+        four.get(3).failsIn(step, new KafkaException("planted"));
 
         shutOut(four.get(1));
 
@@ -35,9 +36,20 @@ class ConsumerEndGuardTest extends ListenerWithFakeKafka {
     void should_pass_on_the_error_of_the_kafka_client_when_the_listener_runs() {
         startListener();
         Consumer<Object, Object> consumer = kafka.createConsumer();
-        kafka.lastConsumer().failsIn("unsubscribe");
+        kafka.lastConsumer().failsIn("unsubscribe", new KafkaException("planted"));
 
         assertThatThrownBy(consumer::unsubscribe).isInstanceOf(KafkaException.class).hasMessage("planted");
+    }
+
+    /** The Kafka client itself would join again. It then has two heartbeat threads, and its close() never returns. */
+    @Test
+    void should_not_poll_again_when_kafka_has_shut_out_the_consumer_at_a_commit() {
+        startListener();
+        Consumer<Object, Object> consumer = kafka.createConsumer();
+        kafka.lastConsumer().failsIn("commitSync", new FencedInstanceIdException("planted"));
+        assertThatThrownBy(consumer::commitSync).isInstanceOf(FencedInstanceIdException.class);
+
+        assertThatThrownBy(() -> consumer.poll(Duration.ZERO)).isInstanceOf(FencedInstanceIdException.class);
     }
 
     /** The Kafka client forgets this thread when Kafka has refused a heartbeat. So closing the client is not enough. */

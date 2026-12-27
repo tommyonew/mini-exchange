@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.kafka.listener.BatchInterceptor;
@@ -146,6 +147,28 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
         awaitThatPartition0IsRead();
 
         assertThat(orders()).containsExactly(first + " OPEN 0 1", second + " OPEN 0 2");
+    }
+
+    /**
+     * The consumer hears of it between two attempts of its batch. There, Spring Kafka logs the error and goes on. The
+     * Kafka client would then join again with a second heartbeat thread, and a later stop could hang for ever.
+     */
+    @Test
+    void should_process_orders_when_kafka_shuts_out_a_consumer_whose_batch_fails() {
+        lastStep = call -> {
+            throw new IllegalStateException("planted");
+        };
+        startListener();
+        long orderId = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        relay.execute();
+        awaitBatchesOfPartition0(1);
+
+        shutOut("exchange-1-0");
+        lastStep = InvocationOnMock::callRealMethod;
+        awaitAllPartitions();
+        awaitThatPartition0IsRead();
+
+        assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
     }
 
     /** Two services with the same name shut each other out for ever. One thread each time would fill the memory. */

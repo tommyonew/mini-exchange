@@ -95,6 +95,7 @@ class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
         private volatile Collection<FakeConsumer> endsAfter = List.of();
         private volatile Thread thread;
         private volatile String refusedStep = "none";
+        private volatile KafkaException refusal;
 
         FakeConsumer() {
             super(OffsetResetStrategy.EARLIEST);
@@ -115,6 +116,11 @@ class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
         }
 
         @Override
+        public void commitSync() {
+            refuse("commitSync");
+        }
+
+        @Override
         public void unsubscribe() {
             super.unsubscribe();
             refuse("unsubscribe");
@@ -129,12 +135,13 @@ class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
 
         private void refuse(String step) {
             if (step.equals(refusedStep)) {
-                throw new KafkaException("planted");
+                throw refusal;
             }
         }
 
-        /** The Kafka client throws an error in this step of its end. */
-        void failsIn(String step) {
+        /** The Kafka client throws the error in this step. */
+        void failsIn(String step, KafkaException error) {
+            refusal = error;
             refusedStep = step;
         }
 
