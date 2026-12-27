@@ -6,15 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import dev.miniexchange.api.PlaceOrderRequest;
 import dev.miniexchange.proof.drill.ClientJournal.Cancel;
 import dev.miniexchange.proof.drill.ClientJournal.Exchange;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
-import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -27,9 +25,9 @@ import org.junit.jupiter.api.Timeout;
 class DrillRoundDrill extends DrillSetup {
 
     /** Most of these rounds are red on purpose. So they are not among the reports of the drills. */
-    private static final Path REPORTS = Path.of("target", "drill-self-test");
+    static final Path REPORTS = Path.of("target", "drill-self-test");
     private static final Duration LIMIT = Duration.ofSeconds(60);
-    private static final String ENGINE_OFF = "--spring.kafka.listener.auto-startup=false";
+    static final String ENGINE_OFF = "--spring.kafka.listener.auto-startup=false";
 
     DrillRoundDrill() {
         super(REPORTS);
@@ -54,41 +52,17 @@ class DrillRoundDrill extends DrillSetup {
         }
     }
 
+    /** Without its late proof, a drill could be green and say nothing about its failure. */
     @Test
-    void should_be_red_and_say_why_when_the_round_ends_in_step_1() throws Exception {
-        try (ServerSocket other = new ServerSocket(8080, 1, InetAddress.getByName("127.0.0.1"))) {
-            assertThatThrownBy(() -> play("blocked", 8, none -> { })).isInstanceOf(IllegalStateException.class);
-        }
-
-        assertThat(lastReport("blocked")).startsWith("RED  blocked, seed 8, ended early: ")
-                .contains("A service runs already on port 8080");
-    }
-
-    /** No check has found anything here. So only the missing checks can make the round red. */
-    @Test
-    void should_be_red_and_say_why_when_the_round_ends_before_the_checks() throws Exception {
-        assertThatThrownBy(() -> play("early", 9, round -> {
-            round.startService("--spring.datasource.url=jdbc:postgresql://127.0.0.1:1/none");
-            round.continueTraffic();
-        })).isInstanceOf(IllegalStateException.class);
-
-        assertThat(lastReport("early")).startsWith("RED  early, seed 9, ended early: ")
-                .contains("The service is not ready: exit code 1").doesNotContain(System.lineSeparator() + "RED");
-    }
-
-    /** All checks were green, and then the round fails. An Error of Java is the hardest case, it is no Exception. */
-    @Test
-    void should_be_red_and_say_why_when_the_round_ends_after_green_checks() throws Exception {
-        assertThatThrownBy(() -> play("late", 10, round -> {
+    void should_be_red_when_a_proof_after_draining_does_not_hold() throws Exception {
+        DrillRound played = play("unproved", 16, round -> {
             round.startService();
-            round.startTraffic();
-            round.awaitEnoughTraffic();
-            round.check();
-            assertThat(round.problems()).isEmpty();
-            throw new NoClassDefFoundError("planted");
-        })).isInstanceOf(NoClassDefFoundError.class);
+            round.continueTraffic();
+            round.proveAfterDraining(() -> round.prove(false, "planted"));
+        });
 
-        assertThat(lastReport("late")).startsWith("RED  late, seed 10, ended early: ").contains("planted");
+        assertThat(played.problems()).contains("planted");
+        assertThat(lastReport("unproved")).startsWith("RED").contains("RED  planted");
     }
 
     /** After a 500, nobody knows what is stored, section 5.2. */
@@ -107,14 +81,6 @@ class DrillRoundDrill extends DrillSetup {
         });
     }
 
-    private static String lastReport(String drill) throws IOException {
-        try (Stream<Path> rounds = Files.list(REPORTS)) {
-            Path last = rounds.filter(round -> round.toString().contains("-" + drill + "-")).sorted()
-                    .reduce((earlier, later) -> later).orElseThrow();
-            return Files.readString(last.resolve("report.txt"));
-        }
-    }
-
     /** The engine is off, so all commands still wait when the service dies. */
     @Test
     void should_be_red_and_keep_the_evidence_when_the_service_stays_dead() throws Exception {
@@ -128,7 +94,7 @@ class DrillRoundDrill extends DrillSetup {
         assertThat(played.problems()).anyMatch(problem -> problem.matches("pending commands .*: [1-9]\\d*"))
                 .anyMatch(problem -> problem.contains("exit code 137"));
         assertThat(played.folder().resolve("report.txt")).content().startsWith("RED")
-                .contains("audit: []", "replay: []");
+                .contains("audit: []", "replay: []", "left out: C4 and C5, ").containsPattern("replies: .*stored=\\d+");
         assertThat(played.folder().resolve("journal.txt")).content().contains("Stored[");
         assertThat(played.folder().resolve("tables.sql")).content().contains("COPY public.orders ");
     }
@@ -192,6 +158,7 @@ class DrillRoundDrill extends DrillSetup {
      */
     @Test
     void should_drain_when_kafka_has_lost_the_messages() throws Exception {
+        List<Long> sentAgain = new ArrayList<>();
         DrillRound played = play("lost", 3, round -> {
             ServiceProcess first = round.startService(ENGINE_OFF);
             round.startTraffic();
@@ -201,11 +168,42 @@ class DrillRoundDrill extends DrillSetup {
                     """) >= 100);
             first.close();
             infrastructure.deleteMessages();
-            round.startService();
+            ServiceProcess next = round.startService();
             round.awaitEnoughTraffic();
+            round.proveAfterDraining(() -> sentAgain.addAll(List.of(next.commandsSentAgain(),
+                    (long) CrashProofs.readCounter(next, "exchange.sweeper.reopened"))));
         });
 
         assertThat(played.problems()).isEmpty();
+        assertThat(sentAgain).as("from the log, and from the counter").hasSize(2).allMatch(number -> number >= 100);
+        assertThat(sentAgain.get(0)).isEqualTo(sentAgain.get(1));
+        assertThat(summary.lines()).contains("lost: rounds 1, red 0, seeds of the red rounds []");
+        assertThat(lastReport("lost"))
+                .containsPattern("service-2.log, commands sent again by its sweeper: [1-9]\\d\\d");
+    }
+
+    /** With the ids of the first clients, all orders after the pause would be repeats, and nothing new would happen. */
+    @Test
+    void should_send_other_orders_when_the_traffic_goes_on_after_a_pause() throws Exception {
+        play("paused", 14, round -> {
+            ServiceProcess service = round.startService();
+            round.startTraffic();
+            round.awaitEnoughTraffic();
+            round.pauseTraffic();
+            List<Exchange> before = round.journal().exchanges();
+            service.runFor(Duration.ofMillis(300));
+            assertThat(round.journal().exchanges()).as("requests in the pause").hasSameSizeAs(before);
+
+            round.resumeTraffic();
+            await("more requests").atMost(LIMIT).until(() -> round.journal().exchanges().size() > before.size() + 50);
+
+            assertThat(ordersOf(round.journal().exchanges().stream().skip(before.size())))
+                    .doesNotContainAnyElementsOf(ordersOf(before.stream()));
+        });
+    }
+
+    private static List<PlaceOrderRequest> ordersOf(Stream<Exchange> exchanges) {
+        return exchanges.map(exchange -> exchange.request().order()).toList();
     }
 
     /** Its book belongs to the old tables. So it would write old orders into the new ones. */
@@ -219,9 +217,5 @@ class DrillRoundDrill extends DrillSetup {
                     .hasMessageContaining("8080");
             assertThat(count("SELECT count(*) FROM instrument")).isEqualTo(8);
         });
-    }
-
-    private long count(String sql) {
-        return jdbc.queryForObject(sql, Long.class);
     }
 }
