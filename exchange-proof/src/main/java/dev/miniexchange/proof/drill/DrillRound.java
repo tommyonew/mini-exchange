@@ -4,6 +4,7 @@ import dev.miniexchange.api.DepositRequest;
 import dev.miniexchange.proof.drill.ClientJournal.Exchange;
 import dev.miniexchange.proof.drill.ClientJournal.Place;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
+import dev.miniexchange.proof.drill.DrillReport.Proof;
 import dev.miniexchange.proof.drill.JournalCheck.Database;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,13 +12,11 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatusCode;
@@ -34,10 +33,6 @@ public final class DrillRound implements AutoCloseable {
 
     private static final List<String> DRILL_SETTINGS =
             List.of("--exchange.sweeper.tick=2s", "--exchange.sweeper.cut-off=10s");
-    private static final int CLIENTS = 8;
-
-    /** Longer than the 3 seconds after which the service answers 500, when it gets no connection to PostgreSQL. */
-    private static final Duration REPLY_LIMIT = Duration.ofSeconds(5);
     private static final Duration PAUSE = Duration.ofMillis(100);
     private static final Duration TRAFFIC_AFTER_THE_RESTART = Duration.ofSeconds(2);
     private static final Duration DRAIN_LIMIT = Duration.ofSeconds(60);
@@ -50,12 +45,6 @@ public final class DrillRound implements AutoCloseable {
             SELECT count(*) FROM orders o JOIN processed_event p ON p.event_id = 'CANCEL:' || o.id
             WHERE o.status = 'CANCELLED'
             """;
-
-    /** Writes one or more lines of the report. */
-    public interface Proof {
-
-        void write() throws IOException;
-    }
 
     /** Without this much, a round proves nothing. */
     private record Needed(String what, int atLeast, LongSupplier count) {
@@ -76,21 +65,19 @@ public final class DrillRound implements AutoCloseable {
             new Needed("cancels that worked", 5, () -> count(COUNT_CANCELS)));
 
     private final ClientJournal journal = new ClientJournal();
-    private final List<TrafficClient> traffic = new ArrayList<>();
-    private final List<Proof> proofsAfterDraining = new ArrayList<>();
     private final List<ServiceProcess> services = new CopyOnWriteArrayList<>();
     private final Infrastructure infrastructure;
     private final JdbcTemplate jdbc;
     private final DrillReport report;
     private final DrillChecks checks;
-    private final long seed;
+    private final DrillTraffic traffic;
     private Instant lastStart;
 
     /** The round gets a folder of its own in the given one. From now on it has a report, which is red until the end. */
     public DrillRound(Path reports, String drill, long seed, Infrastructure infrastructure) throws IOException {
         this.infrastructure = infrastructure;
         this.jdbc = new JdbcTemplate(infrastructure.database());
-        this.seed = seed;
+        this.traffic = new DrillTraffic(() -> lastService().address(), journal, seed);
         this.report = new DrillReport(reports, drill, seed);
         this.checks = new DrillChecks(infrastructure.database(), journal, report);
     }
@@ -116,20 +103,13 @@ public final class DrillRound implements AutoCloseable {
         resumeTraffic();
     }
 
-    /** Eight new clients, because each client makes its order ids by counting from 1. */
     public void resumeTraffic() {
-        int first = traffic.size() * CLIENTS;
-        TrafficClient clients = new TrafficClient(() -> lastService().address(), journal, REPLY_LIMIT, PAUSE);
-        traffic.add(clients);
-        clients.start(IntStream.range(first, first + CLIENTS)
-                .mapToObj(number -> new OrderGenerator(seed, number)).toList());
+        traffic.resume();
     }
 
     /** When Kafka is away for long, eight clients send more orders than the engine can settle in step 6. */
     public void pauseTraffic() throws ExecutionException, InterruptedException {
-        for (TrafficClient clients : traffic) {
-            clients.close();
-        }
+        traffic.pause();
     }
 
     /** A drill can give more than the usual cash and shares, before it starts the traffic. */
@@ -179,8 +159,8 @@ public final class DrillRound implements AutoCloseable {
     }
 
     /** For a proof that needs the end of step 6. */
-    public void proveAfterDraining(Proof proof) {
-        proofsAfterDraining.add(proof);
+    void proveAfterDraining(Proof proof) {
+        report.proveAfterDraining(proof);
     }
 
     /** Ends the traffic, then steps 6 and 7. */
@@ -192,9 +172,7 @@ public final class DrillRound implements AutoCloseable {
         prove(drained, "pending commands %d ms after the traffic: %d".formatted(
                 Duration.ofNanos(System.nanoTime() - end).toMillis(), now.pendingCommands()));
         prove(!lastService().diesWithin(Duration.ZERO), "last service: " + lastService());
-        for (Proof proof : proofsAfterDraining) {
-            proof.write();
-        }
+        report.writeLateProofs();
         checks.runAll(now);
         needed.forEach(minimum -> prove(!minimum.isMissing(), minimum.toString()));
         report.tellReplies(journal);

@@ -19,8 +19,15 @@ final class DrillReport {
 
     private static final String FILE = "report.txt";
 
+    /** Writes one or more lines of the report. */
+    public interface Proof {
+
+        void write() throws IOException;
+    }
+
     private final List<String> lines = new ArrayList<>();
     private final List<String> problems = new ArrayList<>();
+    private final List<Proof> late = new ArrayList<>();
     private final String name;
     private final Path folder;
     private boolean checked;
@@ -43,6 +50,17 @@ final class DrillReport {
         lines.add((holds ? "ok   " : "RED  ") + claim);
         if (!holds) {
             problems.add(claim);
+        }
+    }
+
+    /** For a proof that needs a drained system. */
+    void proveAfterDraining(Proof proof) {
+        late.add(proof);
+    }
+
+    void writeLateProofs() throws IOException {
+        for (Proof proof : late) {
+            proof.write();
         }
     }
 
