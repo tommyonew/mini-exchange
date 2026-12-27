@@ -10,6 +10,8 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -97,6 +99,16 @@ class PausedServiceTest {
     }
 
     /** So a drill must not end it like this, and a user who finds one that was left must know it. */
+    /** The start of the script takes some time. In this time, the service still does its work. */
+    @Test
+    void should_still_run_when_the_drill_looks_just_before_the_pause() throws Exception {
+        List<String> states = new ArrayList<>();
+        service.pause(() -> states.add(service.state()));
+
+        assertThat(states).singleElement().asString().isNotEmpty().doesNotStartWith("T");
+        assertThat(service.state()).startsWith("T");
+    }
+
     @Test
     void should_ignore_a_normal_kill_when_it_is_paused() throws Exception {
         awaitFirstLine();

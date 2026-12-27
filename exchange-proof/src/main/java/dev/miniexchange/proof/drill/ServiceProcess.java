@@ -61,6 +61,12 @@ public final class ServiceProcess implements AutoCloseable {
             fi
             """;
 
+    /** What a drill wants to know at the moment of the pause. */
+    interface Look {
+
+        void look() throws IOException;
+    }
+
     private final Process process;
     private final Path log;
     private final int port;
@@ -156,6 +162,11 @@ public final class ServiceProcess implements AutoCloseable {
 
     /** A kill -STOP. The service stands still until its wake-up, as in a long pause of its JVM. */
     public void pause() throws IOException, InterruptedException {
+        pause(() -> { });
+    }
+
+    /** The look comes just before the signal, so nearly nothing can happen between the two. */
+    void pause(Look look) throws IOException, InterruptedException {
         pause = Optional.of(new ProcessBuilder("sh", "-c", PAUSE, String.valueOf(pid())).start());
         long start = System.nanoTime();
         while (!state().startsWith("T")) {
@@ -163,6 +174,7 @@ public final class ServiceProcess implements AutoCloseable {
                 throw new IllegalStateException("The service is not paused: " + this);
             }
         }
+        look.look();
     }
 
     /** A kill -CONT. The same process goes on where it was. */
