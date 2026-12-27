@@ -5,66 +5,20 @@ import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.infrastructure.config.FakeKafka.FakeConsumer;
 import java.lang.Thread.State;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.ScheduledFuture;
 import org.apache.kafka.common.KafkaException;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.WebApplicationType;
-import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
-import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
-import org.springframework.kafka.listener.MessageListenerContainer;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
-/**
- * Section 5.5, "When Kafka shuts out a consumer". The listener is the real one of Spring Kafka with the settings of
- * the service. Only Kafka is replaced, and a planned start waits until the test runs it.
- */
-@ExtendWith(OutputCaptureExtension.class)
-@Timeout(120)
-class ConsumerRestarterTest {
-
-    private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
-
-    private ConfigurableApplicationContext service;
-    private MessageListenerContainer listener;
-    private FakeKafka kafka;
-    private PlannedStarts planned;
+/** Section 5.5: only a consumer that Kafka has shut out is started again. */
+class ConsumerRestarterTest extends ListenerWithFakeKafka {
 
     @BeforeEach
     void startTheListener() {
-        service = new SpringApplicationBuilder(ServiceWithFakeKafka.class).web(WebApplicationType.NONE)
-                .profiles("test").run("--spring.kafka.admin.auto-create=false");
-        kafka = service.getBean(FakeKafka.class);
-        planned = service.getBean(PlannedStarts.class);
-        listener = service.getBean(KafkaListenerEndpointRegistry.class).getListenerContainers().iterator().next();
-        listener.start();
-        kafka.lastFour();
-    }
-
-    /** The second line is for a test that fails because the listener runs after the end of the service. */
-    @AfterEach
-    void closeTheService() {
-        service.close();
-        listener.stop();
+        startListener();
     }
 
     @Nested
@@ -225,63 +179,10 @@ class ConsumerRestarterTest {
         assertThat(listener.isRunning()).isFalse();
 
         kafka.beforeConsumer(7, () -> { });
-        planned.runLast();
-
-        assertThat(listener.isRunning()).isTrue();
+        await().atMost(HANG_LIMIT).until(() -> {
+            planned.runLast();
+            return listener.isRunning();
+        });
         assertThat(kafka.madeConsumers()).isEqualTo(10);
-    }
-
-    private void shutOut(FakeConsumer consumer) {
-        consumer.isShutOut();
-        awaitTheEndOfAllFour();
-    }
-
-    /** Then nothing more happens by itself. */
-    private void awaitTheEndOfAllFour() {
-        kafka.lastFour().forEach(FakeConsumer::awaitEnd);
-        await().atMost(HANG_LIMIT).until(() -> !listener.isRunning());
-    }
-
-    /** Without a stereotype, so that no other test finds it (see ExchangeApplication). */
-    @ImportAutoConfiguration(KafkaAutoConfiguration.class)
-    @Import(KafkaConfig.class)
-    static class ServiceWithFakeKafka {
-
-        @Bean
-        FakeKafka fakeKafka() {
-            return new FakeKafka();
-        }
-
-        @Bean
-        PlannedStarts plannedStarts() {
-            return new PlannedStarts();
-        }
-
-        @KafkaListener(topics = "order-command")
-        void read(List<String> batch) {
-        }
-    }
-
-    /** Keeps each task until the test runs it. */
-    static class PlannedStarts extends ThreadPoolTaskScheduler {
-
-        private final List<Duration> waits = new CopyOnWriteArrayList<>();
-        private final List<Runnable> starts = new CopyOnWriteArrayList<>();
-
-        PlannedStarts() {
-            setClock(Clock.fixed(Instant.parse("2026-12-25T03:00:00Z"), ZoneOffset.UTC));
-        }
-
-        @Override
-        public ScheduledFuture<?> schedule(Runnable start, Instant time) {
-            starts.add(start);
-            waits.add(Duration.between(getClock().instant(), time));
-            return super.schedule(() -> { }, time);
-        }
-
-        /** An error ends only this task, as in the real scheduler. */
-        void runLast() {
-            new FutureTask<>(starts.get(starts.size() - 1), null).run();
-        }
     }
 }
