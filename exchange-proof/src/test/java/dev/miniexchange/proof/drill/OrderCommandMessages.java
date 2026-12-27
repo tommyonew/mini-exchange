@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.ExecutionException;
 import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -83,17 +82,19 @@ final class OrderCommandMessages {
 
     /** By partition, the name of its consumer, for example exchange-1-0. In a rebalance, it waits for the end. */
     static Map<Integer, String> awaitOwners() {
-        try (Admin kafka = Admin.create(Map.of("bootstrap.servers", "127.0.0.1:19092"))) {
-            return await("an owner of each partition").atMost(Duration.ofSeconds(60))
-                    .until(() -> findOwners(kafka), owners -> owners.size() == ALL.size());
-        }
+        return await("an owner of each partition").atMost(Duration.ofSeconds(60))
+                .until(OrderCommandMessages::findOwners, owners -> owners.size() == ALL.size());
     }
 
-    private static Map<Integer, String> findOwners(Admin kafka) throws ExecutionException, InterruptedException {
+    /** A partition without an owner is left out. */
+    static Map<Integer, String> findOwners() {
         Map<Integer, String> owners = new TreeMap<>();
-        kafka.describeConsumerGroups(List.of(GROUP)).all().get().get(GROUP).members()
-                .forEach(consumer -> consumer.assignment().topicPartitions().forEach(place ->
-                        owners.put(place.partition(), consumer.groupInstanceId().orElse("without a name"))));
+        try (Admin kafka = Admin.create(Map.of("bootstrap.servers", "127.0.0.1:19092"))) {
+            kafka.describeConsumerGroups(List.of(GROUP)).describedGroups().get(GROUP).toCompletionStage()
+                    .toCompletableFuture().join().members()
+                    .forEach(consumer -> consumer.assignment().topicPartitions().forEach(place ->
+                            owners.put(place.partition(), consumer.groupInstanceId().orElse("without a name"))));
+        }
         return owners;
     }
 

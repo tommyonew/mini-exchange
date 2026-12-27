@@ -7,8 +7,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.Callable;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -19,7 +17,12 @@ final class PauseProofs {
 
     private static final Duration LIMIT = Duration.ofSeconds(60);
     private static final Duration TICK = Duration.ofMillis(100);
-    private static final Set<Integer> PARTITIONS = Set.of(0, 1, 2, 3);
+
+    /** What a step waits for. */
+    private interface Condition {
+
+        boolean holds() throws IOException, InterruptedException;
+    }
 
     /**
      * Eight clients send far more in 25 seconds than the engine can settle in step 6. So they wait while this many
@@ -44,6 +47,9 @@ final class PauseProofs {
     /** The partitions whose batch was neither stored nor given up. */
     private List<Integer> openBatches;
 
+    /** The last look before the wake-up. */
+    private Takeover takeover;
+
     /** The first service stands still until here, at the least. */
     private Instant woken;
 
@@ -63,7 +69,7 @@ final class PauseProofs {
         OpenRequests.awaitFirstConfirmedOrder(round.journal());
         Instant begin = Instant.now();
         Duration moment = Duration.ofMillis(KillProofs.chooseMoment(seed));
-        sendUntil("the moment of the pause", ENOUGH, () -> hasPassed(begin, moment));
+        sendUntil(ENOUGH, () -> hasPassed(begin, moment));
         round.holdTraffic(false);
         await("a pause in the middle of a batch").pollInterval(TICK).atMost(LIMIT).until(this::isPausedWithWork);
         round.tell(("paused %d ms after the traffic had begun, chosen by the seed were %d ms: %d requests were cut "
@@ -114,42 +120,52 @@ final class PauseProofs {
     void sendToTheSecondService(ServiceProcess second, Duration atLeast) throws IOException, InterruptedException {
         second.awaitReady();
         ServiceLog log = new ServiceLog(second);
-        sendUntil("the second service with all partitions and all requests", ENOUGH, () -> hasPassed(paused, atLeast)
-                && log.findPartitionsWithEngine().equals(PARTITIONS) && requests.areAnswered());
-        round.tell("the second service has answered the %d requests that the pause has cut off and all others that the "
-                .formatted(cutOff.findCutOff().size()) + "first one left, %d in all. ".formatted(
-                        requests.findCutOff().size()) + "It has confirmed %d orders before the wake-up".formatted(
-                                OpenRequests.countConfirmedSince(round.journal(), paused)));
+        takeover = Takeover.look(jdbc, log);
+        sendUntil(ENOUGH, () -> hasPassed(paused, atLeast) && requests.areAnswered() && hasTakenOver(log));
+        round.prove(requests.areAnswered(), ("the second service has answered all requests that the first one left: %d "
+                + "that the pause has cut off, and %d with those that came in the pause")
+                .formatted(cutOff.findCutOff().size(), requests.findCutOff().size()));
+        round.tell("orders that the second service has confirmed before the wake-up: "
+                + OpenRequests.countConfirmedSince(round.journal(), paused));
+    }
+
+    private boolean hasTakenOver(ServiceLog second) throws IOException {
+        takeover = Takeover.look(jdbc, second);
+        return takeover.isComplete();
     }
 
     /** Both engines must have work now. The first one still has its open batches. */
     void wakeUpTheFirstService() throws IOException, InterruptedException {
-        Map<Integer, String> owners = OrderCommandMessages.awaitOwners();
-        Map<Integer, Long> work = OrderCommandMessages.countUnacknowledged();
-        round.prove(owners.values().stream().allMatch(owner -> owner.startsWith("exchange-2-")) && !work.isEmpty(),
-                "at the wake-up, the partitions belonged to %s, and the commands without an acknowledgment were %s"
-                        .formatted(owners, work));
         String state = first.state();
         woken = Instant.now();
         first.wakeUp();
+        takeover.prove(round);
         long lasted = Duration.between(paused, woken).toMillis();
         round.prove(state.startsWith("T") && lasted >= 20_000, "process %d stood still for %d ms, needed: 20000. "
                 .formatted(first.pid(), lasted) + "Its state before the wake-up was " + state);
     }
 
     /** The clients get room for new orders, also when both engines are slow now. */
-    void sendAfterTheWakeUp(Duration time) {
-        sendUntil("the end of the traffic", countWaiting() + ENOUGH, () -> hasPassed(woken, time));
+    void sendAfterTheWakeUp(Duration time) throws IOException, InterruptedException {
+        sendUntil(countWaiting() + ENOUGH, () -> hasPassed(woken, time));
         long confirmed = OpenRequests.countConfirmedSince(round.journal(), woken);
         round.prove(confirmed > 0, "orders that the second service has confirmed in the %d ms after the wake-up: %d"
                 .formatted(Duration.between(woken, Instant.now()).toMillis(), confirmed));
     }
 
-    private void sendUntil(String end, long enough, Callable<Boolean> isOver) {
-        await(end).pollDelay(Duration.ZERO).pollInterval(TICK).atMost(LIMIT).until(() -> {
+    private void sendUntil(long enough, Condition end) throws IOException, InterruptedException {
+        waitUntil(() -> {
             round.holdTraffic(countWaiting() >= enough);
-            return isOver.call();
+            return end.holds();
         });
+    }
+
+    /** It ends also when the limit has passed. Then the claim about the condition is red and shows what was missing. */
+    private void waitUntil(Condition end) throws IOException, InterruptedException {
+        long start = System.nanoTime();
+        while (!end.holds() && System.nanoTime() - start < LIMIT.toNanos()) {
+            first.runFor(TICK);
+        }
     }
 
     private long countWaiting() {
@@ -165,13 +181,9 @@ final class PauseProofs {
      * nothing in its hands. An open batch must be refused: its transaction cannot commit any more.
      */
     void proveOpenBatchesWereRefused() throws IOException, InterruptedException {
-        long start = System.nanoTime();
+        waitUntil(() -> firstLog.findRefusals(woken).keySet().containsAll(openBatches));
         Map<Integer, ServiceLog.Refusal> refusals = firstLog.findRefusals(woken);
-        while (!refusals.keySet().containsAll(openBatches) && System.nanoTime() - start < LIMIT.toNanos()) {
-            first.runFor(TICK);
-            refusals = firstLog.findRefusals(woken);
-        }
-        for (int partition : PARTITIONS.stream().sorted().toList()) {
+        for (int partition : takeover.newestEpochs().keySet()) {
             boolean open = openBatches.contains(partition);
             ServiceLog.Refusal refusal = refusals.get(partition);
             round.prove(!open || refusal != null, "partition %d of the first service was %s at the pause. It was %s"
