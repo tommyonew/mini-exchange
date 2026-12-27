@@ -1,9 +1,11 @@
 package dev.miniexchange.proof.drill;
 
+import dev.miniexchange.proof.drill.ServiceLog.Engine;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,23 +20,33 @@ final class EpochProofs {
     private static final Duration LIMIT = Duration.ofSeconds(60);
     private static final Duration PAUSE = Duration.ofMillis(100);
 
+    /** No engine has this epoch. */
+    private static final long UNKNOWN = 0;
+
+    /** A command, with the epoch of the engine that settled it. */
+    record Settled(long epoch, Instant time) {
+    }
+
     private final DrillRound round;
     private final JdbcTemplate jdbc;
     private final ServiceProcess first;
     private final ServiceProcess second;
 
     /**
-     * For the end of step 6, because each command must be settled then. The database has the order of the commands, and
-     * the logs have their epochs. A command after one with a newer epoch comes from an engine that was not refused.
+     * For the end of step 6, because each command must be settled then. The database has the times of the commands, and
+     * the logs have their epochs and the times of the engines. All of them come from the clock of this computer.
      */
     void proveEpochsNeverGoBack(Instant paused) throws IOException, InterruptedException {
         Map<String, Long> epochs = awaitEpochOfEachCommand();
         round.tell("the engines of each partition, with their times from the pause on:");
         for (int partition : jdbc.queryForList("SELECT partition_id FROM engine_partition ORDER BY 1", Integer.class)) {
-            List<Long> inOrder = findCommands(partition).stream().map(command -> epochs.getOrDefault(command, 0L))
-                    .toList();
-            round.prove(countLate(inOrder) == 0 && !inOrder.contains(0L),
-                    "partition %d: %s".formatted(partition, describe(partition, inOrder, paused)));
+            List<Settled> commands = findCommands(partition, epochs);
+            Map<Engine, String> engines = findEngines(partition);
+            long late = countLate(commands, List.copyOf(engines.keySet()));
+            long unknown = commands.stream().filter(command -> command.epoch() == UNKNOWN).count();
+            round.prove(late == 0 && unknown == 0, ("partition %d: %s. %d commands were settled after a newer epoch "
+                    + "had begun, %d are in no log")
+                    .formatted(partition, describe(engines, commands, paused), late, unknown));
         }
     }
 
@@ -56,30 +68,38 @@ final class EpochProofs {
         return epochs;
     }
 
-    private List<String> findCommands(int partition) {
-        return jdbc.queryForList("SELECT event_id FROM processed_event WHERE partition_id = ? ORDER BY seq",
-                String.class, partition);
+    private List<Settled> findCommands(int partition, Map<String, Long> epochs) {
+        return jdbc.query("SELECT event_id, processed_at FROM processed_event WHERE partition_id = ? ORDER BY seq",
+                (command, row) -> new Settled(epochs.getOrDefault(command.getString("event_id"), UNKNOWN),
+                        command.getTimestamp("processed_at").toInstant()), partition);
     }
 
-    private String describe(int partition, List<Long> inOrder, Instant paused) throws IOException {
-        Map<Long, String> engines = new TreeMap<>();
-        for (Map.Entry<String, ServiceProcess> service : Map.of("first", first, "second", second).entrySet()) {
-            new ServiceLog(service.getValue()).findEngines().stream().filter(engine -> engine.partition() == partition)
-                    .forEach(engine -> engines.put(engine.epoch(), "epoch %d is of the %s service since %+dms, "
-                            .formatted(engine.epoch(), service.getKey(),
-                                    Duration.between(paused, engine.time()).toMillis())
-                            + "settled %d commands".formatted(Collections.frequency(inOrder, engine.epoch()))));
+    /** Each with the name of its service, the oldest first. */
+    private Map<Engine, String> findEngines(int partition) throws IOException {
+        Map<Engine, String> engines = new TreeMap<>(Comparator.comparing(Engine::epoch));
+        for (ServiceProcess service : List.of(first, second)) {
+            new ServiceLog(service).findEngines().stream().filter(engine -> engine.partition() == partition)
+                    .forEach(engine -> engines.put(engine, service == first ? "first" : "second"));
         }
-        return String.join("; ", engines.values()) + ". %d commands came after a newer epoch, %d are in no log"
-                .formatted(countLate(inOrder), Collections.frequency(inOrder, 0L));
+        return engines;
     }
 
-    private static long countLate(List<Long> inOrder) {
+    private static String describe(Map<Engine, String> engines, List<Settled> commands, Instant paused) {
+        List<String> parts = new ArrayList<>();
+        engines.forEach((engine, name) -> parts.add(
+                "epoch %d is of the %s service since %+dms, settled %d commands".formatted(engine.epoch(), name,
+                        Duration.between(paused, engine.time()).toMillis(),
+                        commands.stream().filter(command -> command.epoch() == engine.epoch()).count())));
+        return String.join("; ", parts);
+    }
+
+    /** Those that an engine settled although a newer one had the partition. */
+    static long countLate(List<Settled> inOrder, List<Engine> engines) {
         long newest = 0;
         long late = 0;
-        for (long epoch : inOrder) {
-            newest = Math.max(newest, epoch);
-            late += epoch < newest ? 1 : 0;
+        for (Settled command : inOrder) {
+            newest = Math.max(newest, command.epoch());
+            late += command.epoch() < newest ? 1 : 0;
         }
         return late;
     }

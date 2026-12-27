@@ -1,0 +1,47 @@
+package dev.miniexchange.proof.drill;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.miniexchange.proof.drill.EpochProofs.Settled;
+import dev.miniexchange.proof.drill.ServiceLog.Engine;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** The times come from a round of P4 that ran without the epoch check. Epoch 3 began at 20:32:23.855. */
+class EpochProofsTest {
+
+    private static final List<Engine> ENGINES = List.of(
+            new Engine(0, 2, OffsetDateTime.parse("2026-12-28T03:32:12.388+07:00")),
+            new Engine(0, 3, OffsetDateTime.parse("2026-12-28T03:32:23.855+07:00")));
+
+    @Test
+    void should_find_nothing_when_each_epoch_ended_at_the_next_one() {
+        assertThat(EpochProofs.countLate(List.of(settled(2, "20:32:23.840112"), settled(3, "20:32:23.990001")),
+                ENGINES)).isZero();
+    }
+
+    @Test
+    void should_find_a_command_of_an_old_epoch_after_one_of_the_new_epoch() {
+        assertThat(EpochProofs.countLate(List.of(settled(3, "20:32:23.990001"), settled(2, "20:32:24.010250")),
+                ENGINES)).isEqualTo(1);
+    }
+
+    /** The new engine has read its orders already, so its book misses this command. */
+    @Test
+    void should_find_a_command_of_an_old_epoch_before_the_first_one_of_the_new_epoch() {
+        assertThat(EpochProofs.countLate(List.of(settled(2, "20:32:23.873400"), settled(3, "20:32:23.990001")),
+                ENGINES)).isEqualTo(1);
+    }
+
+    /** The log cuts the time of the engine to milliseconds, and the database does not. */
+    @Test
+    void should_find_nothing_when_the_command_was_settled_in_the_same_millisecond() {
+        assertThat(EpochProofs.countLate(List.of(settled(2, "20:32:23.855900")), ENGINES)).isZero();
+    }
+
+    private static Settled settled(long epoch, String time) {
+        return new Settled(epoch, Instant.parse("2026-12-27T" + time + "Z"));
+    }
+}
