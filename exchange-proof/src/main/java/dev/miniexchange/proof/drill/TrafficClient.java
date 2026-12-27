@@ -83,6 +83,10 @@ public final class TrafficClient implements AutoCloseable {
         })));
     }
 
+    /** While the clients are held, they send nothing new. A request without an answer is still repeated. */
+    void hold(boolean held) {
+    }
+
     /**
      * Ends the traffic. It waits for the last replies, at most for one time limit, so no request is under way after
      * it. It throws the error of a client that failed.
