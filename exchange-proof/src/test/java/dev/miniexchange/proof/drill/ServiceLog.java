@@ -146,8 +146,9 @@ final class ServiceLog {
         return findTimes(text).stream().filter(time -> !isBefore(time, begin)).count();
     }
 
+    /** Without the milliseconds of the begin and of the end, because nobody knows on which side their entries are. */
     long countEntriesBetween(Instant begin, Instant end) throws IOException {
-        return findEntriesSince(begin).stream().filter(entry -> isBefore(entry.time(), end)).count();
+        return findEntriesSince(begin.plusMillis(1)).stream().filter(entry -> isBefore(entry.time(), end)).count();
     }
 
     List<OffsetDateTime> findTimes(String text) throws IOException {
