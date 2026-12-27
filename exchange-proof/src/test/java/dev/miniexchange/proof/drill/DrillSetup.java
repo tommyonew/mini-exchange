@@ -1,8 +1,11 @@
 package dev.miniexchange.proof.drill;
 
 import dev.miniexchange.api.DepositRequest;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -77,6 +80,18 @@ abstract class DrillSetup {
         } catch (Throwable reason) {
             round.endedEarly(reason);
             throw reason;
+        }
+    }
+
+    final long count(String sql) {
+        return jdbc.queryForObject(sql, Long.class);
+    }
+
+    final String lastReport(String drill) throws IOException {
+        try (Stream<Path> rounds = Files.list(reports)) {
+            Path last = rounds.filter(round -> round.toString().contains("-" + drill + "-")).sorted()
+                    .reduce((earlier, later) -> later).orElseThrow();
+            return Files.readString(last.resolve("report.txt"));
         }
     }
 }
