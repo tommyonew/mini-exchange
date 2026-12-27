@@ -1,0 +1,65 @@
+package dev.miniexchange.proof.drill;
+
+import java.nio.file.Path;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.TestInstance.Lifecycle;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** The containers for the rounds of one class, and the frame of a round. A drill adds its failure and its proofs. */
+@TestInstance(Lifecycle.PER_CLASS)
+abstract class DrillSetup {
+
+    /** Steps 2 to 5 of section 6.3. */
+    interface Steps {
+
+        void play(DrillRound round) throws Exception;
+    }
+
+    private final Path reports;
+    Infrastructure infrastructure;
+    JdbcTemplate jdbc;
+
+    DrillSetup() {
+        this(Path.of("target", "drill"));
+    }
+
+    DrillSetup(Path reports) {
+        this.reports = reports;
+    }
+
+    @BeforeAll
+    final void startInfrastructure() throws Exception {
+        infrastructure = new Infrastructure();
+        jdbc = new JdbcTemplate(infrastructure.database());
+    }
+
+    /** JUnit also calls this after a start that failed. An error here would hide the reason. */
+    @AfterAll
+    final void stopInfrastructure() throws Exception {
+        if (infrastructure != null) {
+            infrastructure.close();
+        }
+    }
+
+    /** Plays a round from step 1 to the report. Whatever ends it early is also in the report. */
+    final DrillRound play(String drill, long seed, Steps steps) throws Exception {
+        DrillRound round = new DrillRound(reports, drill, seed, infrastructure);
+        try (round) {
+            playAll(steps, round);
+        }
+        return round;
+    }
+
+    private static void playAll(Steps steps, DrillRound round) throws Exception {
+        try {
+            round.clear();
+            steps.play(round);
+            round.check();
+        } catch (Throwable reason) {
+            round.endedEarly(reason);
+            throw reason;
+        }
+    }
+}

@@ -86,8 +86,8 @@ UNION ALL
 SELECT 'partition ' || e.partition_id
 FROM engine_partition e LEFT JOIN processed_event p USING (partition_id)
 GROUP BY e.partition_id, e.last_seq
-HAVING COUNT(p.seq) <> e.last_seq OR COALESCE(MAX(p.seq), 0) <> e.last_seq;
+HAVING COUNT(p.seq) <> e.last_seq OR COALESCE(MAX(p.seq), 0) <> e.last_seq OR COALESCE(MIN(p.seq), 1) <> 1;
 
 -- I10 An order whose cancel was applied is not live any more.
 SELECT 'order ' || o.id AS detail FROM orders o JOIN processed_event p ON p.event_id = 'CANCEL:' || o.id
-WHERE o.status IN ('OPEN', 'PARTIALLY_FILLED');
+WHERE o.status IN ('ACCEPTED', 'OPEN', 'PARTIALLY_FILLED');
