@@ -9,7 +9,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -27,6 +27,9 @@ final class EpochProofs {
     record Settled(long epoch, Instant time) {
     }
 
+    private record Owned(String service, Engine engine) {
+    }
+
     private final DrillRound round;
     private final JdbcTemplate jdbc;
     private final ServiceProcess first;
@@ -41,12 +44,14 @@ final class EpochProofs {
         round.tell("the engines of each partition, with their times from the pause on:");
         for (int partition : jdbc.queryForList("SELECT partition_id FROM engine_partition ORDER BY 1", Integer.class)) {
             List<Settled> commands = findCommands(partition, epochs);
-            Map<Engine, String> engines = findEngines(partition);
-            long late = countLate(commands, List.copyOf(engines.keySet()));
+            List<Owned> owned = findEngines(partition);
+            List<Engine> engines = owned.stream().map(Owned::engine).toList();
+            long late = countLate(commands, engines);
             long unknown = commands.stream().filter(command -> command.epoch() == UNKNOWN).count();
-            round.prove(late == 0 && unknown == 0, ("partition %d: %s. %d commands were settled after a newer epoch "
-                    + "had begun, %d are in no log")
-                    .formatted(partition, describe(engines, commands, paused), late, unknown));
+            long shared = countShared(engines);
+            round.prove(late == 0 && unknown == 0 && shared == 0, ("partition %d: %s. %d commands were settled after a "
+                    + "newer epoch had begun, %d are in no log, and %d claims gave an epoch that was there already")
+                    .formatted(partition, describe(owned, commands, paused), late, unknown, shared));
         }
     }
 
@@ -74,33 +79,31 @@ final class EpochProofs {
                         command.getTimestamp("processed_at").toInstant()), partition);
     }
 
-    /** Each with the name of its service, the oldest first. */
-    private Map<Engine, String> findEngines(int partition) throws IOException {
-        Map<Engine, String> engines = new TreeMap<>(Comparator.comparing(Engine::epoch));
-        for (ServiceProcess service : List.of(first, second)) {
-            new ServiceLog(service).findEngines().stream().filter(engine -> engine.partition() == partition)
-                    .forEach(engine -> engines.put(engine, service == first ? "first" : "second"));
-        }
-        return engines;
+    /** The oldest first. */
+    private List<Owned> findEngines(int partition) throws IOException {
+        List<Owned> engines = new ArrayList<>();
+        new ServiceLog(first).findEngines().forEach(engine -> engines.add(new Owned("first", engine)));
+        new ServiceLog(second).findEngines().forEach(engine -> engines.add(new Owned("second", engine)));
+        return engines.stream().filter(owned -> owned.engine().partition() == partition)
+                .sorted(Comparator.comparing(owned -> owned.engine().epoch())).toList();
     }
 
-    private static String describe(Map<Engine, String> engines, List<Settled> commands, Instant paused) {
-        List<String> parts = new ArrayList<>();
-        engines.forEach((engine, name) -> parts.add(
-                "epoch %d is of the %s service since %+dms, settled %d commands".formatted(engine.epoch(), name,
-                        Duration.between(paused, engine.time()).toMillis(),
-                        commands.stream().filter(command -> command.epoch() == engine.epoch()).count())));
-        return String.join("; ", parts);
+    private static String describe(List<Owned> engines, List<Settled> commands, Instant paused) {
+        return engines.stream().map(owned -> "epoch %d is of the %s service since %+dms, settled %d commands".formatted(
+                owned.engine().epoch(), owned.service(), Duration.between(paused, owned.engine().time()).toMillis(),
+                commands.stream().filter(command -> command.epoch() == owned.engine().epoch()).count()))
+                .collect(Collectors.joining("; "));
     }
 
     /** Each claim gives a new epoch. So this many claims have given one that an engine had already. */
     static long countShared(List<Engine> engines) {
-        return 0;
+        return engines.size() - engines.stream().map(Engine::epoch).distinct().count();
     }
 
     /**
      * Those that an engine settled although a newer one had the partition already. A claim waits for the batch that
-     * has the partition, and the line about the new engine comes after the claim. That line has no microseconds.
+     * has the partition, and the line about the new engine comes after the claim, usually 10 to 30 ms later. A late
+     * command in this short time is not counted. The line has no microseconds.
      */
     static long countLate(List<Settled> commands, List<Engine> engines) {
         return commands.stream().filter(command -> engines.stream().anyMatch(engine -> engine.epoch() > command.epoch()
