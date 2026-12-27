@@ -37,7 +37,6 @@ final class KillProofs {
     /** In milliseconds. Step 3 of a round: the clients send for about three seconds before the failure. */
     private static final int TRAFFIC = 3_000;
 
-    private static final Set<Integer> PARTITIONS = Set.of(0, 1, 2, 3);
     private static final int ORDERS_WITHOUT_KAFKA = 200;
     private static final int ORDERS_ONLY_IN_KAFKA = 10;
 
@@ -184,17 +183,6 @@ final class KillProofs {
 
     private long millisAfterTheKill(Instant time) {
         return Duration.between(killed, time).toMillis();
-    }
-
-    /**
-     * Section 5.5: after an error, the engine of a partition is dropped and built again. This needs a drained system,
-     * because a partition gets its new engine with its next batch.
-     */
-    void proveEnginesWereBuiltAgain(ServiceProcess service) throws IOException {
-        ServiceLog log = new ServiceLog(service);
-        Set<Integer> again = log.findPartitionsWithNewEngine(killed);
-        round.prove(again.equals(PARTITIONS), "partitions with a new engine after the kill: %s, engines in all: %d"
-                .formatted(again, log.countEngines()));
     }
 
     /** For P2. The number is a small part of what the outbox can hold, and enough for the proof. */

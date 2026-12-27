@@ -32,6 +32,7 @@ class InfrastructureDrill extends DrillSetup {
             try {
                 proofs.kill(service, () -> infrastructure.kill("postgres"));
                 proofs.runUntil(service, Duration.ofSeconds(3));
+                engines.awaitErrors();
                 proofs.proveAway("PostgreSQL", Duration.ofSeconds(3));
             } finally {
                 infrastructure.start("postgres");
@@ -41,8 +42,8 @@ class InfrastructureDrill extends DrillSetup {
             postgres.proveCommitsAreDurable();
             round.continueTraffic();
             proofs.proveOrdersWaited();
-            round.proveAfterDraining(() -> proofs.proveEnginesWereBuiltAgain(service));
-        }), "partitions with a new engine after the kill: ");
+            round.proveAfterDraining(engines::proveEnginesWereBuiltAgain);
+        }), "partitions with an error while PostgreSQL was away: ");
     }
 
     @ParameterizedTest(name = "P2, seed {0}")

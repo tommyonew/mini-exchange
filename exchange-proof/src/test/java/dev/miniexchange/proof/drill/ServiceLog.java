@@ -1,10 +1,11 @@
 package dev.miniexchange.proof.drill;
 
 import java.io.IOException;
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -16,7 +17,9 @@ import lombok.RequiredArgsConstructor;
 final class ServiceLog {
 
     private static final String NEW_ENGINE = " has a new engine in epoch ";
-    private static final Pattern PARTITION = Pattern.compile("Partition (\\d+)" + NEW_ENGINE);
+    private static final String ERROR = " stands still at offset ";
+    private static final Pattern PARTITION =
+            Pattern.compile("(?:Partition |order-command-)(\\d+)(?: still)?(?:" + NEW_ENGINE + "|" + ERROR + ")");
 
     private final ServiceProcess service;
 
@@ -24,10 +27,28 @@ final class ServiceLog {
         return service.findLines(NEW_ENGINE).size();
     }
 
-    Set<Integer> findPartitionsWithNewEngine(Instant since) throws IOException {
-        return service.findLines(NEW_ENGINE).stream().filter(line -> timeOf(line).toInstant().isAfter(since))
-                .map(PARTITION::matcher).filter(Matcher::find).map(number -> Integer.valueOf(number.group(1)))
-                .collect(Collectors.toCollection(TreeSet::new));
+    Set<Integer> findPartitionsWithEngine() throws IOException {
+        return findLastTimes(NEW_ENGINE).keySet();
+    }
+
+    /** The partitions whose engine had an error, and that have no new engine since then. */
+    Set<Integer> findPartitionsWithOpenError() throws IOException {
+        Map<Integer, OffsetDateTime> engines = findLastTimes(NEW_ENGINE);
+        return findLastTimes(ERROR).entrySet().stream()
+                .filter(error -> !engines.getOrDefault(error.getKey(), OffsetDateTime.MIN).isAfter(error.getValue()))
+                .map(Map.Entry::getKey).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /** By partition, the time of the last line with this text. */
+    private Map<Integer, OffsetDateTime> findLastTimes(String text) throws IOException {
+        Map<Integer, OffsetDateTime> times = new TreeMap<>();
+        for (String line : service.findLines(text)) {
+            Matcher partition = PARTITION.matcher(line);
+            if (partition.find()) {
+                times.put(Integer.valueOf(partition.group(1)), timeOf(line));
+            }
+        }
+        return times;
     }
 
     List<OffsetDateTime> findTimes(String text) throws IOException {
