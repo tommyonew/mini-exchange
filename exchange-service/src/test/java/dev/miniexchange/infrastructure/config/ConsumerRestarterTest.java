@@ -202,6 +202,9 @@ class ConsumerRestarterTest extends ListenerWithFakeKafka {
                 Named.of("an error of the JVM inside a KafkaException", () -> {
                     throw new KafkaException("planted", new OutOfMemoryError("planted"));
                 }),
+                Named.of("an error of the JVM behind two exceptions", () -> {
+                    throw new KafkaException("planted", new IllegalStateException(new OutOfMemoryError("planted")));
+                }),
                 Named.of("an error of the JVM that has a cause itself", () -> {
                     throw new KafkaException("planted", new ExceptionInInitializerError(new IOException("planted")));
                 }),
