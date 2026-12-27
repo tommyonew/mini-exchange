@@ -49,7 +49,7 @@ class ConsumerRestarter implements ConsumerAwareRebalanceListener {
     /** The consumers that are back in the group since the last stop. It is null as long as nobody is missing. */
     private final AtomicReference<Set<Consumer<?, ?>>> returned = new AtomicReference<>();
 
-    /** After an unexpected error, no stop plans a new start any more. Only a stop that was asked for ends this. */
+    /** After an unexpected error there is no new start, also not a planned one. A stop that was asked for ends this. */
     private final AtomicBoolean staysStopped = new AtomicBoolean();
 
     private boolean serviceCloses;
@@ -98,7 +98,7 @@ class ConsumerRestarter implements ConsumerAwareRebalanceListener {
      * they must not go on alone. An unexpected error goes on to the scheduler, which logs it.
      */
     private synchronized void startAgain(int stop) {
-        if (serviceCloses || stops.get() != stop) {
+        if (serviceCloses || staysStopped.get() || stops.get() != stop) {
             return;
         }
         boolean expected = false;
