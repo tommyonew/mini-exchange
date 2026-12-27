@@ -150,7 +150,11 @@ public final class DrillRound implements AutoCloseable {
 
     /** Waits until the traffic is enough for the checks. With slow containers, that takes longer. */
     public void awaitEnoughTraffic() throws InterruptedException {
-        waitUntil(needed, () -> needed.stream().noneMatch(Needed::isMissing));
+        waitUntil(needed, this::hasEnoughTraffic);
+    }
+
+    boolean hasEnoughTraffic() {
+        return needed.stream().noneMatch(Needed::isMissing);
     }
 
     private void waitUntil(Object what, BooleanSupplier done) throws InterruptedException {

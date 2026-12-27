@@ -93,9 +93,12 @@ final class PauseProofs {
         return works;
     }
 
-    /** PostgreSQL still ends what it got before the pause, maybe a commit. A statement that waits for a lock stays. */
+    /**
+     * PostgreSQL still ends what it got before the pause, maybe a commit, and the last statement can still be on its
+     * way. So nothing may run for a while. A statement that waits for a lock stays.
+     */
     private void awaitEndOfStatements() {
-        await("the last statements of the first service").pollInterval(Duration.ofMillis(5)).atMost(LIMIT)
+        await("the last statements of the first service").pollInterval(Duration.ofMillis(5)).during(TICK).atMost(LIMIT)
                 .until(() -> jdbc.queryForObject("""
                         SELECT count(*) FROM pg_stat_activity
                         WHERE datname = current_database() AND backend_type = 'client backend' AND state = 'active'
@@ -145,12 +148,18 @@ final class PauseProofs {
                 .formatted(first.pid(), lasted) + "Its state before the wake-up was " + state);
     }
 
-    /** The clients get room for new orders, also when both engines are slow now. */
-    void sendAfterTheWakeUp(Duration time) throws IOException, InterruptedException {
-        sendUntil(countWaiting() + ENOUGH, () -> hasPassed(woken, time));
-        long confirmed = OpenRequests.countConfirmedSince(round.journal(), woken);
-        round.prove(confirmed > 0, "orders that the second service has confirmed in the %d ms after the wake-up: %d"
-                .formatted(Duration.between(woken, Instant.now()).toMillis(), confirmed));
+    /**
+     * The clients get room for new orders, also when both engines are slow now. An order that was accepted after this
+     * time shows that the traffic went on for so long. When PostgreSQL stands still for some seconds, it comes later.
+     */
+    void sendAfterTheWakeUp(Duration atLeast) throws IOException, InterruptedException {
+        Instant end = woken.plus(atLeast);
+        sendUntil(countWaiting() + ENOUGH,
+                () -> OpenRequests.countConfirmedSince(round.journal(), end) > 0 && round.hasEnoughTraffic());
+        long late = OpenRequests.countConfirmedSince(round.journal(), end);
+        round.prove(late > 0, ("orders that the second service has confirmed in the %d ms after the wake-up: %d, and "
+                + "%d of them were accepted after %d ms").formatted(Duration.between(woken, Instant.now()).toMillis(),
+                        OpenRequests.countConfirmedSince(round.journal(), woken), late, atLeast.toMillis()));
     }
 
     private void sendUntil(long enough, Condition end) throws IOException, InterruptedException {
