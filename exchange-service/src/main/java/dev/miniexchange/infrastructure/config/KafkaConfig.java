@@ -5,10 +5,12 @@ import java.util.Map;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.autoconfigure.kafka.DefaultKafkaConsumerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ProducerListener;
 import org.springframework.scheduling.TaskScheduler;
@@ -53,6 +55,14 @@ public class KafkaConfig {
     @Bean
     ConsumerRestarter orderConsumerRestarter(KafkaListenerEndpointRegistry listeners, TaskScheduler scheduler) {
         return new ConsumerRestarter(listeners, scheduler);
+    }
+
+    /** Spring Boot lets this bean change the factory that makes the consumers of the listener. */
+    @Bean
+    @SuppressWarnings("unchecked")
+    DefaultKafkaConsumerFactoryCustomizer orderConsumerEndGuard(KafkaListenerEndpointRegistry listeners) {
+        return factory -> ((DefaultKafkaConsumerFactory<Object, Object>) factory)
+                .addPostProcessor(new ConsumerEndGuard(listeners));
     }
 
     /** While the consumers are away, new orders get 201 and wait. Nothing else would show it. */
