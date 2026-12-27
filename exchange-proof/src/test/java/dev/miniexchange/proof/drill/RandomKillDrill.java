@@ -26,6 +26,7 @@ class RandomKillDrill extends DrillSetup {
                 service.kill();
                 return service.toString();
             });
+            proofs.proveKafkaHasEveryCommandWithoutEffect();
             round.startService();
             round.continueTraffic();
             round.awaitEnoughTraffic();

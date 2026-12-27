@@ -14,12 +14,14 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -89,6 +91,30 @@ final class KillProofs {
                         .formatted(cutOff.size(), waiting));
     }
 
+    /**
+     * Rule 3, for a service that is dead. The sweeper would also bring back a command that was acknowledged too early,
+     * and after the restart nobody could see it.
+     */
+    void proveKafkaHasEveryCommandWithoutEffect() {
+        CrashProofs.awaitEndOfTransactions(jdbc);
+        List<String> commands = new ArrayList<>();
+        List<Integer> partitions = new ArrayList<>();
+        jdbc.query("""
+                SELECT x.event_id, x.partition_id FROM outbox x JOIN orders o ON o.id = x.order_id
+                WHERE o.status IN ('ACCEPTED', 'OPEN', 'PARTIALLY_FILLED') AND x.published_at IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM processed_event p WHERE p.event_id = x.event_id)
+                """, row -> {
+                    commands.add(row.getString("event_id"));
+                    partitions.add(row.getInt("partition_id"));
+                });
+        List<Long> next = IntStream.range(0, 4).mapToObj(OrderCommandMessages::findNextOffset).toList();
+        List<List<Long>> copies = OrderCommandMessages.findOffsets(commands);
+        List<String> missing = IntStream.range(0, commands.size()).filter(number -> copies.get(number).stream()
+                .noneMatch(offset -> offset >= next.get(partitions.get(number)))).mapToObj(commands::get).toList();
+        round.prove(missing.isEmpty(), "%d commands were sent and had no effect before the restart. Kafka delivers "
+                .formatted(commands.size()) + "them again, except " + missing);
+    }
+
     /** Rule 12. Without these settings, a kill of PostgreSQL would prove nothing. */
     void proveCommitsAreDurable() {
         List<String> settings = Stream.of("fsync", "synchronous_commit", "full_page_writes")
@@ -141,8 +167,8 @@ final class KillProofs {
     void tellShutOuts(ServiceProcess service) throws IOException {
         List<OffsetDateTime> away = findTimes(service, "Kafka has shut out a consumer");
         List<OffsetDateTime> back = findTimes(service, "consumers are back in the consumer group");
-        round.tell("Kafka has shut out the consumers %d times. All four were away from %s until %s"
-                .formatted(away.size(), away, back));
+        round.tell(away.isEmpty() ? "Kafka has shut out no consumer"
+                : "Kafka has shut out a consumer. The health check said DOWN from %s until %s".formatted(away, back));
     }
 
     private static List<OffsetDateTime> findTimes(ServiceProcess service, String text) throws IOException {
