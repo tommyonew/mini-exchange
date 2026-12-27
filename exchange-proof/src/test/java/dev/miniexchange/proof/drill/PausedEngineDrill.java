@@ -3,6 +3,7 @@ package dev.miniexchange.proof.drill;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -40,7 +41,14 @@ class PausedEngineDrill extends DrillSetup {
         assertThat(played.problems()).isEmpty();
         assertThat(played.folder().resolve("report.txt")).content().startsWith("GREEN")
                 .containsPattern("in the middle of a batch at the pause. It was refused \\d+ ms after the wake-up, ")
-                .containsPattern("ok   partition 3: epoch 1 is of the first service since \\S+, settled \\d+ commands; "
-                        + "epoch 2 is of the second service since \\S+, settled \\d+ commands");
+                .contains("ok   at the wake-up, the second service had the newest epoch of each partition: ")
+                .satisfies(PausedEngineDrill::tellsTheEpochsOfEachPartition);
+    }
+
+    /** The numbers are free. An error of the first engine or a pause in its first claim changes them. */
+    private static void tellsTheEpochsOfEachPartition(String report) {
+        assertThat(IntStream.range(0, 4)).allSatisfy(partition -> assertThat(report).containsPattern(
+                "ok   partition " + partition + ": .*epoch \\d+ is of the second service since \\S+, settled \\d+ "
+                        + "commands.* 0 commands were settled after a newer epoch had begun, 0 are in no log"));
     }
 }
