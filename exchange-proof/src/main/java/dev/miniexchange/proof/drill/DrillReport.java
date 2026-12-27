@@ -24,7 +24,7 @@ final class DrillReport {
     /** Writes one or more lines of the report. */
     public interface Proof {
 
-        void write() throws IOException;
+        void write() throws IOException, InterruptedException;
     }
 
     private final List<String> lines = new ArrayList<>();
@@ -60,7 +60,7 @@ final class DrillReport {
         late.add(proof);
     }
 
-    void writeLateProofs() throws IOException {
+    void writeLateProofs() throws IOException, InterruptedException {
         while (!late.isEmpty()) {
             late.remove().write();
         }

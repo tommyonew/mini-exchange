@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -187,12 +186,6 @@ final class KillProofs {
         return Duration.between(killed, time).toMillis();
     }
 
-    /** For P1, before the kill. An engine that did not exist yet cannot be dropped. */
-    void awaitAllEngines(ServiceProcess service) {
-        await("the engines of all partitions").atMost(LIMIT)
-                .until(() -> new ServiceLog(service).findPartitionsWithNewEngine(Instant.EPOCH).equals(PARTITIONS));
-    }
-
     /**
      * Section 5.5: after an error, the engine of a partition is dropped and built again. This needs a drained system,
      * because a partition gets its new engine with its next batch.
@@ -237,14 +230,6 @@ final class KillProofs {
         long away = millisAfterTheKill(Instant.now());
         round.prove(away >= needed.toMillis(), "%s was away for %d ms before its new start, needed: %d"
                 .formatted(container, away, needed.toMillis()));
-    }
-
-    /** Section 5.5: after a standstill, Kafka can shut out the consumers. The health check says DOWN in this time. */
-    void tellShutOuts(ServiceProcess service) throws IOException {
-        List<OffsetDateTime> away = new ServiceLog(service).findTimes("Kafka has shut out a consumer");
-        List<OffsetDateTime> back = new ServiceLog(service).findTimes("consumers are back in the consumer group");
-        round.tell(away.isEmpty() ? "Kafka has shut out no consumer"
-                : "Kafka has shut out a consumer. The health check said DOWN from %s until %s".formatted(away, back));
     }
 
     /** For P3. The relay has sent more orders than the engine has settled. */

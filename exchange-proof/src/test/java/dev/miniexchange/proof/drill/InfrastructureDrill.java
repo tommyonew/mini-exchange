@@ -25,9 +25,10 @@ class InfrastructureDrill extends DrillSetup {
         assertGreen(play("P1", seed, round -> {
             ServiceProcess service = startWithMuchMoney(round);
             KillProofs proofs = new KillProofs(round, jdbc, seed);
+            EngineProofs engines = new EngineProofs(round, service);
             PostgresProofs postgres = new PostgresProofs(round, jdbc);
             postgres.proveCommitsAreDurable();
-            proofs.awaitAllEngines(service);
+            engines.awaitAllEngines();
             try {
                 proofs.kill(service, () -> infrastructure.kill("postgres"));
                 proofs.runUntil(service, Duration.ofSeconds(3));
@@ -63,7 +64,7 @@ class InfrastructureDrill extends DrillSetup {
             proofs.awaitNextOrder();
             round.resumeTraffic();
             round.continueTraffic();
-            round.proveAfterDraining(() -> proofs.tellShutOuts(service));
+            round.proveAfterDraining(new EngineProofs(round, service)::tellShutOuts);
         }), "Kafka has shut out ");
     }
 
