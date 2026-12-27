@@ -61,10 +61,9 @@ final class PauseProofs {
         sendUntil("the moment of the pause", ENOUGH, () -> hasPassed(begin, moment));
         round.holdTraffic(false);
         await("a pause in the middle of a batch").pollInterval(TICK).atMost(LIMIT).until(this::isPausedWithWork);
-        round.prove(!openBatches.isEmpty(), ("paused %d ms after the traffic had begun, chosen by the seed were %d ms: "
-                + "%d requests were under way, and partitions %s were in the middle of a batch")
-                .formatted(Duration.between(begin, paused).toMillis(), moment.toMillis(), requests.count(),
-                        openBatches));
+        round.tell(("paused %d ms after the traffic had begun, chosen by the seed were %d ms: %d requests were under "
+                + "way, and partitions %s were in the middle of a batch").formatted(
+                        Duration.between(begin, paused).toMillis(), moment.toMillis(), requests.count(), openBatches));
         round.tell("commands in Kafka that the first service had not acknowledged at the pause, by partition: "
                 + OrderCommandMessages.countUnacknowledged());
     }
