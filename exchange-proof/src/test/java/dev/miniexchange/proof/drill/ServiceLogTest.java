@@ -110,6 +110,13 @@ class ServiceLogTest {
         assertThat(entries.countEntriesBetween(PAUSED, woken)).isZero();
     }
 
+    @Test
+    void should_count_the_millisecond_of_the_pause_as_before_it() throws Exception {
+        Files.writeString(log, FENCED.formatted("05.900") + FENCED.formatted("05.901"));
+
+        assertThat(entries.countEntriesBetween(Instant.parse("2026-12-27T20:20:05.900400Z"), WOKEN)).isEqualTo(1);
+    }
+
     /** Here the timeout hit a request of a client, or an older batch, and nobody knows why the batch failed. */
     @Test
     void should_not_take_another_error_for_a_refusal() throws Exception {
