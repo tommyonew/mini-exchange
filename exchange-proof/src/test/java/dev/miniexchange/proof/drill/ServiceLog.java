@@ -3,8 +3,11 @@ package dev.miniexchange.proof.drill;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -21,6 +24,16 @@ final class ServiceLog {
     private static final String ERROR = " stands still at offset ";
     private static final Pattern PARTITION =
             Pattern.compile("(?:Partition |order-command-)(\\d+)(?: still)?(?:" + NEW_ENGINE + "|" + ERROR + ")");
+
+    /** The first line of an entry. The lines after it, for example a stack trace, belong to the same entry. */
+    private static final Pattern FIRST_LINE =
+            Pattern.compile("(\\d{4}-\\d\\d-\\d\\dT\\S+) +\\w+ \\d+ --- \\[(.+?)] .*");
+    private static final Pattern FENCED =
+            Pattern.compile("PartitionFencedException: Epoch (\\d+ of partition \\d+) is over");
+    private static final String TIMEOUT = "terminating connection due to idle-in-transaction timeout";
+
+    private record Entry(OffsetDateTime time, String thread, String text) {
+    }
 
     /** Why an engine could not go on with its batch. */
     record Refusal(OffsetDateTime time, String reason) {
@@ -58,18 +71,52 @@ final class ServiceLog {
 
     /**
      * By partition, the first batch since this time that failed because the epoch was over, or because PostgreSQL had
-     * ended the transaction. Another error is no refusal.
+     * ended the transaction. Another error is no refusal. When the rollback fails too, the entry of the batch has only
+     * that error, and the reason is in an earlier entry of the same thread.
      */
-    Map<Integer, Refusal> findRefusals(Instant begin) {
-        return Map.of();
+    Map<Integer, Refusal> findRefusals(Instant begin) throws IOException {
+        Map<Integer, Refusal> refusals = new TreeMap<>();
+        Map<String, String> batches = new HashMap<>();
+        for (Entry entry : findEntriesSince(begin)) {
+            String batch = batches.merge(entry.thread(), entry.text(), String::concat);
+            Matcher partition = PARTITION.matcher(entry.text());
+            if (entry.text().contains(ERROR) && partition.find()) {
+                batches.remove(entry.thread());
+                findReason(batch).ifPresent(reason -> refusals.putIfAbsent(Integer.valueOf(partition.group(1)),
+                        new Refusal(entry.time(), reason)));
+            }
+        }
+        return refusals;
+    }
+
+    private static Optional<String> findReason(String batch) {
+        Matcher fenced = FENCED.matcher(batch);
+        if (fenced.find()) {
+            return Optional.of("epoch " + fenced.group(1) + " was over");
+        }
+        return batch.contains(TIMEOUT) ? Optional.of("PostgreSQL had ended its transaction") : Optional.empty();
+    }
+
+    private List<Entry> findEntriesSince(Instant begin) throws IOException {
+        List<Entry> entries = new ArrayList<>();
+        for (String line : service.findLines("")) {
+            Matcher first = FIRST_LINE.matcher(line);
+            if (first.matches()) {
+                entries.add(new Entry(OffsetDateTime.parse(first.group(1)), first.group(2), line));
+            } else if (!entries.isEmpty()) {
+                Entry last = entries.remove(entries.size() - 1);
+                entries.add(new Entry(last.time(), last.thread(), last.text() + System.lineSeparator() + line));
+            }
+        }
+        return entries.stream().filter(entry -> !entry.time().toInstant().isBefore(begin)).toList();
     }
 
     long count(String text, Instant begin) throws IOException {
         return findTimes(text).stream().filter(time -> !time.toInstant().isBefore(begin)).count();
     }
 
-    long countEntriesBetween(Instant begin, Instant end) {
-        return 0;
+    long countEntriesBetween(Instant begin, Instant end) throws IOException {
+        return findEntriesSince(begin).stream().filter(entry -> entry.time().toInstant().isBefore(end)).count();
     }
 
     List<OffsetDateTime> findTimes(String text) throws IOException {
