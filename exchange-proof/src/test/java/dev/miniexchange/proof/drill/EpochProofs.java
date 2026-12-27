@@ -69,7 +69,7 @@ final class EpochProofs {
     }
 
     private List<Settled> findCommands(int partition, Map<String, Long> epochs) {
-        return jdbc.query("SELECT event_id, processed_at FROM processed_event WHERE partition_id = ? ORDER BY seq",
+        return jdbc.query("SELECT event_id, processed_at FROM processed_event WHERE partition_id = ?",
                 (command, row) -> new Settled(epochs.getOrDefault(command.getString("event_id"), UNKNOWN),
                         command.getTimestamp("processed_at").toInstant()), partition);
     }
@@ -93,14 +93,12 @@ final class EpochProofs {
         return String.join("; ", parts);
     }
 
-    /** Those that an engine settled although a newer one had the partition. */
-    static long countLate(List<Settled> inOrder, List<Engine> engines) {
-        long newest = 0;
-        long late = 0;
-        for (Settled command : inOrder) {
-            newest = Math.max(newest, command.epoch());
-            late += command.epoch() < newest ? 1 : 0;
-        }
-        return late;
+    /**
+     * Those that an engine settled although a newer one had the partition already. A claim waits for the batch that
+     * has the partition, and the line about the new engine comes after the claim. That line has no microseconds.
+     */
+    static long countLate(List<Settled> commands, List<Engine> engines) {
+        return commands.stream().filter(command -> engines.stream().anyMatch(engine -> engine.epoch() > command.epoch()
+                && command.time().isAfter(engine.time().toInstant().plusMillis(1)))).count();
     }
 }
