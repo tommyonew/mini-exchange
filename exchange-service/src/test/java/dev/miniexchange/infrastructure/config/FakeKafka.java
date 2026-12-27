@@ -7,7 +7,6 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -20,12 +19,13 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.MockConsumer;
 import org.apache.kafka.clients.consumer.OffsetResetStrategy;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.FencedInstanceIdException;
-import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 
 /** Takes the place of Kafka behind the listener of Spring. Each consumer does what a test asks for. */
-class FakeKafka implements ConsumerFactory<Object, Object> {
+class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
 
     private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
 
@@ -37,6 +37,10 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
 
     /** Runs once, at the first question of a start, when the listener does not run yet. */
     private final AtomicReference<Runnable> beforeStart = new AtomicReference<>(() -> { });
+
+    FakeKafka() {
+        super(Map.of("group.id", "exchange-engine", "auto.offset.reset", "earliest", "enable.auto.commit", false));
+    }
 
     void beforeConsumer(int number, Runnable step) {
         beforeConsumer.put(number, step);
@@ -57,9 +61,12 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
         return last;
     }
 
+    FakeConsumer lastConsumer() {
+        return consumers.get(consumers.size() - 1);
+    }
+
     @Override
-    public Consumer<Object, Object> createConsumer(String groupId, String clientIdPrefix, String clientIdSuffix,
-            Properties settings) {
+    protected Consumer<Object, Object> createRawConsumer(Map<String, Object> settings) {
         beforeConsumer.getOrDefault(consumers.size() + 1, () -> { }).run();
         FakeConsumer consumer = new FakeConsumer();
         consumers.add(consumer);
@@ -67,19 +74,9 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
     }
 
     @Override
-    public Consumer<Object, Object> createConsumer(String groupId, String clientIdPrefix, String clientIdSuffix) {
-        return createConsumer(groupId, clientIdPrefix, clientIdSuffix, new Properties());
-    }
-
-    @Override
-    public boolean isAutoCommit() {
-        return false;
-    }
-
-    @Override
     public Map<String, Object> getConfigurationProperties() {
         beforeStart.getAndSet(() -> { }).run();
-        return Map.of("group.id", "exchange-engine", "auto.offset.reset", "earliest");
+        return super.getConfigurationProperties();
     }
 
     static class FakeConsumer extends MockConsumer<Object, Object> {
@@ -87,6 +84,7 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
         private final BlockingQueue<Runnable> steps = new LinkedBlockingQueue<>();
         private volatile Collection<FakeConsumer> endsAfter = List.of();
         private volatile Thread thread;
+        private volatile String refusedStep = "none";
 
         FakeConsumer() {
             super(OffsetResetStrategy.EARLIEST);
@@ -107,9 +105,27 @@ class FakeKafka implements ConsumerFactory<Object, Object> {
         }
 
         @Override
+        public void unsubscribe() {
+            super.unsubscribe();
+            refuse("unsubscribe");
+        }
+
+        @Override
         public void close() {
             endsAfter.forEach(FakeConsumer::awaitEnd);
             super.close();
+            refuse("close");
+        }
+
+        private void refuse(String step) {
+            if (step.equals(refusedStep)) {
+                throw new KafkaException("planted");
+            }
+        }
+
+        /** The Kafka client throws an error in this step of its end. */
+        void failsIn(String step) {
+            refusedStep = step;
         }
 
         void isShutOut() {

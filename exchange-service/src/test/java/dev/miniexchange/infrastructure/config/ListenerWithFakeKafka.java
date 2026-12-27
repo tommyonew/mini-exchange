@@ -15,8 +15,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.kafka.DefaultKafkaConsumerFactoryCustomizer;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -80,9 +82,12 @@ abstract class ListenerWithFakeKafka {
     @Import(KafkaConfig.class)
     static class ServiceWithFakeKafka {
 
+        /** Spring Boot customizes its own factory in the same way. */
         @Bean
-        FakeKafka fakeKafka() {
-            return new FakeKafka();
+        FakeKafka fakeKafka(ObjectProvider<DefaultKafkaConsumerFactoryCustomizer> customizers) {
+            FakeKafka kafka = new FakeKafka();
+            customizers.orderedStream().forEach(customizer -> customizer.customize(kafka));
+            return kafka;
         }
 
         @Bean

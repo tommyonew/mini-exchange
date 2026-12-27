@@ -129,6 +129,37 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
         assertThat(orders()).containsExactly(first + " OPEN 0 1", second + " OPEN 0 2");
     }
 
+    /**
+     * The first consumer is in the second attempt of its batch when the listener stops. It then gives the offset back,
+     * and Kafka refuses that. The batch has committed, so it comes again as a duplicate.
+     */
+    @Test
+    void should_process_orders_when_kafka_shuts_out_two_and_one_of_them_tries_a_batch_again() {
+        CountDownLatch endOfTheBatch = new CountDownLatch(1);
+        lastStep = call -> {
+            lastStep = secondCall -> {
+                awaitEnd(endOfTheBatch);
+                return secondCall.callRealMethod();
+            };
+            throw new IllegalStateException("planted");
+        };
+        startListener();
+        long first = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        relay.execute();
+        awaitBatchesOfPartition0(2);
+        join("exchange-1-0").close();
+        join("exchange-1-1").close();
+        await().atMost(HANG_LIMIT).until(() -> !listener().isRunning());
+
+        endOfTheBatch.countDown();
+        awaitAllPartitions();
+        long second = place(ALICE, "ALFA", Side.BUY, 9_000, 10);
+        relay.execute();
+        awaitThatPartition0IsRead();
+
+        assertThat(orders()).containsExactly(first + " OPEN 0 1", second + " OPEN 0 2");
+    }
+
     @Test
     void should_stay_stopped_when_somebody_asked_for_the_stop() {
         startListener();
