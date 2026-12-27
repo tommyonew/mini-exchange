@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -15,6 +16,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.MockConsumer;
@@ -59,6 +61,14 @@ class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
         List<FakeConsumer> last = consumers.subList(consumers.size() - 4, consumers.size());
         await().atMost(HANG_LIMIT).until(() -> last.stream().allMatch(consumer -> consumer.thread != null));
         return last;
+    }
+
+    /** Waits for ever, like the thread of a consumer that was shut out. Only an interrupt ends it. */
+    static Thread startHeartbeatThread() {
+        Thread thread = new Thread(LockSupport::park, "kafka-coordinator-heartbeat-thread | exchange-engine");
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
     }
 
     FakeConsumer lastConsumer() {
@@ -152,6 +162,13 @@ class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
                 step.run();
                 rebalance(List.of());
             });
+        }
+
+        /** The Kafka client does this at its first join. */
+        Thread startsAHeartbeatThread() {
+            CompletableFuture<Thread> heartbeat = new CompletableFuture<>();
+            steps.add(() -> heartbeat.complete(startHeartbeatThread()));
+            return heartbeat.orTimeout(HANG_LIMIT.toSeconds(), TimeUnit.SECONDS).join();
         }
 
         /** Works on a batch. Meanwhile it does not hear that the listener stops. */

@@ -148,6 +148,18 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
         assertThat(orders()).containsExactly(first + " OPEN 0 1", second + " OPEN 0 2");
     }
 
+    /** Two services with the same name shut each other out for ever. One thread each time would fill the memory. */
+    @Test
+    void should_leave_no_thread_behind_when_kafka_has_shut_out_a_consumer() {
+        startListener();
+        long threads = heartbeatThreads();
+
+        shutOut("exchange-1-1");
+        awaitAllPartitions();
+
+        await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(heartbeatThreads()).isEqualTo(threads));
+    }
+
     @Test
     void should_stay_stopped_when_somebody_asked_for_the_stop() {
         startListener();
@@ -208,6 +220,11 @@ class ConsumerRestartIT extends ConsumerIntegrationTest {
     @SuppressWarnings("unchecked")
     private void failInTheConsumer(BatchInterceptor<Object, Object> failure) {
         ((ConcurrentMessageListenerContainer<Object, Object>) listener()).setBatchInterceptor(failure);
+    }
+
+    private static long heartbeatThreads() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(thread -> thread.getName().startsWith("kafka-coordinator-heartbeat-thread")).count();
     }
 
     private long epochOfPartition0() {
