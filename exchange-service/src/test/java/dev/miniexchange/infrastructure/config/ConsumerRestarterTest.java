@@ -132,6 +132,16 @@ class ConsumerRestarterTest extends ListenerWithFakeKafka {
             assertThat(planned.waits).isEmpty();
         }
 
+        /** Nobody else says that the service cannot help itself now. */
+        @Test
+        void should_log_one_error_when_a_consumer_has_an_error_of_the_jvm(CapturedOutput output) {
+            kafka.lastFour().get(1).hasAnErrorOfTheJvm();
+
+            awaitTheEndOfAllFour();
+            assertThat(output.toString().lines().filter(line -> line.contains("stay stopped"))).singleElement()
+                    .asString().contains(" ERROR ", "[ERROR]");
+        }
+
         @Test
         void should_plan_nothing_when_one_has_an_error_and_kafka_shuts_out_another() {
             List<FakeConsumer> four = kafka.lastFour();

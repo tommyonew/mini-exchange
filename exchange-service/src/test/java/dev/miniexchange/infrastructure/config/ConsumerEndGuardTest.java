@@ -17,6 +17,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** Section 5.5: a consumer that Kafka has shut out leaves nothing behind, however often that happens. */
 class ConsumerEndGuardTest extends ListenerWithFakeKafka {
 
+    private static final String HEARTBEAT = "kafka-coordinator-heartbeat-thread | exchange-engine";
+
     /** Without help, Spring Kafka breaks off here and never says that this consumer has ended. */
     @ParameterizedTest
     @ValueSource(strings = {"unsubscribe", "close"})
@@ -41,6 +43,15 @@ class ConsumerEndGuardTest extends ListenerWithFakeKafka {
         assertThatThrownBy(consumer::unsubscribe).isInstanceOf(KafkaException.class).hasMessage("planted");
     }
 
+    /** Only the last steps of a consumer may fail in silence. Spring Kafka cannot go on with a poll without records. */
+    @Test
+    void should_pass_on_the_error_of_a_poll_when_the_listener_has_stopped() {
+        Consumer<Object, Object> consumer = kafka.createConsumer();
+        kafka.lastConsumer().isShutOut();
+
+        assertThatThrownBy(() -> consumer.poll(Duration.ZERO)).isInstanceOf(FencedInstanceIdException.class);
+    }
+
     /** The Kafka client itself would join again. It then has two heartbeat threads, and its close() never returns. */
     @Test
     void should_not_poll_again_when_kafka_has_shut_out_the_consumer_at_a_commit() {
@@ -56,18 +67,32 @@ class ConsumerEndGuardTest extends ListenerWithFakeKafka {
     @Test
     void should_end_the_heartbeat_thread_when_a_consumer_has_left_it_behind() {
         startListener();
-        Thread heartbeat = kafka.lastFour().get(1).startsAHeartbeatThread();
+        Thread heartbeat = kafka.lastFour().get(1).startsAThread(HEARTBEAT);
 
         shutOut(kafka.lastFour().get(1));
 
         await().atMost(HANG_LIMIT).until(() -> !heartbeat.isAlive());
     }
 
+    /** For example the thread of the consumer that ends last. It still has to tell that all have stopped. */
+    @Test
+    void should_not_interrupt_a_thread_when_it_sends_no_heartbeats() {
+        startListener();
+        Thread other = kafka.lastFour().get(1).startsAThread("another thread of a consumer");
+        try {
+            shutOut(kafka.lastFour().get(1));
+
+            await().during(Duration.ofSeconds(1)).atMost(HANG_LIMIT).until(other::isAlive);
+        } finally {
+            other.interrupt();
+        }
+    }
+
     /** The integration tests run several services in one JVM. */
     @Test
     void should_not_end_the_heartbeat_thread_when_it_belongs_to_another_service() {
         startListener();
-        Thread heartbeat = FakeKafka.startHeartbeatThread();
+        Thread heartbeat = FakeKafka.startThread(HEARTBEAT);
         try {
             shutOut(kafka.lastFour().get(1));
 

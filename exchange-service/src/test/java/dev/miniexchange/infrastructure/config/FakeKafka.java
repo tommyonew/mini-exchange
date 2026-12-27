@@ -64,8 +64,8 @@ class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
     }
 
     /** Waits for ever, like the thread of a consumer that was shut out. Only an interrupt ends it. */
-    static Thread startHeartbeatThread() {
-        Thread thread = new Thread(LockSupport::park, "kafka-coordinator-heartbeat-thread | exchange-engine");
+    static Thread startThread(String name) {
+        Thread thread = new Thread(LockSupport::park, name);
         thread.setDaemon(true);
         thread.start();
         return thread;
@@ -172,11 +172,11 @@ class FakeKafka extends DefaultKafkaConsumerFactory<Object, Object> {
             });
         }
 
-        /** The Kafka client does this at its first join. */
-        Thread startsAHeartbeatThread() {
-            CompletableFuture<Thread> heartbeat = new CompletableFuture<>();
-            steps.add(() -> heartbeat.complete(startHeartbeatThread()));
-            return heartbeat.orTimeout(HANG_LIMIT.toSeconds(), TimeUnit.SECONDS).join();
+        /** The Kafka client does this at its first join, for its heartbeats. */
+        Thread startsAThread(String name) {
+            CompletableFuture<Thread> started = new CompletableFuture<>();
+            steps.add(() -> started.complete(startThread(name)));
+            return started.orTimeout(HANG_LIMIT.toSeconds(), TimeUnit.SECONDS).join();
         }
 
         /** Works on a batch. Meanwhile it does not hear that the listener stops. */
