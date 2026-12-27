@@ -13,9 +13,6 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
@@ -39,7 +36,6 @@ public final class DrillRound implements AutoCloseable {
 
     private static final List<String> DRILL_SETTINGS =
             List.of("--exchange.sweeper.tick=2s", "--exchange.sweeper.cut-off=10s");
-    private static final String REPORT = "report.txt";
     private static final int CLIENTS = 8;
 
     /** Longer than the 3 seconds after which the service answers 500, when it gets no connection to PostgreSQL. */
@@ -79,27 +75,18 @@ public final class DrillRound implements AutoCloseable {
     private final TrafficClient client =
             new TrafficClient(() -> lastService().address(), journal, REPLY_LIMIT, PAUSE);
     private final List<ServiceProcess> services = new CopyOnWriteArrayList<>();
-    private final List<String> lines = new ArrayList<>();
-    private final List<String> problems = new ArrayList<>();
     private final Infrastructure infrastructure;
     private final JdbcTemplate jdbc;
-    private final String name;
+    private final DrillReport report;
     private final long seed;
-    private final Path folder;
     private Instant lastStart;
-    private boolean checked;
-    private String end = "not finished";
 
     /** The round gets a folder of its own in the given one. From now on it has a report, which is red until the end. */
     public DrillRound(Path reports, String drill, long seed, Infrastructure infrastructure) throws IOException {
         this.infrastructure = infrastructure;
         this.jdbc = new JdbcTemplate(infrastructure.database());
-        this.name = drill + ", seed " + seed;
         this.seed = seed;
-        String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        folder = reports.resolve(time + "-" + drill + "-seed" + seed);
-        Files.createDirectories(folder);
-        writeReport();
+        this.report = new DrillReport(reports, drill, seed);
     }
 
     /** Step 1. */
@@ -110,7 +97,7 @@ public final class DrillRound implements AutoCloseable {
 
     /** Steps 2 and 5. Returns before the service is ready. From now on, the clients send to this one. */
     public ServiceProcess startService(String... settings) throws IOException {
-        Path log = folder.resolve("service-" + (services.size() + 1) + ".log");
+        Path log = folder().resolve("service-" + (services.size() + 1) + ".log");
         lastStart = Instant.now();
         services.add(ServiceProcess.start(log,
                 Stream.concat(DRILL_SETTINGS.stream(), Stream.of(settings)).toArray(String[]::new)));
@@ -161,10 +148,7 @@ public final class DrillRound implements AutoCloseable {
 
     /** Writes one line of the report. A claim that does not hold makes the round red. */
     public void prove(boolean holds, String claim) {
-        lines.add((holds ? "ok   " : "RED  ") + claim);
-        if (!holds) {
-            problems.add(claim);
-        }
+        report.prove(holds, claim);
     }
 
     /** Ends the traffic, then steps 6 and 7. */
@@ -182,13 +166,13 @@ public final class DrillRound implements AutoCloseable {
         proveNothingFound("journal", drained ? check.checkAfterDraining() : check.checkBeforeDraining());
         proveNothingFound("replay", new ReplayCheck(jdbc.getDataSource()).replay());
         needed.forEach(minimum -> prove(!minimum.isMissing(), minimum.toString()));
-        lines.add("     first command after the last start: " + timeUntilTheEngineWentOn());
-        checked = true;
+        report.tell("first command after the last start: " + timeUntilTheEngineWentOn());
+        report.allChecksHaveRun();
     }
 
     /** Every claim that does not hold, from all checks. */
     public List<String> problems() {
-        return List.copyOf(problems);
+        return report.problems();
     }
 
     /** Step 6. A request that its client gave up can come later. So the checks get the moment that was drained. */
@@ -232,8 +216,7 @@ public final class DrillRound implements AutoCloseable {
 
     /** Says in the report why the round could not go on. */
     void endedEarly(Throwable reason) {
-        checked = false;
-        end = "ended early: " + reason;
+        report.endedEarly(reason);
     }
 
     ClientJournal journal() {
@@ -241,39 +224,29 @@ public final class DrillRound implements AutoCloseable {
     }
 
     Path folder() {
-        return folder;
+        return report.folder();
     }
 
     /** Leaves no client and no service behind, however the round ended. Then it writes the report. */
     @Override
     public void close() throws IOException, ExecutionException, InterruptedException {
-        services.forEach(service -> lines.add("     service: " + service));
+        services.forEach(service -> report.tell("service: " + service));
         try {
             client.close();
         } finally {
             for (ServiceProcess service : services) {
                 service.close();
             }
-            writeReport();
-            log.info("{}", Files.readString(folder.resolve(REPORT)));
+            log.info("{}", report.write());
             saveEvidence();
         }
     }
 
-    private boolean isGreen() {
-        return checked && problems.isEmpty();
-    }
-
-    private void writeReport() throws IOException {
-        String result = (isGreen() ? "GREEN  " : "RED  ") + name + (checked ? "" : ", " + end);
-        Files.write(folder.resolve(REPORT), Stream.concat(Stream.of(result), lines.stream()).toList());
-    }
-
     /** The next round deletes the tables. */
     private void saveEvidence() throws IOException, InterruptedException {
-        if (!isGreen()) {
-            Files.write(folder.resolve("journal.txt"), journal.exchanges().stream().map(Exchange::toString).toList());
-            Files.writeString(folder.resolve("tables.sql"), infrastructure.dumpTables());
+        if (!report.isGreen()) {
+            Files.write(folder().resolve("journal.txt"), journal.exchanges().stream().map(Exchange::toString).toList());
+            Files.writeString(folder().resolve("tables.sql"), infrastructure.dumpTables());
         }
     }
 }

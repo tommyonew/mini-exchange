@@ -1,0 +1,73 @@
+package dev.miniexchange.proof.drill;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+
+/** The report of one round, in a folder of its own. It is red from the beginning until all checks have run. */
+final class DrillReport {
+
+    private static final String FILE = "report.txt";
+
+    private final List<String> lines = new ArrayList<>();
+    private final List<String> problems = new ArrayList<>();
+    private final String name;
+    private final Path folder;
+    private boolean checked;
+    private String end = "not finished";
+
+    DrillReport(Path reports, String drill, long seed) throws IOException {
+        name = drill + ", seed " + seed;
+        String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        folder = reports.resolve(time + "-" + drill + "-seed" + seed);
+        Files.createDirectories(folder);
+        write();
+    }
+
+    /** A claim that does not hold makes the round red. */
+    void prove(boolean holds, String claim) {
+        lines.add((holds ? "ok   " : "RED  ") + claim);
+        if (!holds) {
+            problems.add(claim);
+        }
+    }
+
+    /** A line that only tells something. */
+    void tell(String fact) {
+        lines.add("     " + fact);
+    }
+
+    void allChecksHaveRun() {
+        checked = true;
+    }
+
+    /** Says why the round could not go on. */
+    void endedEarly(Throwable reason) {
+        checked = false;
+        end = "ended early: " + reason;
+    }
+
+    boolean isGreen() {
+        return checked && problems.isEmpty();
+    }
+
+    /** Every claim that does not hold, from all checks. */
+    List<String> problems() {
+        return List.copyOf(problems);
+    }
+
+    Path folder() {
+        return folder;
+    }
+
+    String write() throws IOException {
+        String result = (isGreen() ? "GREEN  " : "RED  ") + name + (checked ? "" : ", " + end);
+        Files.write(folder.resolve(FILE), Stream.concat(Stream.of(result), lines.stream()).toList());
+        return Files.readString(folder.resolve(FILE));
+    }
+}

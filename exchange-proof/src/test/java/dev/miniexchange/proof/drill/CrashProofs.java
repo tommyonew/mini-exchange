@@ -5,20 +5,10 @@ import static org.awaitility.Awaitility.await;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.proof.drill.CrashAspect.Point;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.common.TopicPartition;
-import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.RestClient;
 
@@ -32,10 +22,6 @@ final class CrashProofs {
     private static final Duration LIMIT = Duration.ofSeconds(60);
     private static final Pattern LIST = Pattern.compile("\\[(.*)]");
     private static final Pattern PARTITION = Pattern.compile("partition (\\d+)");
-
-    /** With the group of the engine, a reader can ask what the engine has acknowledged. It does not join the group. */
-    private static final Map<String, Object> KAFKA = Map.of("bootstrap.servers", "127.0.0.1:19092",
-            "group.id", "exchange-engine", "enable.auto.commit", false);
 
     private final DrillRound round;
     private final JdbcTemplate jdbc;
@@ -150,15 +136,15 @@ final class CrashProofs {
 
     private void proveSentButNotMarked() {
         List<String> unsent = keepStored(commands.stream().map("command %s unsent"::formatted).toList());
-        List<Integer> copies = findCopies().stream().map(List::size).toList();
+        List<Integer> copies = OrderCommandMessages.findOffsets(commands).stream().map(List::size).toList();
         round.prove(unsent.size() == commands.size() && !copies.contains(0),
                 "before the restart, stored are " + unsent + ", and the numbers of their messages are " + copies);
     }
 
     /** Kafka goes on where the engine has acknowledged. A batch before that place comes back only by the sweeper. */
     private void proveDeliveryAgain() {
-        List<List<Long>> copies = findCopies();
-        long next = findNextOffset();
+        List<List<Long>> copies = OrderCommandMessages.findOffsets(commands);
+        long next = OrderCommandMessages.findNextOffset(partition);
         round.prove(copies.stream().allMatch(offsets -> !offsets.isEmpty() && offsets.get(0) >= next),
                 "Kafka delivers " + commands + " again: the offsets are " + copies + ", and the next one is " + next);
     }
@@ -198,7 +184,7 @@ final class CrashProofs {
         awaitProcessed();
         await("the relay").atMost(LIMIT).until(() ->
                 keepStored(commands.stream().map("command %s sent"::formatted).toList()).size() == commands.size());
-        List<Integer> copies = findCopies().stream().map(List::size).toList();
+        List<Integer> copies = OrderCommandMessages.findOffsets(commands).stream().map(List::size).toList();
         round.prove(copies.stream().allMatch(number -> number >= 2),
                 "after the restart, the numbers of their messages are " + copies + ", processed: " + findProcessed());
     }
@@ -262,38 +248,5 @@ final class CrashProofs {
                 LEFT JOIN outbox x ON x.event_id = 'PLACE:' || o.id
                 WHERE 'client order id ' || o.client_order_id || ' of account ' || o.account_id = ?
                 """, String.class, call);
-    }
-
-    /** The offsets of all messages of each command. */
-    private List<List<Long>> findCopies() {
-        List<ConsumerRecord<String, String>> messages = new ArrayList<>();
-        try (KafkaConsumer<String, String> reader = openReader()) {
-            List<TopicPartition> all = IntStream.range(0, 4).mapToObj(CrashProofs::toTopicPartition).toList();
-            reader.assign(all);
-            reader.seekToBeginning(all);
-            Map<TopicPartition, Long> ends = reader.endOffsets(all);
-            while (all.stream().anyMatch(each -> reader.position(each) < ends.get(each))) {
-                reader.poll(Duration.ofMillis(100)).forEach(messages::add);
-            }
-        }
-        return commands.stream().map(command -> messages.stream()
-                .filter(message -> message.value().contains('"' + command + '"'))
-                .map(ConsumerRecord::offset).toList()).toList();
-    }
-
-    private long findNextOffset() {
-        TopicPartition place = toTopicPartition(partition);
-        try (KafkaConsumer<String, String> reader = openReader()) {
-            return Optional.ofNullable(reader.committed(Set.of(place)).get(place)).map(OffsetAndMetadata::offset)
-                    .orElse(0L);
-        }
-    }
-
-    private static KafkaConsumer<String, String> openReader() {
-        return new KafkaConsumer<>(KAFKA, new StringDeserializer(), new StringDeserializer());
-    }
-
-    private static TopicPartition toTopicPartition(int number) {
-        return new TopicPartition("order-command", number);
     }
 }

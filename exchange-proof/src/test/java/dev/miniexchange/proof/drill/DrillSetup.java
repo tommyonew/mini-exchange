@@ -1,6 +1,8 @@
 package dev.miniexchange.proof.drill;
 
+import dev.miniexchange.api.DepositRequest;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.TestInstance;
@@ -10,6 +12,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** The containers for the rounds of one class, and the frame of a round. A drill adds its failure and its proofs. */
 @TestInstance(Lifecycle.PER_CLASS)
 abstract class DrillSetup {
+
+    /** With this money and these shares, no order of a round is refused. */
+    static final List<DepositRequest> MUCH_MORE = OrderGenerator.deposits().stream()
+            .map(usual -> new DepositRequest("more-" + usual.depositId(), usual.accountId(), usual.asset(),
+                    1_000_000_000_000L)).toList();
 
     /** Steps 2 to 5 of section 6.3. */
     interface Steps {

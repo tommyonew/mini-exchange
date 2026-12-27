@@ -25,7 +25,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** The two containers of compose.yaml. */
 @Timeout(300)
-class InfrastructureDrill {
+class ContainersDrill {
 
     private static final int POSTGRES = 15432;
     private static final int KAFKA = 19092;
@@ -123,7 +123,7 @@ class InfrastructureDrill {
     }
 
     private static List<Integer> openPorts() {
-        return Stream.of(POSTGRES, KAFKA).filter(InfrastructureDrill::isOpen).toList();
+        return Stream.of(POSTGRES, KAFKA).filter(ContainersDrill::isOpen).toList();
     }
 
     private static boolean isOpen(int port) {
