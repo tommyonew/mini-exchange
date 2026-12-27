@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.proof.drill.CrashAspect.Point;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -81,6 +83,19 @@ class ServiceProcessTest {
         service.close();
 
         assertThat(started.get(0).isAlive()).isFalse();
+    }
+
+    /** The last line is not from the sweeper. */
+    @Test
+    void should_add_up_the_commands_that_the_sweeper_has_sent_again() throws Exception {
+        assertThat(service.diesWithin(LIMIT)).isTrue();
+        Files.writeString(log, """
+                INFO SweeperScheduler : The sweeper has marked 121 commands as unsent, because they had no effect yet
+                INFO SweeperScheduler : The sweeper has marked 9 commands as unsent, because they had no effect yet
+                INFO RelayOutboxService : Kafka has confirmed the outbox rows [17, 18]
+                """, StandardOpenOption.APPEND);
+
+        assertThat(service.commandsSentAgain()).isEqualTo(130);
     }
 
     /** Spring would find ExchangeSteps and every other component of the tests, and add them to the service. */

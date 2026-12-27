@@ -46,6 +46,9 @@ final class DrillReport {
         lines.add("     " + fact);
     }
 
+    void tellReplies(ClientJournal journal) {
+    }
+
     void allChecksHaveRun() {
         checked = true;
     }

@@ -82,6 +82,10 @@ public final class ServiceProcess implements AutoCloseable {
         return call.get();
     }
 
+    long commandsSentAgain() throws IOException {
+        return 0;
+    }
+
     /** Waits for the end of the service, at most for the given time. */
     boolean diesWithin(Duration time) throws InterruptedException {
         return process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
