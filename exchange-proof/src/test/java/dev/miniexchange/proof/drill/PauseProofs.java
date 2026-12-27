@@ -75,8 +75,7 @@ final class PauseProofs {
     }
 
     private boolean isPausedWithWork() throws IOException, InterruptedException {
-        cutOff = new OpenRequests(round.journal());
-        first.pause();
+        first.pause(() -> cutOff = new OpenRequests(round.journal()));
         paused = Instant.now();
         requests = new OpenRequests(round.journal());
         awaitEndOfStatements();

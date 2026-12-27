@@ -48,11 +48,14 @@ public final class ServiceProcess implements AutoCloseable {
     private static final Pattern SENT_AGAIN = Pattern.compile("The sweeper has marked (\\d+) ");
 
     /**
-     * A paused service cannot notice the end of its drill. So this script pauses it and waits for the wake-up. Its
-     * input is a pipe from this JVM. When that ends first, also by a kill, the script kills the service.
+     * A paused service cannot notice the end of its drill. So this script pauses it and waits for the wake-up. It says
+     * when it runs, and it gets one line for the pause and one for the wake-up. Its input is a pipe from this JVM. When
+     * that ends first, also by a kill, the script kills the service.
      */
     private static final String PAUSE = """
             trap '' INT TERM HUP
+            echo
+            read pause || exit
             kill -STOP "$0"
             if read wake; then
                 kill -CONT "$0"
@@ -167,22 +170,29 @@ public final class ServiceProcess implements AutoCloseable {
 
     /** The look comes just before the signal, so nearly nothing can happen between the two. */
     void pause(Look look) throws IOException, InterruptedException {
-        pause = Optional.of(new ProcessBuilder("sh", "-c", PAUSE, String.valueOf(pid())).start());
+        Process script = new ProcessBuilder("sh", "-c", PAUSE, String.valueOf(pid())).start();
+        pause = Optional.of(script);
+        script.inputReader().readLine();
+        look.look();
+        sendLine(script);
         long start = System.nanoTime();
         while (!state().startsWith("T")) {
             if (diesWithin(TICK) || System.nanoTime() - start > KILL_LIMIT.toNanos()) {
                 throw new IllegalStateException("The service is not paused: " + this);
             }
         }
-        look.look();
+    }
+
+    private static void sendLine(Process script) throws IOException {
+        Writer line = script.outputWriter();
+        line.write(System.lineSeparator());
+        line.flush();
     }
 
     /** A kill -CONT. The same process goes on where it was. */
     public void wakeUp() throws IOException, InterruptedException {
         Process script = pause.orElseThrow();
-        try (Writer wake = script.outputWriter()) {
-            wake.write(System.lineSeparator());
-        }
+        sendLine(script);
         if (script.waitFor() != 0) {
             throw new IllegalStateException("The service is not woken: " + this);
         }
