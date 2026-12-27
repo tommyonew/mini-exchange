@@ -76,6 +76,19 @@ final class KillProofs {
                 .formatted(Duration.between(firstOrder, killed).toMillis(), moment);
     }
 
+    /** This needs a service that is ready, because the clients send these requests again until they get an answer. */
+    void proveWorkWasCutOff() {
+        Set<Request> cutOff = findRequests(KillProofs::isCutOff);
+        await("an answer to each of " + cutOff).atMost(LIMIT)
+                .until(() -> findRequests(reply -> !(reply instanceof Unknown)).containsAll(cutOff));
+        long waiting = count("""
+                SELECT count(*) FROM orders WHERE accepted_at < ? AND (processed_at IS NULL OR processed_at > ?)
+                """, Timestamp.from(killed), Timestamp.from(killed));
+        round.prove(!cutOff.isEmpty() || waiting > 0, describeKill()
+                + "%d requests got no reply and were answered later, and %d orders waited for the engine"
+                        .formatted(cutOff.size(), waiting));
+    }
+
     /** Rule 12. Without these settings, a kill of PostgreSQL would prove nothing. */
     void proveCommitsAreDurable() {
         List<String> settings = Stream.of("fsync", "synchronous_commit", "full_page_writes")
@@ -172,19 +185,6 @@ final class KillProofs {
 
     private long count(String sql, Object... values) {
         return jdbc.queryForObject(sql, Long.class, values);
-    }
-
-    /** This needs a service that is ready, because the clients send these requests again until they get an answer. */
-    void proveWorkWasCutOff() {
-        Set<Request> cutOff = findRequests(KillProofs::isCutOff);
-        await("an answer to each of " + cutOff).atMost(LIMIT)
-                .until(() -> findRequests(reply -> !(reply instanceof Unknown)).containsAll(cutOff));
-        long waiting = count("""
-                SELECT count(*) FROM orders WHERE accepted_at < ? AND (processed_at IS NULL OR processed_at > ?)
-                """, Timestamp.from(killed), Timestamp.from(killed));
-        round.prove(!cutOff.isEmpty() || waiting > 0, describeKill()
-                + "%d requests got no reply and were answered later, and %d orders waited for the engine"
-                        .formatted(cutOff.size(), waiting));
     }
 
     /** No reply, or a 500. A request without a connection was not sent, so it was not under way. */

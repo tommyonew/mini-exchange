@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import dev.miniexchange.api.PlaceOrderRequest;
 import dev.miniexchange.proof.drill.ClientJournal.Cancel;
 import dev.miniexchange.proof.drill.ClientJournal.Exchange;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
@@ -228,14 +229,40 @@ class DrillRoundDrill extends DrillSetup {
                     """) >= 100);
             first.close();
             infrastructure.deleteMessages();
-            round.startService();
+            ServiceProcess next = round.startService();
             round.awaitEnoughTraffic();
+            round.proveAfterDraining(() -> assertThat(next.commandsSentAgain()).isGreaterThanOrEqualTo(100)
+                    .isEqualTo((long) CrashProofs.readCounter(next, "exchange.sweeper.reopened")));
         });
 
         assertThat(played.problems()).isEmpty();
         assertThat(summary.lines()).contains("lost: rounds 1, red 0, seeds of the red rounds []");
         assertThat(lastReport("lost"))
                 .containsPattern("service-2.log, commands sent again by its sweeper: [1-9]\\d\\d");
+    }
+
+    /** With the ids of the first clients, all orders after the pause would be repeats, and nothing new would happen. */
+    @Test
+    void should_send_other_orders_when_the_traffic_goes_on_after_a_pause() throws Exception {
+        play("paused", 14, round -> {
+            ServiceProcess service = round.startService();
+            round.startTraffic();
+            round.awaitEnoughTraffic();
+            round.pauseTraffic();
+            List<Exchange> before = round.journal().exchanges();
+            service.runFor(Duration.ofMillis(300));
+            assertThat(round.journal().exchanges()).as("requests in the pause").hasSameSizeAs(before);
+
+            round.resumeTraffic();
+            await("more requests").atMost(LIMIT).until(() -> round.journal().exchanges().size() > before.size() + 50);
+
+            assertThat(ordersOf(round.journal().exchanges().stream().skip(before.size())))
+                    .doesNotContainAnyElementsOf(ordersOf(before.stream()));
+        });
+    }
+
+    private static List<PlaceOrderRequest> ordersOf(Stream<Exchange> exchanges) {
+        return exchanges.map(exchange -> exchange.request().order()).toList();
     }
 
     /** Its book belongs to the old tables. So it would write old orders into the new ones. */

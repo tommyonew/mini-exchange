@@ -206,10 +206,13 @@ final class CrashProofs {
     /** The counter starts at 0 with each process. When a later batch is stored, the old one has come again. */
     private void proveDuplicatesSkipped(ServiceProcess service) {
         awaitProgress();
-        double duplicates = RestClient.create(service.address().toString()).get()
-                .uri("/actuator/metrics/exchange.commands?tag=result:duplicate").retrieve()
-                .body(JsonNode.class).at("/measurements/0/value").asDouble();
+        double duplicates = readCounter(service, "exchange.commands?tag=result:duplicate");
         round.prove(duplicates >= commands.size(), "duplicates after the restart: " + duplicates);
+    }
+
+    static double readCounter(ServiceProcess service, String name) {
+        return RestClient.create(service.address().toString()).get().uri("/actuator/metrics/" + name).retrieve()
+                .body(JsonNode.class).at("/measurements/0/value").asDouble();
     }
 
     private void provePartitionGoesOn() {

@@ -1,6 +1,7 @@
 package dev.miniexchange.proof.drill;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.miniexchange.proof.drill.CrashAspect.Point;
@@ -119,6 +120,15 @@ class ServiceProcessTest {
                 """, StandardOpenOption.APPEND);
 
         assertThat(service.commandsSentAgain()).isEqualTo(130);
+    }
+
+    /** A kill can come while the service writes the number. Then nobody knows it, and the report is still written. */
+    @Test
+    void should_leave_out_a_number_of_the_sweeper_that_is_only_half_written() throws Exception {
+        assertThat(service.diesWithin(LIMIT)).isTrue();
+        Files.writeString(log, "INFO SweeperScheduler : The sweeper has marked 12", StandardOpenOption.APPEND);
+
+        assertThatCode(() -> assertThat(service.commandsSentAgain()).isZero()).doesNotThrowAnyException();
     }
 
     /** Spring would find ExchangeSteps and every other component of the tests, and add them to the service. */
