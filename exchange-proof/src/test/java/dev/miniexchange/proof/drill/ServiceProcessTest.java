@@ -3,9 +3,11 @@ package dev.miniexchange.proof.drill;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import dev.miniexchange.proof.drill.CrashAspect.Point;
 import java.io.File;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -101,12 +103,15 @@ class ServiceProcessTest {
 
     @Test
     void should_leave_no_process_behind_when_closed() throws Exception {
-        List<ProcessHandle> started = services();
-        assertThat(started).hasSize(1);
+        try (ServerSocket silent = new ServerSocket(0)) {
+            startOneThatStays(silent);
+            List<ProcessHandle> started = awaitServices();
+            assertThat(started).hasSize(1);
 
-        service.close();
+            service.close();
 
-        assertThat(started.get(0).isAlive()).isFalse();
+            assertThat(started.get(0).isAlive()).isFalse();
+        }
     }
 
     /** The last line is not from the sweeper. */
@@ -133,10 +138,14 @@ class ServiceProcessTest {
 
     /** Spring would find ExchangeSteps and every other component of the tests, and add them to the service. */
     @Test
-    void should_start_the_service_without_the_classes_of_the_tests() {
-        assertThat(services()).singleElement().satisfies(process -> assertThat(classPath(process))
-                .anyMatch(entry -> entry.contains("exchange-proof"))
-                .noneMatch(entry -> entry.contains("test-classes") || entry.endsWith("-tests.jar")));
+    void should_start_the_service_without_the_classes_of_the_tests() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0)) {
+            startOneThatStays(silent);
+
+            assertThat(awaitServices()).singleElement().satisfies(process -> assertThat(classPath(process))
+                    .anyMatch(entry -> entry.contains("exchange-proof"))
+                    .noneMatch(entry -> entry.contains("test-classes") || entry.endsWith("-tests.jar")));
+        }
     }
 
     /** The empty input stands for a drill whose JVM was killed: then its end of the pipe is closed. */
@@ -152,6 +161,22 @@ class ServiceProcessTest {
         } finally {
             orphan.destroyForcibly();
         }
+    }
+
+    /**
+     * The service without a database lives for about three seconds. On a busy machine, a test can look later than that.
+     * This one gets a connection to PostgreSQL and no answer, and it waits for ten minutes.
+     */
+    private void startOneThatStays(ServerSocket silent) throws Exception {
+        service.close();
+        service = ServiceProcess.start(log, "--spring.datasource.url=jdbc:postgresql://127.0.0.1:"
+                + silent.getLocalPort() + "/none", "--spring.datasource.hikari.connection-timeout=600000");
+    }
+
+    /** For some milliseconds after its start, macOS can show a process without its arguments. */
+    private static List<ProcessHandle> awaitServices() {
+        return await("the arguments of the service").atMost(LIMIT)
+                .until(ServiceProcessTest::services, found -> !found.isEmpty());
     }
 
     private static List<ProcessHandle> services() {
