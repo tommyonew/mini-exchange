@@ -46,6 +46,12 @@ public final class DrillRound implements AutoCloseable {
             WHERE o.status = 'CANCELLED'
             """;
 
+    /** The first or the second service. */
+    private interface Start {
+
+        ServiceProcess with(Path log, String... settings) throws IOException;
+    }
+
     /** Without this much, a round proves nothing. */
     private record Needed(String what, int atLeast, LongSupplier count) {
 
@@ -90,16 +96,20 @@ public final class DrillRound implements AutoCloseable {
 
     /** Steps 2 and 5. Returns before the service is ready. From now on, the clients send to this one. */
     public ServiceProcess startService(String... settings) throws IOException {
-        Path log = folder().resolve("service-" + (services.size() + 1) + ".log");
-        lastStart = Instant.now();
-        services.add(ServiceProcess.start(log,
-                Stream.concat(DRILL_SETTINGS.stream(), Stream.of(settings)).toArray(String[]::new)));
-        return lastService();
+        return start(ServiceProcess::start, settings);
     }
 
     /** For drill P4: the service runs next to the first one. From now on, the clients send to this one. */
-    public ServiceProcess startSecondService(String... settings) throws IOException {
-        return startService(settings);
+    public ServiceProcess startSecondService() throws IOException {
+        return start(ServiceProcess::startSecond);
+    }
+
+    private ServiceProcess start(Start start, String... settings) throws IOException {
+        Path log = folder().resolve("service-" + (services.size() + 1) + ".log");
+        lastStart = Instant.now();
+        services.add(start.with(log,
+                Stream.concat(DRILL_SETTINGS.stream(), Stream.of(settings)).toArray(String[]::new)));
+        return lastService();
     }
 
     /** Steps 2 and 3: gives the accounts their cash and shares, and starts the clients. */

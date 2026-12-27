@@ -68,13 +68,23 @@ public final class ServiceProcess implements AutoCloseable {
     /** The script of the last pause. */
     private Optional<Process> pause = Optional.empty();
 
-    /** Also finds a service that somebody else started. */
+    /** Also finds a service that somebody else started, and one that is paused. */
     static void requireNone() throws IOException {
-        try (ServerSocket socket = new ServerSocket()) {
-            socket.bind(new InetSocketAddress(HOST, PORT));
-        } catch (BindException e) {
-            throw new IllegalStateException("A service runs already on port " + PORT + ". Stop it before a drill", e);
+        for (int port : List.of(PORT, SECOND_PORT)) {
+            try (ServerSocket socket = new ServerSocket()) {
+                socket.bind(new InetSocketAddress(HOST, port));
+            } catch (BindException e) {
+                throw new IllegalStateException("A service runs already on port " + port
+                        + ". Stop it before a drill" + findOldDrills(), e);
+            }
         }
+    }
+
+    /** Without the -9, a service that a drill has paused would stay. */
+    private static String findOldDrills() {
+        return ProcessHandle.allProcesses().filter(process -> process.info().arguments().stream().flatMap(Stream::of)
+                        .anyMatch(DrillApplication.class.getName()::equals))
+                .map(service -> ". A drill has left this one: kill -9 " + service.pid()).collect(Collectors.joining());
     }
 
     /** Returns at once. The settings go on top of application.yaml, for example --exchange.sweeper.tick=2s. */
