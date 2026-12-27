@@ -1,12 +1,10 @@
 package dev.miniexchange.proof.drill;
 
 import dev.miniexchange.api.DepositRequest;
-import dev.miniexchange.proof.audit.AuditRunner;
 import dev.miniexchange.proof.drill.ClientJournal.Exchange;
 import dev.miniexchange.proof.drill.ClientJournal.Place;
 import dev.miniexchange.proof.drill.ClientJournal.Stored;
 import dev.miniexchange.proof.drill.JournalCheck.Database;
-import dev.miniexchange.proof.replay.ReplayCheck;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,7 +12,6 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
@@ -22,10 +19,8 @@ import java.util.function.LongSupplier;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -80,6 +75,7 @@ public final class DrillRound implements AutoCloseable {
     private final Infrastructure infrastructure;
     private final JdbcTemplate jdbc;
     private final DrillReport report;
+    private final DrillChecks checks;
     private final long seed;
     private Instant lastStart;
 
@@ -89,6 +85,7 @@ public final class DrillRound implements AutoCloseable {
         this.jdbc = new JdbcTemplate(infrastructure.database());
         this.seed = seed;
         this.report = new DrillReport(reports, drill, seed);
+        this.checks = new DrillChecks(infrastructure.database(), journal, report);
     }
 
     /** Step 1. */
@@ -162,9 +159,7 @@ public final class DrillRound implements AutoCloseable {
         prove(drained, "pending commands %d ms after the traffic: %d".formatted(
                 Duration.ofNanos(System.nanoTime() - end).toMillis(), now.pendingCommands()));
         prove(!lastService().diesWithin(Duration.ZERO), "last service: " + lastService());
-        proveNothingFound("audit", audit());
-        proveNothingFound("journal", checkJournal(now));
-        proveNothingFound("replay", replay());
+        checks.runAll(now);
         needed.forEach(minimum -> prove(!minimum.isMissing(), minimum.toString()));
         report.tellReplies(journal);
         report.tell("first command after the last start: " + timeUntilTheEngineWentOn());
@@ -196,27 +191,6 @@ public final class DrillRound implements AutoCloseable {
                 """, String.class, start, start);
     }
 
-    private List<?> audit() {
-        return new AuditRunner(jdbc, new DataSourceTransactionManager(jdbc.getDataSource())).audit();
-    }
-
-    private List<?> checkJournal(Database now) {
-        JournalCheck check = new JournalCheck(journal, () -> now);
-        if (now.pendingCommands() == 0) {
-            return check.checkAfterDraining();
-        }
-        report.tell("left out: C4 and C5, " + now.pendingCommands() + " commands are pending");
-        return check.checkBeforeDraining();
-    }
-
-    private List<?> replay() {
-        return new ReplayCheck(jdbc.getDataSource()).replay();
-    }
-
-    private void proveNothingFound(String check, List<?> findings) {
-        prove(findings.isEmpty(), check + ": " + findings);
-    }
-
     private long count(String sql) {
         return jdbc.queryForObject(sql, Long.class);
     }
@@ -233,28 +207,17 @@ public final class DrillRound implements AutoCloseable {
     }
 
     /** Says in the report why the round could not go on. An error that has led to this can show in the checks. */
-    void endedEarly(Throwable reason) {
+    void endedEarly(Throwable reason) throws ExecutionException, InterruptedException {
         boolean allChecksHaveRun = report.haveAllChecksRun();
         report.endedEarly(reason);
         if (services.isEmpty()) {
             report.tell("left out: all checks, no service was started");
         } else if (!allChecksHaveRun) {
-            checkIfPossible("audit", this::audit);
-            checkIfPossible("journal", () -> {
+            try {
                 client.close();
-                return checkJournal(Database.read(jdbc.getDataSource()));
-            });
-            checkIfPossible("replay", this::replay);
-        }
-    }
-
-    private void checkIfPossible(String check, Callable<List<?>> findings) {
-        try {
-            proveNothingFound(check, findings.call());
-        } catch (Exception e) {
-            // An error of PostgreSQL has more lines, with the whole statement.
-            String reason = NestedExceptionUtils.getMostSpecificCause(e).toString();
-            report.tell("left out: " + check + ", " + reason.lines().findFirst().orElseThrow());
+            } finally {
+                checks.runPossible();
+            }
         }
     }
 
