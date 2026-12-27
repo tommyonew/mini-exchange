@@ -30,6 +30,10 @@ import org.springframework.kafka.listener.MessageListenerContainer;
 class ConsumerEndGuard implements DefaultKafkaConsumerFactoryCustomizer,
         ContainerCustomizer<Object, Object, ConcurrentMessageListenerContainer<Object, Object>> {
 
+    /**
+     * Only a refused commit has been seen. The other two are a precaution that no run has needed: the Kafka client can
+     * throw a KafkaException there too, for example when a listener of the rebalance fails.
+     */
     private static final Set<String> LAST_STEPS = Set.of("commitSync", "unsubscribe", "close");
     private static final String HEARTBEAT_THREAD = "kafka-coordinator-heartbeat-thread";
 
