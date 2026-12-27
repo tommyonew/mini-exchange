@@ -65,24 +65,36 @@ class ServiceProcessTest {
     /** A kill from outside also gives 137. So only the line in the log proves the crash. */
     @Test
     void should_report_no_crash_when_somebody_else_killed_the_service() throws Exception {
-        service.close();
+        try (ServerSocket silent = new ServerSocket(0)) {
+            startOneThatStays(silent);
 
-        assertThatThrownBy(() -> service.awaitCrash(Point.K2, LIMIT)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("No crash at K2").hasMessageContaining("exit code 137,");
+            service.close();
+
+            assertThatThrownBy(() -> service.awaitCrash(Point.K2, LIMIT)).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("No crash at K2").hasMessageContaining("exit code 137,");
+        }
     }
 
     @Test
-    void should_report_no_crash_when_the_service_goes_on() {
-        assertThatThrownBy(() -> service.awaitCrash(Point.K2, Duration.ofMillis(1)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("No crash at K2").hasMessageContaining("it runs");
+    void should_report_no_crash_when_the_service_goes_on() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0)) {
+            startOneThatStays(silent);
+
+            assertThatThrownBy(() -> service.awaitCrash(Point.K2, Duration.ofMillis(1)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("No crash at K2").hasMessageContaining("it runs");
+        }
     }
 
     @Test
     void should_die_by_the_signal_when_it_is_killed() throws Exception {
-        service.kill();
+        try (ServerSocket silent = new ServerSocket(0)) {
+            startOneThatStays(silent);
 
-        assertThat(service.toString()).startsWith("exit code 137,");
+            service.kill();
+
+            assertThat(service.toString()).startsWith("exit code 137,");
+        }
     }
 
     /** Then the kill has proved nothing, and its round must not go on. */
