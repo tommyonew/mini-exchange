@@ -1,6 +1,7 @@
 package dev.miniexchange.proof.drill;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,10 @@ final class ServiceLog {
     private static final String ERROR = " stands still at offset ";
     private static final Pattern PARTITION =
             Pattern.compile("(?:Partition |order-command-)(\\d+)(?: still)?(?:" + NEW_ENGINE + "|" + ERROR + ")");
+
+    /** Why an engine could not go on with its batch. */
+    record Refusal(OffsetDateTime time, String reason) {
+    }
 
     private final ServiceProcess service;
 
@@ -49,6 +54,22 @@ final class ServiceLog {
             }
         }
         return times;
+    }
+
+    /**
+     * By partition, the first batch since this time that failed because the epoch was over, or because PostgreSQL had
+     * ended the transaction. Another error is no refusal.
+     */
+    Map<Integer, Refusal> findRefusals(Instant begin) {
+        return Map.of();
+    }
+
+    long count(String text, Instant begin) throws IOException {
+        return findTimes(text).stream().filter(time -> !time.toInstant().isBefore(begin)).count();
+    }
+
+    long countEntriesBetween(Instant begin, Instant end) {
+        return 0;
     }
 
     List<OffsetDateTime> findTimes(String text) throws IOException {

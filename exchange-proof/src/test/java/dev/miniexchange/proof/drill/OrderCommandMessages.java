@@ -1,5 +1,7 @@
 package dev.miniexchange.proof.drill;
 
+import static org.awaitility.Awaitility.await;
+
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -7,7 +9,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.IntStream;
+import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
@@ -18,12 +22,13 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 final class OrderCommandMessages {
 
     private static final String TOPIC = "order-command";
+    private static final String GROUP = "exchange-engine";
     private static final List<TopicPartition> ALL =
             IntStream.range(0, 4).mapToObj(number -> new TopicPartition(TOPIC, number)).toList();
 
     /** With the group of the engine, a reader can ask what the engine has acknowledged. It does not join the group. */
     private static final Map<String, Object> KAFKA = Map.of("bootstrap.servers", "127.0.0.1:19092",
-            "group.id", "exchange-engine", "enable.auto.commit", false);
+            "group.id", GROUP, "enable.auto.commit", false);
 
     private OrderCommandMessages() {
     }
@@ -74,6 +79,22 @@ final class OrderCommandMessages {
         }
         messages.values().removeIf(number -> number == 0);
         return messages;
+    }
+
+    /** By partition, the name of its consumer, for example exchange-1-0. In a rebalance, it waits for the end. */
+    static Map<Integer, String> awaitOwners() {
+        try (Admin kafka = Admin.create(Map.of("bootstrap.servers", "127.0.0.1:19092"))) {
+            return await("an owner of each partition").atMost(Duration.ofSeconds(60))
+                    .until(() -> findOwners(kafka), owners -> owners.size() == ALL.size());
+        }
+    }
+
+    private static Map<Integer, String> findOwners(Admin kafka) throws ExecutionException, InterruptedException {
+        Map<Integer, String> owners = new TreeMap<>();
+        kafka.describeConsumerGroups(List.of(GROUP)).all().get().get(GROUP).members()
+                .forEach(consumer -> consumer.assignment().topicPartitions().forEach(place ->
+                        owners.put(place.partition(), consumer.groupInstanceId().orElse("without a name"))));
+        return owners;
     }
 
     private static KafkaConsumer<String, String> openReader() {

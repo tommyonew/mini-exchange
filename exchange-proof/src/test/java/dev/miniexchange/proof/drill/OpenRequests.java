@@ -41,6 +41,17 @@ final class OpenRequests {
                 .anyMatch(exchange -> exchange.reply().filter(Stored.class::isInstance).isPresent()));
     }
 
+    int count() {
+        return open.size();
+    }
+
+    /** True when no client waits for a reply from before the failure, and each repeat has its answer. */
+    boolean areAnswered() {
+        List<Exchange> now = journal.exchanges();
+        return open.stream().allMatch(number -> now.get(number).reply().isPresent())
+                && findAnswered().containsAll(findCutOff());
+    }
+
     /** Those that got no reply because of the failure. */
     Set<Request> findCutOff() {
         List<Exchange> now = journal.exchanges();
@@ -61,7 +72,11 @@ final class OpenRequests {
     /** This needs a service that is ready, because the clients send these requests again until they get an answer. */
     void awaitAnswers(Set<Request> requests) {
         await("an answer to each of " + requests).atMost(LIMIT)
-                .until(() -> find(reply -> !(reply instanceof Unknown)).containsAll(requests));
+                .until(() -> findAnswered().containsAll(requests));
+    }
+
+    private Set<Request> findAnswered() {
+        return find(reply -> !(reply instanceof Unknown));
     }
 
     private Set<Request> find(Predicate<Reply> which) {
