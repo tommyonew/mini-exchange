@@ -1,7 +1,9 @@
 package dev.miniexchange.proof.drill;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
+import dev.miniexchange.proof.drill.ServiceLog.Engine;
 import dev.miniexchange.proof.drill.ServiceLog.Refusal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,6 +40,23 @@ class ServiceLogTest {
             order-command-1 stands still at offset 21, and its batch comes again every second
 
             org.springframework.orm.jpa.JpaSystemException: Unable to rollback against JDBC Connection
+            """;
+
+    private static final String TWO_EPOCHS = """
+            2026-12-28T03:19:45.900+07:00  INFO 77 --- [rder-consumer-4] d.m.a.service.RunEngineService           : \
+            Partition 3 has a new engine in epoch 1: 0 live orders, 9 ms
+            2026-12-28T03:19:45.950+07:00  INFO 77 --- [rder-consumer-4] d.m.a.service.RunEngineService           : \
+            Partition 3 settled a batch in epoch 1: [PLACE:7], BatchOutcome[processed=1, trades=0, duplicates=0, \
+            tooEarly=0]
+            2026-12-28T03:20:07.100+07:00  INFO 77 --- [rder-consumer-4] d.m.a.service.RunEngineService           : \
+            Partition 3 has a new engine in epoch 3: 12 live orders, 9 ms
+            2026-12-28T03:20:07.200+07:00  INFO 77 --- [rder-consumer-4] d.m.a.service.RunEngineService           : \
+            Partition 3 settled a batch in epoch 3: [PLACE:9, CANCEL:7], BatchOutcome[processed=2, trades=0, \
+            duplicates=0, tooEarly=0]
+            """;
+    private static final String LATE_ORDER = """
+            2026-12-28T03:20:%s+07:00  INFO 77 --- [0.1-8080-exec-6] d.m.a.service.PlaceOrderService          : \
+            Order %d of account 9 with client id s2-c0-18 is accepted: SELL 98 ZETA at 9950
             """;
 
     @TempDir
@@ -87,6 +106,31 @@ class ServiceLogTest {
         Files.writeString(log, TIMEOUT.formatted(3) + NO_ROLLBACK);
 
         assertThat(entries.findRefusals(WOKEN)).isEmpty();
+    }
+
+    @Test
+    void should_find_each_engine_with_its_epoch() throws Exception {
+        Files.writeString(log, TWO_EPOCHS);
+
+        assertThat(entries.findEngines()).containsExactly(
+                new Engine(3, 1, OffsetDateTime.parse("2026-12-28T03:19:45.900+07:00")),
+                new Engine(3, 3, OffsetDateTime.parse("2026-12-28T03:20:07.100+07:00")));
+    }
+
+    @Test
+    void should_find_the_epoch_that_settled_each_command() throws Exception {
+        Files.writeString(log, TWO_EPOCHS);
+
+        assertThat(entries.findEpochs()).containsOnly(entry("PLACE:7", 1L), entry("PLACE:9", 3L),
+                entry("CANCEL:7", 3L));
+    }
+
+    /** The service writes this line before the commit. So only the database knows whether the order is stored. */
+    @Test
+    void should_find_the_orders_that_the_service_wanted_to_store_after_the_wake_up() throws Exception {
+        Files.writeString(log, LATE_ORDER.formatted("05.900", 164) + LATE_ORDER.formatted("06.100", 165));
+
+        assertThat(entries.findOrders(WOKEN)).containsExactly(165L);
     }
 
     /** The lines of a stack trace have no time of their own. */

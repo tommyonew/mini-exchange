@@ -39,6 +39,10 @@ final class ServiceLog {
     record Refusal(OffsetDateTime time, String reason) {
     }
 
+    /** An engine takes a partition with a new epoch. */
+    record Engine(int partition, long epoch, OffsetDateTime time) {
+    }
+
     private final ServiceProcess service;
 
     int countEngines() throws IOException {
@@ -109,6 +113,20 @@ final class ServiceLog {
             }
         }
         return entries.stream().filter(entry -> !entry.time().toInstant().isBefore(begin)).toList();
+    }
+
+    List<Engine> findEngines() throws IOException {
+        return List.of();
+    }
+
+    /** By command, the epoch of the engine that settled it. */
+    Map<String, Long> findEpochs() throws IOException {
+        return Map.of();
+    }
+
+    /** The orders that the service wanted to store since this time. The commit comes after the line in the log. */
+    List<Long> findOrders(Instant begin) throws IOException {
+        return List.of();
     }
 
     long count(String text, Instant begin) throws IOException {

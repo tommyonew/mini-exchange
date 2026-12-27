@@ -28,14 +28,18 @@ class PausedEngineDrill extends DrillSetup {
             round.startTraffic();
             PauseProofs proofs = new PauseProofs(round, jdbc, first);
             proofs.pauseInTheMiddleOfABatch(seed);
-            proofs.sendToTheSecondService(round.startSecondService(), Duration.ofSeconds(20));
+            ServiceProcess second = round.startSecondService();
+            proofs.sendToTheSecondService(second, Duration.ofSeconds(20));
             proofs.wakeUpTheFirstService();
             proofs.sendAfterTheWakeUp(Duration.ofSeconds(5));
             round.proveAfterDraining(proofs::proveOpenBatchesWereRefused);
+            round.proveAfterDraining(new EpochProofs(round, jdbc, first, second)::proveEpochsNeverGoBack);
         });
 
         assertThat(played.problems()).isEmpty();
         assertThat(played.folder().resolve("report.txt")).content().startsWith("GREEN")
-                .containsPattern("in the middle of a batch at the pause. It was refused \\d+ ms after the wake-up, ");
+                .containsPattern("in the middle of a batch at the pause. It was refused \\d+ ms after the wake-up, ")
+                .containsPattern("ok   partition 3: epoch 1 is of the first service since \\S+, settled \\d+ commands; "
+                        + "epoch 2 is of the second service since \\S+, settled \\d+ commands");
     }
 }
