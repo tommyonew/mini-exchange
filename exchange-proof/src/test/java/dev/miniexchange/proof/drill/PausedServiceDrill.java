@@ -19,7 +19,10 @@ class PausedServiceDrill extends DrillSetup {
         super(DrillRoundDrill.REPORTS);
     }
 
-    /** It is the second service of its round. The first one is already gone, so only port 8081 is taken. */
+    /**
+     * It is the second service of its round. The first one is already gone, so only port 8081 is taken. The advice must
+     * not end the service of a drill that still runs, for example in another folder.
+     */
     @Test
     void should_say_how_to_end_it_when_a_paused_service_is_left() throws Exception {
         play("left", 17, round -> {
@@ -28,7 +31,8 @@ class PausedServiceDrill extends DrillSetup {
             left.pause();
 
             assertThatThrownBy(() -> play("next", 18, none -> { })).isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("port 8081").hasMessageContaining("kill -9 " + left.pid());
+                    .hasMessageContaining("port 8081").hasMessageContaining("If another drill still runs, wait for its "
+                            + "end. If not, a drill has left this one: kill -9 " + left.pid());
 
             ProcessHandle.of(left.pid()).orElseThrow().destroy();
             assertThat(left.diesWithin(Duration.ofSeconds(3))).as("ended by a normal kill in the pause").isFalse();
