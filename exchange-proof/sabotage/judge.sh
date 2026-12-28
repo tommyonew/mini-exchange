@@ -31,11 +31,15 @@ find_signs() {
 
 # A patch may only remove a protection. When it breaks the normal work, its signs say nothing about the failure of the
 # drill. Each report counts the work and says whether it was enough. Prints what was not, or what the report leaves out.
+# A trade whose money has never moved is no work: a crash can leave some, but X2 could break all of them.
 find_missing_work() {
-    local work
+    local report=$1 work trades needed unpaid
     for work in 'confirmed orders' trades 'cancels that worked'; do
-        grep -q "^ok   $work: [0-9]" "$1" || grep -o "^RED  $work: [0-9]*" "$1" || echo "no line about $work"
+        grep -q "^ok   $work: [0-9]" "$report" || grep -o "^RED  $work: [0-9]*" "$report" || echo "no line about $work"
     done
+    read -r trades needed <<<"$(sed -n 's/^ok   trades: \([0-9]*\), needed: \([0-9]*\)$/\1 \2/p' "$report")"
+    unpaid=$(grep -o 'missing TRADE:[0-9]*:[0-9]*:[0-9]*' "$report" | sort -u | wc -l)
+    [ $((${trades:-0} - unpaid)) -ge "${needed:-0}" ] || echo "$((unpaid)) of $trades trades without their money"
 }
 
 # For X3. The drill counts the pending commands in the outbox, and X3 leaves it empty. So the drill does not wait for
