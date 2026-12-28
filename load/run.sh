@@ -10,7 +10,7 @@
 #
 # Exit code 0: the step has passed. 1: it has failed. 2: an error, so the step says nothing about the speed and writes
 # no line. The logs and all tables stay in load/target when the audit finds something, after an error under load, and
-# after a stop between the end of the load and a clean audit.
+# after a stop between the end of the load and a clean audit. When they cannot be saved, the containers stay.
 # After kill -9, the service and the containers stay.
 # SEED=5 plays the orders of the step with this seed again. REPLY_LIMIT_MS=1 changes the limit for the replies, to see
 # a step fail. Then it writes no line, because it does not belong to the results.
@@ -28,6 +28,9 @@ WHERE o.status IN ('ACCEPTED', 'OPEN', 'PARTIALLY_FILLED')
 # In seconds. After 5 minutes the sweeper sends a lost command again, and nobody would see that it was lost. So this
 # ends earlier, also for the first order of the step. It is enough for 20,000 waiting orders at 100 per second.
 readonly DRAIN_LIMIT=200
+
+# In seconds, for each call of the database. PostgreSQL can hang, and this script must still come to its end.
+readonly SQL_LIMIT=60
 
 # After the setup: the balances that are right, all balances, and the orders. The service knows cash and 8 symbols, so
 # 2,000 accounts can have 18,000 balances.
@@ -78,12 +81,29 @@ follow() {
     return "$code"
 }
 
+# Fails when something is not saved. A dump that was cut short looks like a good one, but its last lines are missing.
 keep_evidence() {
     local target=$folder/target/$scenario-$rate-seed$seed-$commit
-    mkdir -p "$target"
-    cp "$work"/*.log "$work"/*.json "$work"/audit.txt "$target" 2>/dev/null
-    compose exec --no-TTY postgres pg_dump --username=exchange exchange | gzip >"$target/tables.sql.gz"
-    echo "The logs and the tables are in $target" >&2
+    compose logs --no-color --timestamps postgres >"$work/postgres.log" 2>&1
+    compose logs --no-color --timestamps kafka >"$work/kafka.log" 2>&1
+    shopt -s nullglob # Not every step has come to its audit.
+    mkdir -p "$target" \
+        && cp "$work"/*.log "$work"/*.json "$work"/*.txt "$target" \
+        && compose exec --no-TTY postgres timeout "$SQL_LIMIT" pg_dump --username=exchange exchange \
+            | gzip >"$target/tables.part" \
+        && gzip -dc "$target/tables.part" | tail -n 9 | grep -q '^-- PostgreSQL database dump complete' \
+        && mv "$target/tables.part" "$target/tables.sql.gz" || return 1
+    echo "The logs and the tables are in $target" >&2 || :
+}
+
+# The next step does not start while the containers exist, so nobody can forget them.
+leave_evidence() {
+    complain "The tables are not saved. Only the containers of mini-exchange have them, so these stay. The logs are
+in $work. Go to $repository, and then use:
+    docker compose start postgres                                     when it does not run
+    docker compose exec postgres psql --username=exchange exchange    to look at the tables
+    docker compose down --volumes                                     to remove everything"
+    containers='' work=''
 }
 
 # Every way out ends here. The screen can be gone by then, so nothing that cannot be written ends this.
@@ -102,10 +122,11 @@ clean_up() {
         129 | 130 | 143) [ "$evidence" = always ] || evidence= ;;
         *) [ -n "$explained" ] || { code=2; complain "run.sh has stopped, because this failed: $command"; } ;;
     esac
-    [ -z "$evidence" ] || keep_evidence
+    # From here on, Docker runs in jobs of their own, because it would stop at a second Ctrl-C.
+    set -m
+    [ -z "$evidence" ] || { keep_evidence & wait $!; } || leave_evidence
     [ "$containers" != starting ] || { echo 'Docker can still create a container. Waits 15 seconds' >&2; sleep 15; }
-    # As a job of its own, because Docker would stop at a second Ctrl-C.
-    [ -z "$containers" ] || { set -m; compose down --volumes --timeout 0 >"$work/down.log" 2>&1 & wait $!; } \
+    [ -z "$containers" ] || { compose down --volumes --timeout 0 >"$work/down.log" 2>&1 & wait $!; } \
         || echo "The containers of mini-exchange stay: $(tail -n 2 "$work/down.log")" >&2
     [ -z "$work" ] || rm -rf "$work"
     exit "$code"
@@ -137,7 +158,8 @@ copy_commit() {
     git -C "$repository" archive "$commit" | tar -xf - -C "$work/copy"
     . "$work/copy/load/judge.sh"
     old=$(compose ps --all --quiet)
-    [ -z "$old" ] || error 'Containers of mini-exchange exist already. Remove them: docker compose down --volumes'
+    [ -z "$old" ] || error 'Containers of mini-exchange exist already. After an error they can have the only copy of' \
+        'the tables. Remove them: docker compose down --volumes'
 }
 
 build_service() {
