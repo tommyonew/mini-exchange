@@ -6,9 +6,10 @@
 #   run.sh X4 X6     only these
 #   run.sh none      the same drills without a patch. They must stay green.
 #
-# It copies the last commit to a temporary folder, works only there, and removes it at the end. It builds without the
-# unit tests, the integration tests and the style rules, because a patch breaks some of them. It needs Docker and the
-# ports of the drills. The exit code is 0 only when every drill has ended as expected.
+# It copies the last commit to a temporary folder, works only there, and removes it at the end. The patches come from
+# this commit too. It builds without the unit tests, the integration tests and the style rules, because a patch breaks
+# some of them. It needs Docker and the ports of the drills. The exit code is 0 only when every drill has ended as
+# expected.
 set -euo pipefail
 
 # Patch, drill, rounds, signs, protection. The signs have the names of sections 6.1 and 6.2, and R1 is the replay. One
@@ -28,6 +29,8 @@ readonly END_LIMIT=300
 
 folder=$(cd "$(dirname "$0")" && pwd)
 repository=$(cd "$folder/../.." && pwd)
+# One for the whole run, also when somebody commits in the meantime.
+commit=$(git -C "$repository" rev-parse HEAD)
 temporary=${TMPDIR:-/tmp}
 temporary=${temporary%/}
 results=
@@ -70,12 +73,23 @@ copy_repository() {
     await_end_of_drill
     rm -rf "$copy"
     mkdir "$copy"
-    git -C "$repository" archive HEAD | tar -xf - -C "$copy"
+    git -C "$repository" archive "$commit" | tar -xf - -C "$copy"
+}
+
+# The summary names one commit. So this script and the patches must be the ones of it.
+check_commit() {
+    copy_repository
+    diff -rq -x .DS_Store "$folder" "$copy/exchange-proof/sabotage" >&2 \
+        || fail "The folder exchange-proof/sabotage is not the one of the last commit. No drill was played."
+    [ -z "$(git -C "$repository" status --porcelain --untracked-files=all)" ] \
+        || echo 'There are changes that are not committed. They are not played.' >&2
 }
 
 # Git must not take the copy for a part of another repository. It would leave out all files there and say nothing.
 apply_patch() {
-    (cd "$copy" && GIT_CEILING_DIRECTORIES=$work git apply --allow-empty "$@")
+    local patch=$1
+    shift
+    (cd "$copy" && GIT_CEILING_DIRECTORIES=$work git apply --allow-empty "$@" "exchange-proof/sabotage/$patch.patch")
 }
 
 # Maven can choose a test method, but not one crash point of it. So the copy plays only this point.
@@ -127,7 +141,7 @@ sabotage() {
     if $without; then
         name=none-$drill expected=none protection=nothing
     else
-        apply_patch "$folder/$patch.patch"
+        apply_patch "$patch"
     fi
     echo "$name: removes $protection, builds without tests and plays drill $drill, rounds: $rounds" >&2
     play "$drill" "$rounds"
@@ -147,10 +161,8 @@ sabotage() {
 }
 
 start_summary() {
-    git -C "$repository" diff --quiet HEAD -- . ':!exchange-proof/sabotage' \
-        || echo 'There are changes that are not committed. They are not in the copy.' >&2
     results=$(mktemp -d "$temporary/sabotage-$(date +%Y%m%d-%H%M%S)-XXXXXX")
-    tell "Commit $(git -C "$repository" rev-parse HEAD), $(date '+%Y-%m-%d %H:%M')"
+    tell "Commit $commit, $(date '+%Y-%m-%d %H:%M')"
     tell ''
     tell '| Patch | Protection removed | Drill | Rounds | Red rounds | Signs found | Signs expected | Time | Result |'
     tell '| --- | --- | --- | --- | --- | --- | --- | --- | --- |'
@@ -159,10 +171,9 @@ start_summary() {
 # Looks at all patches before the first long build.
 play_with_patches() {
     local patch misfits= failed=
-    copy_repository
     for patch in "$@"; do
         grep -q "^$patch|" <<<"$TABLE" || fail "There is no patch $patch. Use: run.sh [none | $PATCHES]"
-        apply_patch --check "$folder/$patch.patch" || misfits+=" $patch"
+        apply_patch "$patch" --check || misfits+=" $patch"
     done
     [ -z "$misfits" ] || fail "These patches do not fit the last commit:$misfits. No drill was played."
     start_summary
@@ -190,8 +201,10 @@ trap clean_up EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+check_commit
+# Bash reads the script while it runs. After the last line it needs nothing more, so nobody can change a run that goes.
 if [ "$*" = none ]; then
     play_without_patches
 else
     play_with_patches ${*:-$PATCHES}
-fi
+fi; exit
