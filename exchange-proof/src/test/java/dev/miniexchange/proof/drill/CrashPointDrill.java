@@ -44,7 +44,8 @@ class CrashPointDrill extends DrillSetup {
      * The traffic has run for 1.5 to 3.5 seconds then. One second normally has 270 new orders and 35 runs of the relay.
      * The engine settles 150 batches in it, and 50 of them have a trade. After a restart it builds four books.
      */
-    private static int callsUntilTheCrash(Point point, Random random) {
+    static int callsUntilTheCrash(Point point, long seed) {
+        Random random = new Random(seed);
         return switch (point) {
             case K1, K2 -> 600 + random.nextInt(400);
             case K3 -> 50 + random.nextInt(50);
@@ -57,7 +58,7 @@ class CrashPointDrill extends DrillSetup {
     @ParameterizedTest(name = "{0}, seed {1}")
     @MethodSource("rounds")
     void should_lose_nothing_when_service_dies_at_the_point(Point point, long seed) throws Exception {
-        int calls = callsUntilTheCrash(point, new Random(seed));
+        int calls = callsUntilTheCrash(point, seed);
         DrillRound played = play(point.name(), seed, round -> {
             CrashProofs proofs = new CrashProofs(round, jdbc, point, runUntilTheCrash(round, point, calls));
             proofs.beforeTheRestart(calls);
