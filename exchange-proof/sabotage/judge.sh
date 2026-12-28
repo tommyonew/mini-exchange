@@ -38,7 +38,7 @@ find_missing_work() {
         grep -q "^ok   $work: [0-9]" "$report" || grep -o "^RED  $work: [0-9]*" "$report" || echo "no line about $work"
     done
     read -r trades needed <<<"$(sed -n 's/^ok   trades: \([0-9]*\), needed: \([0-9]*\)$/\1 \2/p' "$report")"
-    unpaid=$(grep -o 'missing TRADE:[0-9]*:[0-9]*:[0-9]*' "$report" | sort -u | wc -l)
+    unpaid=$(grep -o 'missing TRADE:[0-9]*:[0-9]*:[0-9]*' "$report" | sort -u | wc -l) || true
     [ $((${trades:-0} - unpaid)) -ge "${needed:-0}" ] || echo "$((unpaid)) of $trades trades without their money"
 }
 
