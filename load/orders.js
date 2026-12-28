@@ -150,7 +150,8 @@ function findProblems(step) {
     const requests = RATE * seconds * 10 / 9;
     const span = step.last_ms - step.first_ms;
     return [
-        [Math.abs(step.sent + step.dropped - requests) <= 2,
+        // At a high rate, k6 ends a few milliseconds late.
+        [Math.abs(step.sent + step.dropped - requests) <= 2 + requests / 1000,
             `k6 has started ${step.sent + step.dropped} requests instead of ${Math.round(requests)}`],
         [step.answered === step.sent, `${step.answered} of ${step.sent} requests have an end`],
         [span > 58000 && span < 62000, `the requests came in ${span} ms`],
