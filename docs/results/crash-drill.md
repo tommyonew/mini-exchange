@@ -26,7 +26,7 @@ A round is red when step 4 takes too long, when a check finds anything, or when 
 | Date | 2026-12-28 |
 | Commit | `a016ba4ae6182cbfd01ae6c58fc6735733dfc04f`, the same for all runs |
 | Computer | Mac mini, Apple M1, 8 cores, 8 GB memory, macOS 26.6.2 |
-| Virtual machine for Docker | Colima 0.10.3 with 4 CPUs and 3 GB memory. `the plan` says 6 GB, but this Mac is too small for that. |
+| Virtual machine for Docker | Colima 0.10.3 with 4 CPUs and 3 GB memory. That is less than `the plan` asks for, because this Mac is too small for more. |
 | Java | OpenJDK 17.0.21.1. The service and the drill run directly on the Mac. |
 | PostgreSQL | 16.16 in Docker, with `fsync` and `synchronous_commit` on |
 | Kafka | 3.9.2 in Docker, one broker |
@@ -98,7 +98,7 @@ Source: [`X1/summary.txt`](raw/crash-drill/sabotage/X1/summary.txt) and [`X2-to-
 | R1 | The replay makes other trades or other orders than the database has |
 | a proof line | The drill's own line about the failure is wrong, for example “the order was stored with its command” |
 
-- **X1 needs luck.** Here, 9 of 10 rounds were red. Do not expect that each time. In the many rounds while the drill was built, only about half were red, as `the plan` says in the card of S28. The missing check does harm only when a command comes twice, and that needs a kill at the right moment. So the script plays ten rounds, and one red round is enough.
+- **X1 needs luck.** Here, 9 of 10 rounds were red. Do not expect that each time: in earlier runs, clearly fewer rounds were red. Those runs are not stored here. The missing check does harm only when a command comes twice, and that needs a kill at the right moment. So the script plays ten rounds, and one red round is enough.
 - **X4 and X5** need a little luck too, so they have five and three rounds.
 - **X3** counts only when an order was never sent to Kafka. The other signs of X3 come even without a crash. Here, three orders were lost in this way.
 
