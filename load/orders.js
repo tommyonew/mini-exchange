@@ -28,7 +28,10 @@ export const options = {
     scenarios: LOADS[__ENV.SCENARIO],
     summaryTrendStats: ['count', 'min', 'med', 'p(95)', 'p(99)', 'max'],
     // Without this, k6 keeps numbers for each URL, and every cancel has its own.
-    systemTags: [],
+    systemTags: ['scenario'],
+    // They have no limits. k6 only counts what is named here for each load alone.
+    thresholds: Object.fromEntries(Object.keys(LOADS[__ENV.SCENARIO]).flatMap(load => [
+        [`dropped_iterations{scenario:${load}}`, []], [`slow{scenario:${load}}`, []]])),
 };
 
 const NO_REPLY = 0;
@@ -42,6 +45,7 @@ const failed = new Counter('failed');
 const sentAt = new Trend('sent_at');
 const endedAt = new Trend('ended_at');
 const replyTime = new Trend('reply_time');
+const slow = new Counter('slow');
 const late = new Trend('late');
 const cancels = new Counter('cancels');
 
@@ -73,7 +77,9 @@ function send(kind, path, body, isRight) {
     const reply = post(path, body);
     endedAt.add(Date.now());
     (replies[`${kind}_${reply.status}`] || replies[`${kind}_other`]).add(1);
-    replyTime.add(reply.status === NO_REPLY ? REPLY_LIMIT : reply.timings.blocked + reply.timings.duration);
+    const time = reply.status === NO_REPLY ? REPLY_LIMIT : reply.timings.blocked + reply.timings.duration;
+    replyTime.add(time);
+    slow.add(time >= 1000 ? 1 : 0);
     failed.add(isRight(reply) ? 0 : 1);
     if (!isRight(reply) && !hasComplained) {
         hasComplained = true;
@@ -130,6 +136,13 @@ export default function () {
     }
 }
 
+// Requests start evenly. So when every user waits, the oldest request is a second old. With each request that k6 then
+// drops, one more gets that old, until it is one for each user. But when k6 itself stood still, it starts the late
+// requests at once and drops the rest, and few replies take a second. The limit is half of what the first case gives.
+function hasReasonToDrop({ users, dropped, slow }) {
+    return slow >= Math.min(dropped, users) / 2;
+}
+
 // An error of k6 must not look like a break point. So this says why the numbers do not belong to the load that was
 // asked for. A value that is missing makes each comparison false.
 function findProblems(step) {
@@ -142,7 +155,8 @@ function findProblems(step) {
         [step.answered === step.sent, `${step.answered} of ${step.sent} requests have an end`],
         [span > 58000 && span < 62000, `the requests came in ${span} ms`],
         [step.dropped > 0 || step.late_p99 <= 100, `k6 has started 1% of the requests ${step.late_p99} ms late`],
-        [step.dropped === 0 || step.reply_p99 > 200, `k6 dropped ${step.dropped} requests, but no reply was late`],
+        [step.loads.reduce((sum, load) => sum + load.dropped, 0) === step.dropped, 'the loads miss dropped requests'],
+        [step.loads.every(hasReasonToDrop), `k6 has dropped requests by itself: ${JSON.stringify(step.loads)}`],
         [step.dropped + step.failed > 0 || Math.abs(step.cancels - step.sent / 10) <= step.sent / 100 + 2,
             `${step.cancels} of ${step.sent} requests were cancels`],
     ].filter(([isRight]) => !isRight).map(([, problem]) => problem);
@@ -157,6 +171,12 @@ export function handleSummary(data) {
         failed: value('failed', 'count'),
         // k6 has this number only when it has dropped something. The sum below proves it.
         dropped: value('dropped_iterations', 'count') || 0,
+        loads: Object.entries(LOADS[__ENV.SCENARIO]).map(([name, load]) => ({
+            name,
+            users: load.preAllocatedVUs,
+            dropped: value(`dropped_iterations{scenario:${name}}`, 'count') || 0,
+            slow: value(`slow{scenario:${name}}`, 'count'),
+        })),
         cancels: value('cancels', 'count'),
         replies: Object.fromEntries(counts),
         late_p99: value('late', 'p(99)'),
