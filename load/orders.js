@@ -15,8 +15,8 @@ const LOADS = {
 };
 const HOT_SHARE = 0.8;
 
-// k6 starts each request on time, also when earlier replies are late. It drops a request when every user still waits for
-// a reply. There is one user for each request of a second, so this happens only when the replies need a second on average.
+// k6 starts each request on time, also when earlier replies are late. It drops a request only when every user still
+// waits for a reply. There is one user for each request of a second, so then the oldest reply is a second late.
 function arrivals(rate, startTime, duration) {
     return {
         executor: 'constant-arrival-rate', rate, timeUnit: '18s', startTime, duration,
@@ -27,9 +27,12 @@ function arrivals(rate, startTime, duration) {
 export const options = {
     scenarios: LOADS[__ENV.SCENARIO],
     summaryTrendStats: ['count', 'min', 'med', 'p(95)', 'p(99)', 'max'],
+    // Without this, k6 keeps numbers for each URL, and every cancel has its own.
+    systemTags: [],
 };
 
 const NO_REPLY = 0;
+const REPLY_LIMIT = 10000;
 const STATUSES = [NO_REPLY, 200, 201, 202, 400, 404, 409, 422, 500, 503, 'other'];
 const replies = {};
 for (const kind of ['order', 'cancel']) {
@@ -39,6 +42,8 @@ const failed = new Counter('failed');
 const sentAt = new Trend('sent_at');
 const endedAt = new Trend('ended_at');
 const replyTime = new Trend('reply_time');
+const late = new Trend('late');
+const cancels = new Counter('cancels');
 
 // Mulberry32, a small generator of random numbers from 0 to 1.
 function randomFrom(seed) {
@@ -61,14 +66,25 @@ function isTurnOfCancel(number) {
     return number % 10 === Math.floor(randomFrom(origin - 1 - ten)() * 10);
 }
 
+// The other time of k6, http_req_duration, leaves out the wait for a connection. A reply that never came counts with
+// the whole time limit of post, so that it cannot make the numbers better.
 function send(kind, path, body, isRight) {
     sentAt.add(Date.now());
     const reply = post(path, body);
     endedAt.add(Date.now());
     (replies[`${kind}_${reply.status}`] || replies[`${kind}_other`]).add(1);
-    replyTime.add(reply.timings.blocked + reply.timings.duration);
+    replyTime.add(reply.status === NO_REPLY ? REPLY_LIMIT : reply.timings.blocked + reply.timings.duration);
     failed.add(isRight(reply) ? 0 : 1);
+    if (!isRight(reply) && !hasComplained) {
+        hasComplained = true;
+        console.error(`${kind} got ${reply.status} ${codeOf(reply) || reply.error}`);
+    }
     return reply;
+}
+
+function codeOf(reply) {
+    const [, code] = /"code":"(\w+)"/.exec(reply.body) || [];
+    return code;
 }
 
 function place(number, random) {
@@ -91,41 +107,65 @@ function place(number, random) {
 // The order can be filled or cancelled already. The exchange then says so, and that is a right answer.
 function cancel(orderId) {
     send('cancel', `/api/v1/orders/${orderId}/cancel`, null, reply => [200, 202].includes(reply.status)
-        || (reply.status === 409 && reply.json('code') === 'ORDER_ALREADY_FILLED'));
+        || (reply.status === 409 && codeOf(reply) === 'ORDER_ALREADY_FILLED'));
 }
 
 // Each user cancels only orders that it has placed itself, the newest one first. A user without one places an order
 // first, and cancels at its next turn.
 const placed = [];
 let owedCancels = 0;
+let hasComplained = false;
 
 export default function () {
+    const { rate } = LOADS[__ENV.SCENARIO][exec.scenario.name];
+    late.add(Date.now() - exec.scenario.startTime - exec.scenario.iterationInTest * 18000 / rate);
     const number = exec.scenario.iterationInTest + (exec.scenario.name === 'peak' ? PEAK_OFFSET : 0);
     owedCancels += isTurnOfCancel(number) ? 1 : 0;
     if (owedCancels > 0 && placed.length > 0) {
         owedCancels -= 1;
+        cancels.add(1);
         cancel(placed.pop());
     } else {
         place(number, randomFrom(origin + number));
     }
 }
 
+// An error of k6 must not look like a break point. So this says why the numbers do not belong to the load that was
+// asked for. A value that is missing makes each comparison false.
+function findProblems(step) {
+    const seconds = __ENV.SCENARIO === 'burst' ? 0.5 * 60 + 2.5 * 5 : 60;
+    const requests = RATE * seconds * 10 / 9;
+    const span = step.last_ms - step.first_ms;
+    return [
+        [Math.abs(step.sent + step.dropped - requests) <= 2,
+            `k6 has started ${step.sent + step.dropped} requests instead of ${Math.round(requests)}`],
+        [step.answered === step.sent, `${step.answered} of ${step.sent} requests have an end`],
+        [span > 58000 && span < 62000, `the requests came in ${span} ms`],
+        [step.dropped > 0 || step.late_p99 <= 100, `k6 has started 1% of the requests ${step.late_p99} ms late`],
+        [step.dropped === 0 || step.reply_p99 > 200, `k6 dropped ${step.dropped} requests, but no reply was late`],
+        [step.dropped + step.failed > 0 || Math.abs(step.cancels - step.sent / 10) <= step.sent / 100 + 2,
+            `${step.cancels} of ${step.sent} requests were cancels`],
+    ].filter(([isRight]) => !isRight).map(([, problem]) => problem);
+}
+
 export function handleSummary(data) {
     const value = (name, stat) => data.metrics[name] && data.metrics[name].values[stat];
     const counts = Object.keys(replies).map(name => [name, value(name, 'count')]).filter(([, count]) => count > 0);
-    return {
-        'k6.json': JSON.stringify({
-            sent: value('sent_at', 'count'),
-            answered: value('reply_time', 'count'),
-            dropped: value('dropped_iterations', 'count') || 0,
-            failed: value('failed', 'count'),
-            replies: Object.fromEntries(counts),
-            first_ms: value('sent_at', 'min'),
-            last_ms: value('sent_at', 'max'),
-            end_ms: value('ended_at', 'max'),
-            reply_p50: value('reply_time', 'med'),
-            reply_p95: value('reply_time', 'p(95)'),
-            reply_p99: value('reply_time', 'p(99)'),
-        }),
+    const step = {
+        sent: value('sent_at', 'count'),
+        answered: value('reply_time', 'count'),
+        failed: value('failed', 'count'),
+        // k6 has this number only when it has dropped something. The sum below proves it.
+        dropped: value('dropped_iterations', 'count') || 0,
+        cancels: value('cancels', 'count'),
+        replies: Object.fromEntries(counts),
+        late_p99: value('late', 'p(99)'),
+        first_ms: value('sent_at', 'min'),
+        last_ms: value('sent_at', 'max'),
+        end_ms: value('ended_at', 'max'),
+        reply_p50: value('reply_time', 'med'),
+        reply_p95: value('reply_time', 'p(95)'),
+        reply_p99: value('reply_time', 'p(99)'),
     };
+    return { [__ENV.RESULT]: JSON.stringify({ ...step, problems: findProblems(step) }) };
 }
