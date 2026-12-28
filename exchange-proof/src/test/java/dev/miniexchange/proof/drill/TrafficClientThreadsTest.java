@@ -1,6 +1,7 @@
 package dev.miniexchange.proof.drill;
 
 import static dev.miniexchange.proof.drill.FakeService.answer;
+import static dev.miniexchange.proof.drill.FakeService.noReply;
 import static dev.miniexchange.proof.drill.FakeService.silence;
 import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,9 +27,11 @@ import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
+import org.awaitility.core.ConditionTimeoutException;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -113,6 +116,41 @@ class TrafficClientThreadsTest {
                 assertThat(exchange.reply().orElseThrow()).isInstanceOf(Unknown.class));
     }
 
+    /** A drill holds its clients back while enough orders wait for the engine. */
+    @Test
+    void should_send_nothing_new_while_it_is_held() throws Exception {
+        try (FakeService service = new FakeService(orders())) {
+            TrafficClient traffic = new TrafficClient(service::address, journal, LONG, Duration.ofMillis(10));
+            traffic.hold(true);
+            traffic.start(clients());
+            assertNoRequestAfter(0);
+
+            traffic.hold(false);
+            waitForReplies(CLIENTS);
+            traffic.close();
+        }
+    }
+
+    /** Only the answer tells what is stored. In drill P4, the second service must give it. */
+    @Test
+    void should_repeat_a_request_without_a_reply_also_while_it_is_held() throws Exception {
+        AtomicBoolean silent = new AtomicBoolean(true);
+        HttpHandler orders = orders();
+        try (FakeService service = new FakeService(request -> (silent.get() ? noReply() : orders).handle(request))) {
+            TrafficClient traffic = new TrafficClient(service::address, journal, LONG, Duration.ofMillis(10));
+            traffic.start(clients());
+            waitForReplies(CLIENTS);
+            traffic.hold(true);
+            silent.set(false);
+
+            await("an answer for each client").atMost(LONG).until(() -> journal.exchanges().stream()
+                    .filter(exchange -> !(exchange.reply().orElse(new Unknown("")) instanceof Unknown))
+                    .map(Exchange::request).distinct().count() >= 8);
+            assertNoRequestAfter(8);
+            traffic.close();
+        }
+    }
+
     /** A paused service takes the connection and never answers. */
     @Test
     void should_end_after_the_time_limit_when_the_service_is_silent() throws Exception {
@@ -181,6 +219,13 @@ class TrafficClientThreadsTest {
     private Set<String> clientsWithReply() {
         return journal.exchanges().stream().filter(exchange -> exchange.reply().isPresent())
                 .map(exchange -> exchange.request().order().clientOrderId().split("-")[1]).collect(toSet());
+    }
+
+    /** A repeat is no new request. */
+    private void assertNoRequestAfter(int different) {
+        assertThatThrownBy(() -> await().atMost(Duration.ofMillis(300)).until(() ->
+                journal.exchanges().stream().map(Exchange::request).distinct().count() != different))
+                .isInstanceOf(ConditionTimeoutException.class);
     }
 
     private void assertNothingChangesFor(Duration time) {

@@ -1,5 +1,7 @@
 package dev.miniexchange.proof.drill;
 
+import static org.awaitility.Awaitility.await;
+
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -8,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.IntStream;
+import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
@@ -18,12 +21,13 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 final class OrderCommandMessages {
 
     private static final String TOPIC = "order-command";
+    private static final String GROUP = "exchange-engine";
     private static final List<TopicPartition> ALL =
             IntStream.range(0, 4).mapToObj(number -> new TopicPartition(TOPIC, number)).toList();
 
     /** With the group of the engine, a reader can ask what the engine has acknowledged. It does not join the group. */
     private static final Map<String, Object> KAFKA = Map.of("bootstrap.servers", "127.0.0.1:19092",
-            "group.id", "exchange-engine", "enable.auto.commit", false);
+            "group.id", GROUP, "enable.auto.commit", false);
 
     private OrderCommandMessages() {
     }
@@ -74,6 +78,24 @@ final class OrderCommandMessages {
         }
         messages.values().removeIf(number -> number == 0);
         return messages;
+    }
+
+    /** By partition, the name of its consumer, for example exchange-1-0. In a rebalance, it waits for the end. */
+    static Map<Integer, String> awaitOwners() {
+        return await("an owner of each partition").atMost(Duration.ofSeconds(60))
+                .until(OrderCommandMessages::findOwners, owners -> owners.size() == ALL.size());
+    }
+
+    /** A partition without an owner is left out. */
+    static Map<Integer, String> findOwners() {
+        Map<Integer, String> owners = new TreeMap<>();
+        try (Admin kafka = Admin.create(Map.of("bootstrap.servers", "127.0.0.1:19092"))) {
+            kafka.describeConsumerGroups(List.of(GROUP)).describedGroups().get(GROUP).toCompletionStage()
+                    .toCompletableFuture().join().members()
+                    .forEach(consumer -> consumer.assignment().topicPartitions().forEach(place ->
+                            owners.put(place.partition(), consumer.groupInstanceId().orElse("without a name"))));
+        }
+        return owners;
     }
 
     private static KafkaConsumer<String, String> openReader() {

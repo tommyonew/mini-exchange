@@ -46,6 +46,12 @@ public final class DrillRound implements AutoCloseable {
             WHERE o.status = 'CANCELLED'
             """;
 
+    /** The first or the second service. */
+    private interface Start {
+
+        ServiceProcess with(Path log, String... settings) throws IOException;
+    }
+
     /** Without this much, a round proves nothing. */
     private record Needed(String what, int atLeast, LongSupplier count) {
 
@@ -90,9 +96,18 @@ public final class DrillRound implements AutoCloseable {
 
     /** Steps 2 and 5. Returns before the service is ready. From now on, the clients send to this one. */
     public ServiceProcess startService(String... settings) throws IOException {
+        return start(ServiceProcess::start, settings);
+    }
+
+    /** For drill P4: the service runs next to the first one. From now on, the clients send to this one. */
+    public ServiceProcess startSecondService() throws IOException {
+        return start(ServiceProcess::startSecond);
+    }
+
+    private ServiceProcess start(Start start, String... settings) throws IOException {
         Path log = folder().resolve("service-" + (services.size() + 1) + ".log");
         lastStart = Instant.now();
-        services.add(ServiceProcess.start(log,
+        services.add(start.with(log,
                 Stream.concat(DRILL_SETTINGS.stream(), Stream.of(settings)).toArray(String[]::new)));
         return lastService();
     }
@@ -110,6 +125,11 @@ public final class DrillRound implements AutoCloseable {
     /** When Kafka is away for long, eight clients send more orders than the engine can settle in step 6. */
     public void pauseTraffic() throws ExecutionException, InterruptedException {
         traffic.pause();
+    }
+
+    /** While the clients are held, they send nothing new. */
+    void holdTraffic(boolean held) {
+        traffic.hold(held);
     }
 
     /** A drill can give more than the usual cash and shares, before it starts the traffic. */
@@ -130,7 +150,11 @@ public final class DrillRound implements AutoCloseable {
 
     /** Waits until the traffic is enough for the checks. With slow containers, that takes longer. */
     public void awaitEnoughTraffic() throws InterruptedException {
-        waitUntil(needed, () -> needed.stream().noneMatch(Needed::isMissing));
+        waitUntil(needed, this::hasEnoughTraffic);
+    }
+
+    boolean hasEnoughTraffic() {
+        return needed.stream().noneMatch(Needed::isMissing);
     }
 
     private void waitUntil(Object what, BooleanSupplier done) throws InterruptedException {
