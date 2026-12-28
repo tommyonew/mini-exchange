@@ -84,15 +84,18 @@ judge_red_round() {
 
 # After a very early kill, X1 can stop all engines before the round has enough trades. The round then waits in vain and
 # never comes to step 6. That is the work of the patch, but no sign of the table. So this round does not count, and
-# another one must be red. Any other early end is a problem. Without a patch, this one is a problem too.
+# another one must be red. Any other early end is a problem. Without a patch, this one is a problem too. The checks that
+# still ran can have found something, and nobody may miss that.
 judge_early_end() {
-    local round=$1 name=$2 expected=$3
+    local round=$1 name=$2 expected=$3 also
+    also=$(join_lines <<<"$4")
+    also=${also:+. It also found: $also}
     local waited='ended early: .* Waited in vain for \[confirmed orders: .* it runs, see '
     if [ "$expected" != none ] && grep -q "$waited" "$round/report.txt" \
         && grep -q ' stands still at offset ' "$round"/service-*.log; then
-        notes+="$name: ${round##*/} does not count, because its engines stood still before step 6"$'\n'
+        notes+="$name: ${round##*/} does not count, because its engines stood still before step 6$also"$'\n'
     else
-        add_problem "A round has not come to its end: $(sed -n 1p "$round/report.txt")"
+        add_problem "A round has not come to its end: $(sed -n 1p "$round/report.txt")$also"
     fi
 }
 
@@ -111,7 +114,7 @@ judge_round() {
         GREEN*) green=$((green + 1)) ;;
         RED*', ended early: '* | RED*', not finished')
             early=$((early + 1))
-            judge_early_end "$round" "$name" "$expected"
+            judge_early_end "$round" "$name" "$expected" "$found"
             ;;
         RED*)
             red=$((red + 1))
@@ -152,4 +155,17 @@ judge() {
     signs=$(join_lines <<<"$signs")
     [ $((red + green)) != 0 ] || [ $early = 0 ] || add_problem 'No round has come to its end'
     compare_with_maven "$played" "$rounds"
+}
+
+# The last column of the summary.
+name_result() {
+    local without=$1
+    result=ok
+    if $without && [ "$red" != 0 ]; then
+        result='RED WITHOUT A PATCH'
+    elif [ -n "$problems" ]; then
+        result=ERROR
+    elif ! $without && [ "$red" = 0 ]; then
+        result='red expected, but the drill was GREEN'
+    fi
 }

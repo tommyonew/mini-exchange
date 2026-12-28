@@ -71,6 +71,8 @@ clean_up() {
             code=1
             ;;
     esac
+    # Also when the run was stopped.
+    [ -z "$notes" ] || tell $'\n'"$notes" || true
     [ -z "$results" ] || echo "The reports are in $results" >&2
     if [ -n "$maven" ]; then
         echo 'Ends the drill and waits until it has removed its containers' >&2
@@ -165,25 +167,20 @@ sabotage() {
     keep_results "$target" || { stays=true; fail "The results cannot be stored in $target. They stay in $work"; }
     judge "$name" "$drill" "$rounds" "$expected"
     rm "$log"
-    result=ok
-    if $without && [ "$red" != 0 ]; then
-        result='RED WITHOUT A PATCH'
-    elif [ -n "$problems" ]; then
-        result=ERROR
-    elif ! $without && [ "$red" = 0 ]; then
-        result='red expected, but the drill was GREEN'
-    fi
-    tell "| $name | $protection | $drill | $rounds | $red | ${signs:-none} | ${expected//,/, }" \
+    name_result "$without"
+    tell "| $name | $protection | $drill | $rounds | $red | $early | ${signs:-none} | ${expected//,/, }" \
         "| $((SECONDS - start)) s | $result |"
-    sed "/^$/d; s/^/$name: /" <<<"$problems" >&2
+    problems=$(sed "/^$/d; s/^/$name: /" <<<"$problems")
+    [ -z "$problems" ] || { echo "$problems" >&2; notes+=$problems$'\n'; }
 }
 
 start_summary() {
     results=$(mktemp -d "$temporary/sabotage-$(date +%Y%m%d-%H%M%S)-XXXXXX")
     tell "Commit $commit, $(date '+%Y-%m-%d %H:%M')"
     tell ''
-    tell '| Patch | Protection removed | Drill | Rounds | Red rounds | Signs found | Signs expected | Time | Result |'
-    tell '| --- | --- | --- | --- | --- | --- | --- | --- | --- |'
+    tell '| Patch | Protection removed | Drill | Rounds | Red rounds | Ended early | Signs found' \
+        '| Signs expected | Time | Result |'
+    tell '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
 }
 
 # Looks at all patches before the first long build.
@@ -199,7 +196,6 @@ play_with_patches() {
         sabotage "$patch" false
         [ "$result" = ok ] || failed+=" $patch"
     done
-    [ -z "$notes" ] || tell $'\n'"$notes"
     [ -z "$failed" ] || fail "Not as expected:$failed"
 }
 
