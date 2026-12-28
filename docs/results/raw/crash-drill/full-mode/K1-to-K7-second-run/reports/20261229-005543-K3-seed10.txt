@@ -1,0 +1,16 @@
+GREEN  K3, seed 10
+ok   died at call 59 of K3: commands [533, 534, 535, 536, 537, 538, 539, 540, 541, 542]. Open rows: []
+ok   before the restart, stored are [command PLACE:553 unsent, command CANCEL:504 unsent, command PLACE:557 unsent, command PLACE:559 unsent, command PLACE:561 unsent, command PLACE:562 unsent, command PLACE:563 unsent, command CANCEL:409 unsent, command PLACE:560 unsent, command PLACE:564 unsent], and the numbers of their messages are [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+ok   after the restart, the numbers of their messages are [2, 2, 2, 2, 2, 2, 2, 2, 2, 2], processed: [CANCEL:504 as number 128 of partition 2, PLACE:561 as number 129 of partition 2, CANCEL:409 as number 130 of partition 2, PLACE:559 as number 129 of partition 1, PLACE:562 as number 130 of partition 1, PLACE:564 as number 131 of partition 1, PLACE:557 as number 132 of partition 0, PLACE:553 as number 145 of partition 3, PLACE:563 as number 146 of partition 3, PLACE:560 as number 147 of partition 3]
+ok   pending commands 1392 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-005543-K3-seed10/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1135, needed: 100
+ok   trades: 739, needed: 50
+ok   cancels that worked: 80, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=3, 422 INSUFFICIENT_FUNDS=128, stored=1439, unknown=288}
+     first command after the last start: 3273 ms
+     service: exit code 137, see target/drill/20261229-005543-K3-seed10/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-005543-K3-seed10/service-2.log, commands sent again by its sweeper: 0

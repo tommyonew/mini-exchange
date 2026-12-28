@@ -1,0 +1,9 @@
+Commit 55c0cab38bfb6591933a83fcbe76df9e662ce6bf, 2026-12-29 01:13
+
+| Patch | Protection removed | Drill | Rounds | Red rounds | Red, not counted | Ended early | Signs found | Signs expected | Time | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| X2 | ledger and match in one transaction | K4 | 1 | 1 | 0 | 0 | I5, I6, a proof line | I5, I6 | 33 s | ok |
+| X3 | the outbox | K2 | 1 | 1 | 0 | 0 | C4, C5, I9, R1, a proof line | C5 | 30 s | ok |
+
+X3: orders of C5 that were never sent, so they are lost: 1004, 1008
+
