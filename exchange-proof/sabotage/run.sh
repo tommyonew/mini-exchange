@@ -24,6 +24,10 @@ X6|P3|1|not drained,C4|the sweeper
 '
 readonly PATCHES='X1 X2 X3 X4 X5 X6'
 
+# Maven can choose a test method, but not one crash point of it. So the copy plays only this point.
+readonly POINT_DRILL=exchange-proof/src/test/java/dev/miniexchange/proof/drill/CrashPointDrill.java
+readonly ALL_POINTS='Stream\.of(Point\.values())'
+
 # In seconds. After an early end, the drill removes its containers, and that can wait for a busy Docker.
 readonly END_LIMIT=300
 
@@ -31,8 +35,9 @@ folder=$(cd "$(dirname "$0")" && pwd)
 repository=$(cd "$folder/../.." && pwd)
 # One for the whole run, also when somebody commits in the meantime.
 commit=$(git -C "$repository" rev-parse HEAD)
-temporary=${TMPDIR:-/tmp}
-temporary=${temporary%/}
+# A relative path leads nowhere from another folder. Then git would apply nothing, see apply_patch.
+TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd)
+export TMPDIR
 results=
 log=
 maven=
@@ -107,12 +112,25 @@ apply_patch() {
     (cd "$copy" && GIT_CEILING_DIRECTORIES=$work git apply --allow-empty "$@" "exchange-proof/sabotage/$patch.patch")
 }
 
-# Maven can choose a test method, but not one crash point of it. So the copy plays only this point.
+# The row of the table, or nothing. A name is no pattern.
+find_row() {
+    local row
+    while IFS= read -r row; do
+        [ "${row%%|*}" != "$1" ] || echo "$row"
+    done <<<"$TABLE"
+}
+
+# Says it before the first long build, and not only when the turn of this patch comes.
+has_its_point() {
+    if [[ $(find_row "$1") == *'|K'* ]] && ! grep -q "$ALL_POINTS" "$copy/$POINT_DRILL"; then
+        echo "CrashPointDrill has changed, so run.sh cannot choose the crash point of $1" >&2
+        return 1
+    fi
+}
+
 choose_point() {
-    local drill=$copy/exchange-proof/src/test/java/dev/miniexchange/proof/drill/CrashPointDrill.java
-    sed "s/Stream\.of(Point\.values())/Stream.of(Point.$1)/" "$drill" >"$work/drill"
-    ! cmp -s "$drill" "$work/drill" || fail "run.sh cannot choose the point $1, because CrashPointDrill has changed"
-    mv "$work/drill" "$drill"
+    sed "s/$ALL_POINTS/Stream.of(Point.$1)/" "$copy/$POINT_DRILL" >"$work/drill"
+    mv "$work/drill" "$copy/$POINT_DRILL"
 }
 
 # Builds the copy and plays the rounds. After a red round, Maven ends with an error. So its exit code tells nothing.
@@ -151,7 +169,7 @@ tell() {
 # Plays the drill of one patch, with the patch or without it, and adds a row to the summary.
 sabotage() {
     local patch=$1 without=$2 name=$1 start=$SECONDS target drill rounds expected protection
-    IFS='|' read -r _ drill rounds expected protection <<<"$(grep "^$patch|" <<<"$TABLE")"
+    IFS='|' read -r _ drill rounds expected protection <<<"$(find_row "$patch")"
     copy_repository
     if $without; then
         name=none-$drill expected=none protection=nothing
@@ -175,7 +193,7 @@ sabotage() {
 }
 
 start_summary() {
-    results=$(mktemp -d "$temporary/sabotage-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+    results=$(mktemp -d "$TMPDIR/sabotage-$(date +%Y%m%d-%H%M%S)-XXXXXX")
     tell "Commit $commit, $(date '+%Y-%m-%d %H:%M')"
     tell ''
     tell '| Patch | Protection removed | Drill | Rounds | Red rounds | Ended early | Signs found' \
@@ -185,10 +203,12 @@ start_summary() {
 
 # Looks at all patches before the first long build.
 play_with_patches() {
-    local patch misfits= failed=
+    local patch seen=' ' misfits= failed=
     for patch in "$@"; do
-        grep -q "^$patch|" <<<"$TABLE" || fail "There is no patch $patch. Use: run.sh [none | $PATCHES]"
-        apply_patch "$patch" --check || misfits+=" $patch"
+        [ -n "$(find_row "$patch")" ] || fail "There is no patch '$patch'. Use: run.sh [none | $PATCHES]"
+        [[ $seen != *" $patch "* ]] || fail "$patch is there twice. One run can play it only once."
+        seen+="$patch "
+        apply_patch "$patch" --check && has_its_point "$patch" || misfits+=" $patch"
     done
     [ -z "$misfits" ] || fail "These patches do not fit the last commit:$misfits. No drill was played."
     start_summary
@@ -202,6 +222,9 @@ play_with_patches() {
 # X5 has the same drill as X1, with fewer rounds.
 play_without_patches() {
     local patch
+    for patch in $PATCHES; do
+        has_its_point "$patch" || fail 'No drill was played.'
+    done
     start_summary
     for patch in ${PATCHES/X5 /}; do
         sabotage "$patch" true
@@ -209,7 +232,7 @@ play_without_patches() {
     done
 }
 
-work=$(mktemp -d "$temporary/mini-exchange-sabotage.XXXXXX")
+work=$(mktemp -d "$TMPDIR/mini-exchange-sabotage.XXXXXX")
 copy=$work/copy
 trap 'clean_up $? "$BASH_COMMAND"' EXIT
 trap 'exit 129' HUP
@@ -217,8 +240,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 check_commit
 # Bash reads the script while it runs. After the last line it needs nothing more, so nobody can change a run that goes.
-if [ "$*" = none ]; then
+if [ $# = 0 ]; then
+    play_with_patches $PATCHES
+elif [ "$*" = none ]; then
     play_without_patches
 else
-    play_with_patches ${*:-$PATCHES}
+    play_with_patches "$@"
 fi; exit
