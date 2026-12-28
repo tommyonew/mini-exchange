@@ -1,0 +1,16 @@
+RED  K4, seed 1
+RED  died at call 135 of K4: postings [TRADE:3:94:1, TRADE:3:94:2]. Open rows: []
+RED  Kafka delivers [] again: the offsets are [], and the next one is 97
+ok   of the numbers, trades and postings, stored after the restart: []
+ok   pending commands 2260 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261228-202036-K4-seed1/service-2.log
+RED  audit: [AuditFinding[queryId=I5, detail=7 KAPA], AuditFinding[queryId=I5, detail=7 IDR], AuditFinding[queryId=I5, detail=18 KAPA], AuditFinding[queryId=I5, detail=20 ZETA], AuditFinding[queryId=I5, detail=19 IDR], AuditFinding[queryId=I6, detail=missing TRADE:3:94:2 IDR -30120], AuditFinding[queryId=I6, detail=missing TRADE:2:102:1 IDR 90000], AuditFinding[queryId=I6, detail=missing TRADE:2:102:2 ZETA -30], AuditFinding[queryId=I6, detail=missing TRADE:3:94:1 IDR 959040], AuditFinding[queryId=I6, detail=missing TRADE:3:94:2 KAPA 3], AuditFinding[queryId=I6, detail=missing TRADE:3:94:1 IDR -963840], AuditFinding[queryId=I6, detail=missing TRADE:3:94:1 KAPA -96], AuditFinding[queryId=I6, detail=missing TRADE:3:94:2 KAPA -3], AuditFinding[queryId=I6, detail=missing TRADE:3:94:1 KAPA 96], AuditFinding[queryId=I6, detail=missing TRADE:2:102:2 IDR -299700], AuditFinding[queryId=I6, detail=missing TRADE:2:102:2 ZETA 30], AuditFinding[queryId=I6, detail=missing TRADE:2:102:1 IDR -90000], AuditFinding[queryId=I6, detail=missing TRADE:2:102:2 IDR 299700], AuditFinding[queryId=I6, detail=missing TRADE:2:102:1 ZETA -9], AuditFinding[queryId=I6, detail=missing TRADE:3:94:1 IDR 4800], AuditFinding[queryId=I6, detail=missing TRADE:3:94:2 IDR 150], AuditFinding[queryId=I6, detail=missing TRADE:2:102:1 ZETA 9], AuditFinding[queryId=I6, detail=missing TRADE:3:94:2 IDR 29970]]
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1311, needed: 100
+ok   trades: 875, needed: 50
+ok   cancels that worked: 68, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=2, 422 INSUFFICIENT_FUNDS=234, stored=1624, unknown=336}
+     first command after the last start: 3811 ms
+     service: exit code 137, see target/drill/20261228-202036-K4-seed1/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261228-202036-K4-seed1/service-2.log, commands sent again by its sweeper: 0

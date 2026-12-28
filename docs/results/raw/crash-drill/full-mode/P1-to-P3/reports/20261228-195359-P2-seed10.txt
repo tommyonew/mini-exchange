@@ -1,0 +1,16 @@
+GREEN  P2, seed 10
+ok   killed 2042 ms after the traffic had begun, chosen by the seed were 1380 ms: 252 orders were confirmed without Kafka, and 565 commands wait in the outbox
+ok   Kafka was away for 10044 ms before its new start, needed: 10000
+     Kafka was healthy again 22445 ms after the kill, and the engine went on 23778 ms after the kill
+ok   pending commands 1875 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261228-195359-P2-seed10/service-1.log
+     Kafka has shut out no consumer
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1786, needed: 100
+ok   trades: 1242, needed: 50
+ok   cancels that worked: 116, needed: 5
+     replies: {stored=2240}
+     first command after the last start: 6510 ms
+     service: it runs, see target/drill/20261228-195359-P2-seed10/service-1.log, commands sent again by its sweeper: 360

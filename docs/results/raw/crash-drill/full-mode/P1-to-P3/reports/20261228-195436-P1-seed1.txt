@@ -1,0 +1,21 @@
+GREEN  P1, seed 1
+ok   settings of PostgreSQL: [fsync on, synchronous_commit on, full_page_writes on]
+     commands in Kafka without an acknowledgment while PostgreSQL was away, by partition: {0=142, 1=137, 2=132, 3=153}
+ok   PostgreSQL was away for 3194 ms before its new start, needed: 3000
+     PostgreSQL was healthy again 4464 ms after the kill, and the engine went on 5022 ms after the kill
+ok   PostgreSQL runs since 2026-12-28T12:54:48.382751Z, before the kill since 2026-12-28T12:43:34.264533Z
+ok   settings of PostgreSQL: [fsync on, synchronous_commit on, full_page_writes on]
+ok   killed 2309 ms after the traffic had begun, chosen by the seed were 1588 ms: 505 orders waited for the engine, by partition {0=131, 1=121, 2=117, 3=136}
+     8 requests failed, at the kill or while PostgreSQL was away, and were answered later
+ok   pending commands 2445 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261228-195436-P1-seed1/service-1.log
+ok   partitions with an error while PostgreSQL was away: [0, 1, 2, 3], with a new engine since then: [0, 1, 2, 3], engines in all: 8
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1649, needed: 100
+ok   trades: 1135, needed: 50
+ok   cancels that worked: 84, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=1, stored=2059, unknown=16}
+     first command after the last start: 6113 ms
+     service: it runs, see target/drill/20261228-195436-P1-seed1/service-1.log, commands sent again by its sweeper: 0

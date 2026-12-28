@@ -1,0 +1,15 @@
+GREEN  P3, seed 2
+ok   topics of Kafka after the loss of its data: []
+ok   pending commands 9398 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261228-194403-P3-seed2/service-2.log
+ok   killed 533 ms after the traffic had begun, chosen by the seed were 372 ms: 86 orders had their only message in the lost data, 86 of them have a new one, and the sweeper has sent 93 commands again
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 839, needed: 100
+ok   trades: 544, needed: 50
+ok   cancels that worked: 43, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=2, 422 INSUFFICIENT_FUNDS=120, stored=1036, unknown=520}
+     first command after the last start: 5187 ms
+     service: exit code 137, see target/drill/20261228-194403-P3-seed2/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261228-194403-P3-seed2/service-2.log, commands sent again by its sweeper: 93
