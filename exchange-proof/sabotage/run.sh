@@ -9,17 +9,19 @@
 # It copies the last commit to a temporary folder, works only there, and removes it at the end. The patches come from
 # this commit too. It builds without the unit tests, the integration tests and the style rules, because a patch breaks
 # some of them. It needs Docker and the ports of the drills. The exit code is 0 only when every drill has ended as
-# expected.
+# expected. After kill -9 the temporary folder stays, and the drill ends by itself.
 set -euo pipefail
 
 # Patch, drill, rounds, signs, protection. The signs have the names of sections 6.1 and 6.2, and R1 is the replay. One
-# of them is enough, but every red round needs one.
+# of them is enough, but every red round needs one. X1, X4 and X5 need some luck, so they have more rounds. X1 is red in
+# about half of them. X4 can only show when an engine with an old epoch is left after the pause. When all four were in
+# the middle of a batch, PostgreSQL can have ended all of them.
 readonly TABLE='
 X1|R|10|I9,not drained|the check for processed ids
 X2|K4|1|I5,I6|ledger and match in one transaction
 X3|K2|1|C5|the outbox
-X4|P4|1|I4,I5,R1|the epoch check
-X5|R|1|I2,I5|the locked update of balances
+X4|P4|5|I4,I5,R1|the epoch check
+X5|R|3|I2,I5|the locked update of balances
 X6|P3|1|not drained,C4|the sweeper
 '
 readonly PATCHES='X1 X2 X3 X4 X5 X6'
