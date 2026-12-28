@@ -21,8 +21,8 @@ A round is red when step 4 takes too long, when a check finds anything, or when 
 
 Two words need an explanation:
 
-- **Partition.** The exchange has eight symbols, in four groups of two. Such a group is a partition. Each partition has its own lane in Kafka and its own order books, and one engine works on it.
-- **Call.** K1 to K7 are points in the code of the service. The service comes to such a point again and again, for example to K4 for each order that trades at once. The drill counts how often the service comes to this point, and ends it at that count. So “died at call 121” means that the service died when it came there for the 121st time.
+- **Partition.** The exchange has eight symbols, in four groups of two. Such a group is a partition. Each partition has its own lane in Kafka and its own engine. The engine keeps an **order book** for each symbol: its open buy and sell orders, in memory.
+- **Call.** K1 to K7 are points in the code of the service. The service comes to such a point again and again, for example to K4 for each order that trades at once. The drill counts how often the service comes to this point, and ends it at that count, for example at the 121st time.
 
 ## Where and when
 
@@ -66,13 +66,13 @@ Two words need an explanation:
 | K5 and K6 | 358, 361, 362, 363, 364, 484, 485, 486, 487, 489 | 272, 295, 309, 331, 368, 390, 404, 427, 463, 486 |
 | K7 | 3, 3, 3, 3, 3, 3, 3, 3, 3, 3 | 1, 1, 1, 2, 2, 3, 3, 3, 4, 4 |
 
-For K7, a call is a partition: after a restart, the service builds the order books of all four partitions again, and the number says at which one it died. The table of results has the second run. The first run is in [`full-mode/K1-to-K7`](raw/crash-drill/full-mode/K1-to-K7), the second one in [`full-mode/K1-to-K7-second-run`](raw/crash-drill/full-mode/K1-to-K7-second-run). With both runs, there are 280 rounds without a patch.
+For K7, a call is a partition, because after a restart the service builds the order books of all four partitions again. The number is the place in the order in which they come, not the number of the partition. The table of results has the second run. The first run is in [`full-mode/K1-to-K7`](raw/crash-drill/full-mode/K1-to-K7), the second one in [`full-mode/K1-to-K7-second-run`](raw/crash-drill/full-mode/K1-to-K7-second-run). With both runs, there are 280 rounds without a patch.
 
-No round of any run ended early. Source: the `count.txt` of each folder in [`raw/crash-drill/full-mode`](raw/crash-drill/full-mode). It adds up the reports of the rounds in the same folder. A small script wrote it for these runs, see [The files](#the-files).
+No round of any run ended early. Source: the `count.txt` of each folder in [`raw/crash-drill/full-mode`](raw/crash-drill/full-mode). It adds up the reports of the rounds in the same folder, see [The files](#the-files).
 
 The red rounds were counted in three ways: from the reports of the rounds, from the summary that the drill writes, and from the test results of Maven. All three agree.
 
-**In parts.** The full mode is one command. Here it was played in four parts, one after the other, because other projects use the same Mac and wait for their turn. The rounds are the same as in one command, and each of the four kinds of drill starts its own containers in any case. The six protections came after that, in two more runs. On the next day came the second run of K1 to K7, and then the one of X2 and X3, because these two use the crash points K4 and K2.
+**In parts.** The full mode is one command. Here it was played in four parts, one after the other, because other projects use the same Mac and wait for their turn. The rounds are the same as in one command, and each of the four kinds of drill starts its own containers in any case. The six protections came after that, in two more runs. The second run came on the next day.
 
 | Run | Day | Start | End | Load at the start | Load at the end |
 | --- | --- | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ The red rounds were counted in three ways: from the reports of the rounds, from 
 | K1 to K7, second run | 2026-12-29 | 00:38 | 00:57 | 3.85 | 7.06 |
 | X2 and X3, second run | 2026-12-29 | 01:13 | 01:14 | 3.26 | 5.76 |
 
-The load is the average of the last minute, as macOS counts it. This Mac has 8 cores. Source: the `run.txt` of each run.
+The load is the average of the last minute, as macOS counts it. Source: the `run.txt` of each run.
 
 ## Can the drill fail?
 
@@ -146,7 +146,7 @@ The new reports appear in `exchange-proof/target/drill/`. Only `run.sh` works in
 Round 1 of a drill always uses seed 1, round 2 uses seed 2, and so on. The seed chooses the orders. It also chooses when the failure comes:
 
 - In R and P1 to P4, it chooses a moment in the first 3 seconds of the traffic. The 100 moments of R are spread evenly over this time.
-- In K1 to K7, it chooses at which call the service dies, for example at the 121st. The ten seeds of a point choose calls that are spread evenly over a range, see [Results](#results).
+- In K1 to K7, it chooses the call at which the service dies, see [Results](#results).
 
 The computer is never equally fast, so two rounds with the same seed are similar, but not the same.
 
@@ -156,7 +156,7 @@ The computer is never equally fast, so two rounds with the same seed are similar
 - Small scripts wrote `count.txt` and `run.txt` for these runs. They are not in the repository. All numbers in `count.txt` can be counted again from the other files of the same folder. The load in `run.txt` cannot, because it was measured during the run.
 - `reports/` has the report of each round. Its first line says `GREEN` or `RED`, with the drill and the seed. `ok` and `RED` at the start of a line show what was checked.
 - `drill-summary.txt` comes from the drill, `failsafe-summary.xml` from Maven, and `summary.txt` from the script of the six protections. For each run of K1 to K7, Maven counts 73 tests: 70 rounds and 3 small tests of the drill itself.
-- The logs of the service, the client journals and the copies of the tables are not stored here, because they are big. The only exception is `last-cancels-of-P3-seed5.txt`, a few lines that explain the longest wait. The reports still name some of them, for example `service-1.log`.
+- The logs of the service, the client journals and the copies of the tables are not stored here, because they are big. Only a few lines are, in `last-cancels-of-P3-seed5.txt` and `engines-of-K7.txt`. The reports still name some of them, for example `service-1.log`.
 
 The first command lists the reports of red rounds without a patch. It must print nothing. It does not notice a missing report, so the second one counts all reports. It must print 280, because both runs of K1 to K7 are there.
 
@@ -180,8 +180,8 @@ ls docs/results/raw/crash-drill/full-mode/*/reports/*.txt | wc -l
 **Of the drill**
 
 - Ten rounds of a crash point cannot hit every moment. In the second run they were spread evenly, but only over a part of the traffic, so that each round has enough work before and after the crash. The table under [Results](#results) shows where the rounds died. An earlier or a later crash was not tried.
-- K7 counts the partitions in the order in which they come, and that order changes. By their number, the second run hit the partitions 0, 1 and 2, but not partition 3. The first run hit 0, 1 and 3. Source: “died at call” in the reports.
-- The exchange sends a command again when it had no effect for some time. In the drill that is after 10 seconds, normally after 5 minutes. The 10.1 seconds of P3 come from this setting, and not from lost orders. In that round, all orders came back first. Four cancels had reached the engine before their orders came back. The engine skips such a cancel, and the timer sent it once more, more than 10 seconds after the first time. The [lines of the log](raw/crash-drill/full-mode/P1-to-P3/last-cancels-of-P3-seed5.txt) show it. With the normal setting, the lost commands would wait at least 5 minutes.
+- In K7, four threads build the order books of the four partitions at the same time. So the call does not say how many partitions were ready. At call 1, no partition was ready with seed 2, but the other three were ready with seed 10, see the [lines of the log](raw/crash-drill/full-mode/K1-to-K7-second-run/engines-of-K7.txt). By their number, the second run hit the partitions 0, 1 and 2, but not partition 3. The first run hit 0, 1 and 3. Source: “died at call” in the reports.
+- The exchange sends a command again when it had no effect for some time. In the drill that is after 10 seconds, normally after 5 minutes. The 10.1 seconds of P3 come from this setting, and not from lost orders. In that round, all orders came back first. But four cancels had been sent before their orders came back, and the timer had to send them once more, more than 10 seconds later. The [lines of the log](raw/crash-drill/full-mode/P1-to-P3/last-cancels-of-P3-seed5.txt) show this. That the engine skipped these cancels the first time is a conclusion, because it writes no line for that. With the normal setting, the lost commands would wait at least 5 minutes.
 - The replay cannot see any wrong rule of the engine. It uses the same engine, so it repeats the error. The audit sees only some of them, for example a trade at a wrong price. One that no check of the drill sees is a cancel by the engine itself that should not happen: check C7, which looks for cancels that no client asked for, takes it for the rule against trades of an account with itself. The unit tests of the engine look for such errors.
 - Drill R kills at a random moment. It finds some errors only by luck, see X1 above.
 - The crash points K1 to K7 do not notice when the check of X4 is missing, the one that refuses an old engine. P4 is the drill for it.

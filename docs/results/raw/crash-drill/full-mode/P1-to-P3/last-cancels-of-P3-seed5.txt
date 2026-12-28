@@ -1,6 +1,7 @@
 From service-2.log of the round 20261228-194522-P3-seed5, the longest wait of all rounds. Long lists of ids are cut.
-Four cancels were sent before their orders came back from the outbox. The engine skipped them, because it did not know
-the orders yet (rule M9 of the specification). It writes no line for that. The sweeper sent the cancels again after 10 seconds.
+Four cancels were sent before their orders came back from the outbox. The sweeper sent the cancels again after 10
+seconds. That the engine skipped them the first time, because it did not know the orders yet (rule M9 of the specification), is a
+conclusion. It writes no line for that.
 
 2026-12-28T19:45:36.792+07:00 A cancel of order 949 of account 4 is requested
 2026-12-28T19:45:36.823+07:00 A cancel of order 953 of account 14 is requested
