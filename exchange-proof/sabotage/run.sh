@@ -160,10 +160,23 @@ judge_red_round() {
         || add_problem "No expected sign in the red round ${round##*/}: $(join_lines <<<"$found")"
 }
 
+# After a very early kill, X1 can stop all engines before the round has enough trades. The round then waits in vain and
+# never comes to step 6. That is the work of the patch, but no sign of the table. So this round does not count, and
+# another one must be red. Any other early end is a problem. Without a patch, this one is a problem too.
+judge_early_end() {
+    local round=$1 name=$2 expected=$3 waited='ended early: .* Waited in vain for \[confirmed orders: .* it runs, see '
+    if [ "$expected" != none ] && grep -q "$waited" "$round/report.txt" \
+        && grep -q ' stands still at offset ' "$round"/service-*.log; then
+        notes+="$name: ${round##*/} does not count, because its engines stood still before step 6"$'\n'
+    else
+        add_problem "A round has not come to its end: $(sed -n 1p "$round/report.txt")"
+    fi
+}
+
 # Reads the reports of the rounds. An error in the drill itself can leave a green report, or none. So it also compares
 # them with the test report of Maven.
 judge() {
-    local name=$1 drill=$2 rounds=$3 expected=$4 round first green=0 early=0
+    local name=$1 drill=$2 rounds=$3 expected=$4 round green=0 early=0
     red=0 signs= problems=
     if [ ! -f "$copy/exchange-proof/target/failsafe-reports/failsafe-summary.xml" ]; then
         add_problem "The build has failed, so no drill was played: $(find_errors)"
@@ -171,12 +184,11 @@ judge() {
     fi
     for round in "$copy"/exchange-proof/target/drill/*-"$drill"-seed*; do
         [ -d "$round" ] || continue
-        first=$(sed -n 1p "$round/report.txt")
-        case $first in
+        case $(sed -n 1p "$round/report.txt") in
             GREEN*) green=$((green + 1)) ;;
             *', ended early: '* | *', not finished')
                 early=$((early + 1))
-                add_problem "A round has not come to its end: $first"
+                judge_early_end "$round" "$name" "$expected"
                 ;;
             *)
                 red=$((red + 1))
@@ -185,6 +197,7 @@ judge() {
         esac
     done
     signs=$(join_lines <<<"$signs")
+    [ $((red + green)) != 0 ] || [ $early = 0 ] || add_problem 'No round has come to its end'
     if [ "$(count_tests skipped)" != 0 ]; then
         add_problem 'Maven has skipped the drill'
     elif [ $((green + red + early)) != "$rounds" ]; then
