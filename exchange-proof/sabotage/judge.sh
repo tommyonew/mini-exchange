@@ -3,6 +3,9 @@
 # In milliseconds, step 6 of a round. When draining took less, the service has ended by itself.
 readonly DRAIN_LIMIT=60000
 
+# The clients of a round. Each one has only one request under way, so a crash can lose only this many orders.
+readonly CLIENTS=8
+
 # What a round has found, one sign in each line. A line that is not as expected must not count as a sign.
 find_signs() {
     local line drained='^pending commands ([0-9]+) ms after the traffic: [0-9]+$'
@@ -23,6 +26,15 @@ find_signs() {
             replay:*) echo R1 ;;
             *) echo 'a proof line' ;;
         esac
+    done
+}
+
+# A patch may only remove a protection. When it breaks the normal work, its signs say nothing about the failure of the
+# drill. Each report counts the work and says whether it was enough. Prints what was not, or what the report leaves out.
+find_missing_work() {
+    local work
+    for work in 'confirmed orders' trades 'cancels that worked'; do
+        grep -q "^ok   $work: [0-9]" "$1" || grep -o "^RED  $work: [0-9]*" "$1" || echo "no line about $work"
     done
 }
 
@@ -53,12 +65,18 @@ add_problem() {
 }
 
 judge_red_round() {
-    local round=$1 name=$2 expected=$3 found=$4 lost
+    local round=$1 name=$2 expected=$3 found=$4 lost missing
     if [ "$name" = X3 ]; then
-        lost=$(find_lost_orders "$round" | join_lines)
+        lost=$(find_lost_orders "$round")
         [ -n "$lost" ] || found=${found//C5/C5 only for orders that wait}
-        notes+="X3: orders of C5 that were never sent, so they are lost: ${lost:-none}"$'\n'
+        if [ "$(grep -c . <<<"$lost")" -gt $CLIENTS ]; then
+            add_problem "More orders are lost in ${round##*/} than a crash can explain: $(grep -c . <<<"$lost")"
+        else
+            notes+="X3: orders of C5 that were never sent, so they are lost: $(join_lines <<<"${lost:-none}")"$'\n'
+        fi
     fi
+    missing=$(find_missing_work "$round/report.txt")
+    [ -z "$missing" ] || add_problem "The normal work is not proven in ${round##*/}: $(join_lines <<<"$missing")"
     signs+=$found$'\n'
     grep -qxF "$(tr , '\n' <<<"$expected")" <<<"$found" \
         || add_problem "No expected sign in the red round ${round##*/}: $(join_lines <<<"$found")"
