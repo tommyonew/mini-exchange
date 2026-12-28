@@ -9,7 +9,8 @@
 # accounts with cash and shares. It needs Docker, k6, jq and Java 17, and the ports 8080, 15432 and 19092.
 #
 # Exit code 0: the step has passed. 1: it has failed. 2: an error, so the step says nothing about the speed and writes
-# no line. When the audit finds something, and after an error under load, the logs and all tables stay in load/target.
+# no line. The logs and all tables stay in load/target when the audit finds something, after an error under load, and
+# after a stop between the end of the load and a clean audit.
 # After kill -9, the service and the containers stay.
 # SEED=5 plays the orders of the step with this seed again. REPLY_LIMIT_MS=1 changes the limit for the replies, to see
 # a step fail. Then it writes no line, because it does not belong to the results.
@@ -39,13 +40,22 @@ repository=${folder%/*}
 csv=$repository/docs/results/raw/load.csv
 reply_limit=${REPLY_LIMIT_MS:-200}
 seed=${SEED:-$(date +%s)}
-# The containers are starting or running. The child is the command that this script waits for. The evidence has a value
-# when the logs and the tables must stay, and explained when the reason for the end is on the screen.
+# The containers are starting or running. The child is the command that this script waits for. Explained has a value
+# when the reason for the end is on the screen. The evidence is the logs and the tables. It stays "unless-stopped" by
+# hand while the load runs. After an error it stays "always", and also from the end of the load until the audit is
+# clean, because until then nobody knows whether the step was healthy.
 work='' containers='' service='' child='' evidence='' explained=''
+
+# Also in the logs, because the screen can be gone.
+complain() {
+    [ -z "$work" ] || echo "$*" >>"$work/error.log" || :
+    echo "ERROR: $*" >&2 || :
+}
 
 error() {
     explained=true
-    echo "ERROR: $*" >&2
+    [ -z "$evidence" ] || evidence=always
+    complain "$*"
     exit 2
 }
 
@@ -78,16 +88,19 @@ keep_evidence() {
 
 # Every way out ends here. The screen can be gone by then, so nothing that cannot be written ends this.
 clean_up() {
-    local code=$1 command=$2
-    trap '' INT TERM HUP PIPE
+    local code=$1 command=${2:-}
+    trap '' INT TERM HUP
+    trap - EXIT
     set +e
+    # The service has ended by itself. That is an error under load, also when a stop comes before "play" has seen it.
+    [ -z "$evidence" ] || kill -0 "$service" 2>/dev/null || evidence=always
     # Compose has a second process, which goes on when the first one is killed. So this waits for its end.
     [ -z "$child" ] || [ "$containers" = starting ] || kill -KILL "$child"
     [ -z "$service" ] || kill -KILL "$service" 2>/dev/null
     wait 2>/dev/null
     case $code in
-        129 | 130 | 141 | 143) evidence= ;;
-        *) [ -n "$explained" ] || { code=2; echo "ERROR: run.sh has stopped, because this failed: $command" >&2; } ;;
+        129 | 130 | 143) [ "$evidence" = always ] || evidence= ;;
+        *) [ -n "$explained" ] || { code=2; complain "run.sh has stopped, because this failed: $command"; } ;;
     esac
     [ -z "$evidence" ] || keep_evidence
     [ "$containers" != starting ] || { echo 'Docker can still create a container. Waits 15 seconds' >&2; sleep 15; }
@@ -217,8 +230,9 @@ play_step() {
     start_containers
     start_service
     set_up_accounts
-    evidence=true
+    evidence=unless-stopped
     play orders.js SCENARIO="$scenario" RATE="$rate" SEED="$seed"
+    evidence=always
     sed -nE 's/.*level=error msg="?([^"]*[^" ])"? .*/\1/p' "$work/orders.js.log" | sort | uniq -c | sort -rn | head -n 5
     await_drained
     measure
@@ -230,12 +244,16 @@ play_step() {
     write_line
     [ "$findings" != clean ] || evidence=
     explained=true
-    echo "$result${broken:+: $broken}"
+    echo "$result${broken:+: $broken}" || :
     [ $result = pass ]
 }
 
 exec </dev/null # Docker would read from the terminal.
 trap 'clean_up $? "$BASH_COMMAND"' EXIT
-trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 141' PIPE; trap 'exit 143' TERM
+# Not "exit 129": Bash runs these also at the start of the trap for EXIT, and then an "exit" would leave clean_up out.
+trap 'clean_up 129' HUP; trap 'clean_up 130' INT; trap 'clean_up 143' TERM
+# When nobody reads the screen any more, the next line on it is an error like any other. The signal is worse: Bash can
+# get it in the middle of its own message about a killed service, and then hangs at its next message.
+trap '' PIPE
 # Bash reads the script while it runs. After the last line it needs nothing more, so nobody can change a run that goes.
 play_step "$@"; exit
