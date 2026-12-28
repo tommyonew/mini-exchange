@@ -66,10 +66,13 @@ await_end_of_drill() {
     done
 }
 
-# Every way out says why. fail has done it already, and whoever stops the run knows it.
+# Every way out says why. fail has done it already, and whoever stops the run knows it. The screen can be gone by then,
+# and so can the program that reads the output. So Maven ends first, and nothing that cannot be written ends this.
 clean_up() {
     local code=$1 command=$2
-    trap '' INT TERM HUP
+    trap '' INT TERM HUP PIPE
+    set +e
+    [ -z "$maven" ] || kill "$maven" 2>/dev/null
     case $code:$command in
         129:* | 130:* | 143:* | *:exit*) ;;
         *)
@@ -79,12 +82,9 @@ clean_up() {
             ;;
     esac
     # Also when the run was stopped.
-    [ -z "$notes" ] || tell $'\n'"$notes" || true
+    [ -z "$notes" ] || tell $'\n'"$notes"
     [ -z "$results" ] || echo "The reports are in $results" >&2
-    if [ -n "$maven" ]; then
-        echo 'Ends the drill and waits until it has removed its containers' >&2
-        kill "$maven" 2>/dev/null || true
-    fi
+    [ -z "$maven" ] || echo 'Ends the drill and waits until it has removed its containers' >&2
     await_end_of_drill
     [ -n "$stays" ] || rm -rf "$work"
     exit "$code"
