@@ -1,0 +1,16 @@
+X4 removes the epoch check (section 4.8, step 1 of TX-2). The row of the partition is still locked, but an engine
+with an old epoch gets it too. With only one engine for each partition, nothing changes.
+
+diff --git a/exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/EnginePartitionJdbcRepository.java b/exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/EnginePartitionJdbcRepository.java
+index db91542..32dd60c 100644
+--- a/exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/EnginePartitionJdbcRepository.java
++++ b/exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/EnginePartitionJdbcRepository.java
+@@ -29,7 +29,7 @@ public class EnginePartitionJdbcRepository implements EnginePartitionPort {
+             """;
+ 
+     private static final String LOCK = """
+-            SELECT last_seq FROM engine_partition WHERE partition_id = :partitionId AND epoch = :epoch FOR UPDATE;
++            SELECT last_seq FROM engine_partition WHERE partition_id = :partitionId FOR UPDATE;
+             """;
+ 
+     private static final String ADVANCE_SEQUENCE = """
