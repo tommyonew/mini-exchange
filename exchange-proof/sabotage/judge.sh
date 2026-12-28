@@ -3,7 +3,8 @@
 # In milliseconds, step 6 of a round. When draining took less, the service has ended by itself.
 readonly DRAIN_LIMIT=60000
 
-# The clients of a round. Each one has only one request under way, so a crash can lose only this many orders.
+# The clients of a round, see DrillTraffic.java. Each one has only one request under way, so a crash can lose only this
+# many orders.
 readonly CLIENTS=8
 
 # Trades without their money. A crash can leave some only in X2, between its two commits. Each of the four partitions
