@@ -13,11 +13,11 @@ This page belongs to section 6.3 of [`the specification`](../../the specificatio
 3. Something fails, see the table below.
 4. The part that failed starts again. The clients go on for a short time and then stop. The exchange must finish all orders that wait, within 60 seconds.
 5. Check everything:
-   - The **audit** runs ten queries. For example, all money and all shares must add up, and no order may be missing or processed twice.
+   - The **audit** runs ten queries. For example, all money and all shares must add up, and each order must fit its trades.
    - The **journal check** compares the database with what the clients were told. For example, every order that was confirmed must be there.
    - The **replay** gives all orders to a new matching engine. It must make the same trades.
 
-A round is red when step 4 takes too long, when a check finds anything, or when the failure did not hit any work.
+A round is red when step 4 takes too long, when a check finds anything, or when the failure did not hit any work. It is also red when it had too little work: fewer than 100 confirmed orders, 50 trades or 5 cancels that worked.
 
 ## Where and when
 
@@ -49,9 +49,9 @@ A round is red when step 4 takes too long, when a check finds anything, or when 
 | P4 | The service stands still for at least 20 seconds, a second one takes over, and then the first one wakes up | 10 | 0 | 36,457 | 25,919 | 5.3 s |
 | All | | 210 | 0 | 282,624 | 191,134 | |
 
-“Longest wait” is the longest time, over all rounds of the drill, from the last request of the clients until no order waited any more. The limit is 60 seconds.
+“Longest wait” is the longest time, over all rounds of the drill, from the last request of the clients until no order waited any more. The limit is 60 seconds. P3 takes longest because of a setting of the drill, see [Limits](#limits).
 
-No round ended early. Source: the `count.txt` of each folder in [`raw/crash-drill/full-mode`](raw/crash-drill/full-mode). It adds up the reports of the rounds in the same folder.
+No round ended early. Source: the `count.txt` of each folder in [`raw/crash-drill/full-mode`](raw/crash-drill/full-mode). It adds up the reports of the rounds in the same folder. A small script wrote it for this run, see [The files](#the-files).
 
 The red rounds were counted in three ways: from the reports of the rounds, from the summary that the drill writes, and from the test results of Maven. All three agree.
 
@@ -85,21 +85,22 @@ Source: [`X1/summary.txt`](raw/crash-drill/sabotage/X1/summary.txt) and [`X2-to-
 
 | Sign | Meaning |
 | --- | --- |
-| not drained | Orders still waited after 60 seconds |
+| not drained | Orders or cancels still waited after 60 seconds |
 | I2 | A balance is not the sum of its ledger lines |
 | I4 | An order has another filled quantity than its trades |
 | I5 | The money or shares set aside do not fit the open orders |
 | I6 | A line in the ledger is missing or too much |
 | I8 | A buy order and a sell order wait, although they should have met |
-| I9 | A command is missing, or was processed twice or never |
-| I10 | An order is still open after its cancel |
+| I9 | The command of an order is missing. Or the state of an order does not fit to whether its command was processed. Or the numbers that an engine gives to its commands have a gap or come twice. |
+| I10 | An order is still open, although its cancel was processed |
 | C4 | A client was told that its cancel is accepted, but the order is still open |
-| C5 | An order was accepted, but never processed |
-| R1 | The replay makes other trades or other orders than the database has |
-| a proof line | The drill's own line about the failure is wrong, for example “the order was stored with its command” |
+| C5 | An order was accepted, but never processed. When the limit of 60 seconds is over, this shows as “not drained”. |
+| R1 | The replay gives other trades, or another last state of an order, than the database has |
+| a proof line | A claim of the drill about the failure did not hold, for example “the order was stored with its command”. That is no error of the drill. |
 
 - **X1 needs luck.** Here, 9 of 10 rounds were red. Do not expect that each time: in earlier runs, clearly fewer rounds were red. Those runs are not stored here. The missing check does harm only when a command comes twice, and that needs a kill at the right moment. So the script plays ten rounds, and one red round is enough.
-- **X4 and X5** need a little luck too, so they have five and three rounds.
+- **X4** needs some luck too, so it has five rounds. It can turn red only when an old engine is left after the pause.
+- **X5** has three rounds, to be safe.
 - **X3** counts only when an order was never sent to Kafka. The other signs of X3 come even without a crash. Here, three orders were lost in this way.
 
 ## How to repeat it
@@ -119,19 +120,28 @@ exchange-proof/sabotage/run.sh
 exchange-proof/sabotage/run.sh X4 X6
 ```
 
-Round 1 of a drill always uses seed 1, round 2 uses seed 2, and so on. The seed chooses the orders and the moment of the failure. The computer is never equally fast, so two rounds with the same seed are similar, but not the same.
+The new reports appear in `exchange-proof/target/drill/`. Only `run.sh` works in a copy, and says at the end where its reports are.
+
+Round 1 of a drill always uses seed 1, round 2 uses seed 2, and so on. The seed chooses the orders. It also chooses when the failure comes:
+
+- In R and P1 to P4, it chooses a moment in the first 3 seconds of the traffic. The 100 moments of R are spread evenly over this time.
+- In K1 to K7, it chooses at which call the service dies, for example at the 135th. For most points, the ten seeds choose calls that lie close together, see [Limits](#limits).
+
+The computer is never equally fast, so two rounds with the same seed are similar, but not the same.
 
 ## The files
 
 - `full-mode/` and `sabotage/` have one folder for each run. `run.txt` has the command, the commit, the times and the load.
+- Small scripts wrote `count.txt` and `run.txt` for this run. They are not in the repository. All numbers in `count.txt` can be counted again from the other files of the same folder. The load in `run.txt` cannot, because it was measured during the run.
 - `reports/` has the report of each round. Its first line says `GREEN` or `RED`, with the drill and the seed. `ok` and `RED` at the start of a line show what was checked.
 - `drill-summary.txt` comes from the drill, `failsafe-summary.xml` from Maven, and `summary.txt` from the script of the six protections. For K1 to K7, Maven counts 73 tests: 70 rounds and 3 small tests of the drill itself.
 - The logs of the service, the client journals and the copies of the tables are not stored here, because they are big. The reports still name some of them, for example `service-1.log`.
 
-This command counts the red rounds without a patch again. It must print nothing:
+The first command lists the reports of red rounds without a patch. It must print nothing. It does not notice a missing report, so the second one counts all reports. It must print 210.
 
 ```bash
 grep -rL '^GREEN' docs/results/raw/crash-drill/full-mode/*/reports
+ls docs/results/raw/crash-drill/full-mode/*/reports/*.txt | wc -l
 ```
 
 ## Limits
@@ -144,11 +154,13 @@ grep -rL '^GREEN' docs/results/raw/crash-drill/full-mode/*/reports
 - There is one Kafka broker. When messages are lost, the exchange sends them again from its own database. No second broker is tested.
 - Free support for Spring Boot 3.5 ended on 2026-06-30. The project stays on 3.5.16. A public service should move to Spring Boot 4.
 - Other projects may have used the same Mac and the same virtual machine during the runs. That changes the times, not the rules: a round has the same checks on a busy computer.
+- Two more limits are about speed: in the load test, everything shares one computer, and one symbol can never be faster than one thread. They belong to the page of the load test.
 
 **Of the drill**
 
-- The exchange sends a command again when it had no effect for some time. In the drill that is after 10 seconds, normally after 5 minutes.
-- When the engine itself cancels an order that it should not cancel, no check of the drill sees it. Check C7, which looks for cancels that no client asked for, takes it for the rule against trades of an account with itself. The replay repeats the error, because it uses the same engine. The unit tests of the engine look for such errors.
+- Ten rounds of a crash point are ten rounds with other orders, but not ten moments spread over the whole traffic. K1 and K2 died at call 708 to 989, K3 at 58 to 64 or 84 to 89, K4 at 133 to 139, K5 and K6 at 358 to 364 or 484 to 489. K7 always died while the third of the four order books was built, never the first, the second or the last one. It was the book of partition 0, 1 or 3, never the one of partition 2. The drill will be improved here. Source: “died at call” in the reports.
+- The exchange sends a command again when it had no effect for some time. In the drill that is after 10 seconds, normally after 5 minutes. The 10.1 seconds of P3 come from this setting. With the normal setting, the lost commands would wait at least 5 minutes.
+- The replay cannot see any wrong rule of the engine. It uses the same engine, so it repeats the error. The audit sees only some of them, for example a trade at a wrong price. One that no check of the drill sees is a cancel by the engine itself that should not happen: check C7, which looks for cancels that no client asked for, takes it for the rule against trades of an account with itself. The unit tests of the engine look for such errors.
 - Drill R kills at a random moment. It finds some errors only by luck, see X1 above.
-- None of the crash points K1 to K7 notices when the check of X4 is missing, the one that refuses an old engine. Only P4 does.
+- The crash points K1 to K7 do not notice when the check of X4 is missing, the one that refuses an old engine. P4 is the drill for it.
 - No check looks at the times that are stored with orders and trades.
