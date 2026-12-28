@@ -81,6 +81,15 @@ follow() {
     return "$code"
 }
 
+# Runs a command as a job of its own, because Docker would stop at a second Ctrl-C. Only this command: every other one
+# would then take the terminal away from the shell of the user, when run.sh runs in the background.
+protect() {
+    set -m
+    "$@" &
+    set +m
+    wait $!
+}
+
 # Fails when something is not saved. A dump that was cut short looks like a good one, but its last lines are missing.
 keep_evidence() {
     local target=$folder/target/$scenario-$rate-seed$seed-$commit
@@ -122,11 +131,9 @@ clean_up() {
         129 | 130 | 143) [ "$evidence" = always ] || evidence= ;;
         *) [ -n "$explained" ] || { code=2; complain "run.sh has stopped, because this failed: $command"; } ;;
     esac
-    # From here on, Docker runs in jobs of their own, because it would stop at a second Ctrl-C.
-    set -m
-    [ -z "$evidence" ] || { keep_evidence & wait $!; } || leave_evidence
+    [ -z "$evidence" ] || protect keep_evidence || leave_evidence
     [ "$containers" != starting ] || { echo 'Docker can still create a container. Waits 15 seconds' >&2; sleep 15; }
-    [ -z "$containers" ] || { compose down --volumes --timeout 0 >"$work/down.log" 2>&1 & wait $!; } \
+    [ -z "$containers" ] || protect compose down --volumes --timeout 0 >"$work/down.log" 2>&1 \
         || echo "The containers of mini-exchange stay: $(tail -n 2 "$work/down.log")" >&2
     [ -z "$work" ] || rm -rf "$work"
     exit "$code"
