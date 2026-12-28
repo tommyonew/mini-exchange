@@ -33,6 +33,8 @@ readonly ALL_POINTS='Stream\.of(Point\.values())'
 # In seconds. After an early end, the drill removes its containers, and that can wait for a busy Docker.
 readonly END_LIMIT=300
 
+# With it, cd can also print the folder.
+unset CDPATH
 folder=$(cd "$(dirname "$0")" && pwd)
 repository=$(cd "$folder/../.." && pwd)
 # One for the whole run, also when somebody commits in the meantime.
