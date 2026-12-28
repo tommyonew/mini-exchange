@@ -6,6 +6,12 @@ readonly DRAIN_LIMIT=60000
 # The clients of a round. Each one has only one request under way, so a crash can lose only this many orders.
 readonly CLIENTS=8
 
+# Trades without their money. A crash can leave some only in X2, between its two commits. Each of the four partitions
+# settles one command at a time (batch-size in application.yaml). An order for 100 shares can have 100 trades, but a
+# limit of 400 would hide a patch that is broken in part. In 142 real rounds, no command had more than 7 trades, so four
+# had at most 28. The 11 real rounds of X2 have left 1 to 3 of about 850 trades, and no other patch has left one.
+readonly UNPAID_LIMIT=30
+
 # What a round has found, one sign in each line. A line that is not as expected must not count as a sign.
 find_signs() {
     local line drained='^pending commands ([0-9]+) ms after the traffic: [0-9]+$'
@@ -31,7 +37,7 @@ find_signs() {
 
 # A patch may only remove a protection. When it breaks the normal work, its signs say nothing about the failure of the
 # drill. Each report counts the work and says whether it was enough. Prints what was not, or what the report leaves out.
-# A trade whose money has never moved is no work: a crash can leave some, but X2 could break all of them.
+# A trade whose money has never moved is no work.
 find_missing_work() {
     local report=$1 work trades needed unpaid
     for work in 'confirmed orders' trades 'cancels that worked'; do
@@ -39,7 +45,9 @@ find_missing_work() {
     done
     read -r trades needed <<<"$(sed -n 's/^ok   trades: \([0-9]*\), needed: \([0-9]*\)$/\1 \2/p' "$report")"
     unpaid=$(grep -o 'missing TRADE:[0-9]*:[0-9]*:[0-9]*' "$report" | sort -u | wc -l) || true
-    [ $((${trades:-0} - unpaid)) -ge "${needed:-0}" ] || echo "$((unpaid)) of $trades trades without their money"
+    if [ $((unpaid)) -gt $UNPAID_LIMIT ] || [ $((${trades:-0} - unpaid)) -lt "${needed:-0}" ]; then
+        echo "$((unpaid)) of $trades trades without their money"
+    fi
 }
 
 # For X3. The drill counts the pending commands in the outbox, and X3 leaves it empty. So the drill does not wait for
