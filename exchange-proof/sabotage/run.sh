@@ -14,7 +14,7 @@ set -euo pipefail
 # Patch, drill, rounds, signs, protection. The signs have the names of sections 6.1 and 6.2, and R1 is the replay. One
 # of them is enough, but every red round needs one.
 readonly TABLE='
-X1|R|8|I9,not drained|the check for processed ids
+X1|R|10|I9,not drained|the check for processed ids
 X2|K4|1|I5,I6|ledger and match in one transaction
 X3|K2|1|C5|the outbox
 X4|P4|1|I4,I5,R1|the epoch check
