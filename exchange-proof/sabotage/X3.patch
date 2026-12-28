@@ -1,0 +1,108 @@
+X3 removes the outbox (section 4.2, step 5 of TX-1). The services store no command. The controller sends it to Kafka
+after the commit, and only for a new order, because a repeat stores nothing. Without a failure, each command is sent
+once. After a crash between the commit and the message, nobody sends the command any more. The log line takes the place
+of the one of the relay. run.sh reads there which commands were sent.
+
+diff --git a/exchange-service/src/main/java/dev/miniexchange/adapter/in/web/OrderPublicController.java b/exchange-service/src/main/java/dev/miniexchange/adapter/in/web/OrderPublicController.java
+index 920c7c9..b7d99d7 100644
+--- a/exchange-service/src/main/java/dev/miniexchange/adapter/in/web/OrderPublicController.java
++++ b/exchange-service/src/main/java/dev/miniexchange/adapter/in/web/OrderPublicController.java
+@@ -1,17 +1,26 @@
+ package dev.miniexchange.adapter.in.web;
+ 
++import dev.miniexchange.adapter.common.OrderCommandCodec;
+ import dev.miniexchange.api.OrderResponse;
+ import dev.miniexchange.api.PlaceOrderRequest;
+ import dev.miniexchange.application.port.in.CancelOutcome;
+ import dev.miniexchange.application.port.in.FindOrderUseCase;
+ import dev.miniexchange.application.port.in.GetOrderUseCase;
++import dev.miniexchange.application.port.in.OrderView;
+ import dev.miniexchange.application.port.in.PlaceOrderResult;
+ import dev.miniexchange.application.port.in.PlaceOrderUseCase;
+ import dev.miniexchange.application.port.in.RequestCancelUseCase;
++import dev.miniexchange.application.port.out.LoadInstrumentPort;
++import dev.miniexchange.application.port.out.OutboxRow;
++import dev.miniexchange.application.port.out.PublishCommandsPort;
++import dev.miniexchange.domain.matching.OrderCommand;
+ import jakarta.validation.Valid;
+ import jakarta.validation.constraints.Min;
+ import jakarta.validation.constraints.Pattern;
++import java.time.Instant;
++import java.util.List;
+ import lombok.RequiredArgsConstructor;
++import lombok.extern.slf4j.Slf4j;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.http.MediaType;
+ import org.springframework.http.ResponseEntity;
+@@ -28,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
+  * after the order is stored. This does not cover a charset for the reply, which WebConfig ignores. A YAML body would
+  * also miss the strict rules for JSON.
+  */
++@Slf4j
+ @RestController
+ @RequestMapping(path = "/api/v1/orders", produces = MediaType.APPLICATION_JSON_VALUE)
+ @RequiredArgsConstructor
+@@ -40,10 +50,17 @@ public class OrderPublicController {
+     private final GetOrderUseCase getOrder;
+     private final FindOrderUseCase findOrder;
+     private final ExchangeWebMapper mapper;
++    private final LoadInstrumentPort instruments;
++    private final OrderCommandCodec codec;
++    private final PublishCommandsPort kafka;
+ 
+     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+     public ResponseEntity<OrderResponse> place(@Valid @RequestBody PlaceOrderRequest request) {
+         PlaceOrderResult result = placeOrder.execute(mapper.toCommand(request));
++        if (result.created()) {
++            OrderView order = result.order();
++            send(new OrderCommand.Place("PLACE:" + order.orderId(), order.orderId(), order.terms()), order);
++        }
+         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                 .body(mapper.toResponse(result.order()));
+     }
+@@ -52,10 +69,20 @@ public class OrderPublicController {
+     @PostMapping("/{orderId}/cancel")
+     public ResponseEntity<OrderResponse> cancel(@PathVariable long orderId) {
+         CancelOutcome outcome = requestCancel.execute(orderId);
++        if (outcome == CancelOutcome.STORED) {
++            send(new OrderCommand.Cancel("CANCEL:" + orderId, orderId), getOrder.execute(orderId));
++        }
+         return ResponseEntity.status(outcome == CancelOutcome.STORED ? HttpStatus.ACCEPTED : HttpStatus.OK)
+                 .body(mapper.toResponse(getOrder.execute(orderId)));
+     }
+ 
++    private void send(OrderCommand command, OrderView order) {
++        String symbol = order.terms().symbol();
++        int partitionId = instruments.findPartition(symbol).orElseThrow();
++        kafka.publish(List.of(new OutboxRow(0, partitionId, symbol, codec.write(command, symbol, Instant.now()))));
++        log.info("Kafka has confirmed {}", command.eventId());
++    }
++
+     @GetMapping("/{orderId}")
+     public OrderResponse get(@PathVariable long orderId) {
+         return mapper.toResponse(getOrder.execute(orderId));
+diff --git a/exchange-service/src/main/java/dev/miniexchange/application/service/PlaceOrderService.java b/exchange-service/src/main/java/dev/miniexchange/application/service/PlaceOrderService.java
+index 2a209f0..3fdcb62 100644
+--- a/exchange-service/src/main/java/dev/miniexchange/application/service/PlaceOrderService.java
++++ b/exchange-service/src/main/java/dev/miniexchange/application/service/PlaceOrderService.java
+@@ -64,8 +64,6 @@ public class PlaceOrderService implements PlaceOrderUseCase {
+     private OrderView accept(long orderId, PlaceOrderCommand command, int partitionId, Instant now) {
+         OrderTerms terms = command.terms();
+         ledger.post(List.of(Postings.hold(orderId, terms)), now);
+-        outbox.appendIfAbsent(new OrderCommand.Place("PLACE:" + orderId, orderId, terms), terms.symbol(), partitionId,
+-                now);
+         log.info("Order {} of account {} with client id {} is accepted: {} {} {} at {}", orderId, terms.accountId(),
+                 command.clientOrderId(), terms.side(), terms.quantity(), terms.symbol(), terms.limitPrice());
+         return new OrderView(orderId, command.clientOrderId(), terms, 0, OrderStatus.ACCEPTED, now, null);
+diff --git a/exchange-service/src/main/java/dev/miniexchange/application/service/RequestCancelService.java b/exchange-service/src/main/java/dev/miniexchange/application/service/RequestCancelService.java
+index 98549ea..98d954c 100644
+--- a/exchange-service/src/main/java/dev/miniexchange/application/service/RequestCancelService.java
++++ b/exchange-service/src/main/java/dev/miniexchange/application/service/RequestCancelService.java
+@@ -51,7 +51,6 @@ public class RequestCancelService implements RequestCancelUseCase {
+         int partitionId = instruments.findPartition(symbol).orElseThrow();
+         // PostgreSQL keeps microseconds, and the driver would round instead of cut.
+         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+-        outbox.appendIfAbsent(new OrderCommand.Cancel("CANCEL:" + orderId, orderId), symbol, partitionId, now);
+         log.info("A cancel of order {} of account {} is requested", orderId, order.terms().accountId());
+     }
+ }
