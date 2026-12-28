@@ -3,17 +3,24 @@
 # In milliseconds, step 6 of a round. When draining took less, the service has ended by itself.
 readonly DRAIN_LIMIT=60000
 
-# What a red round has found, one sign in each line.
+# What a round has found, one sign in each line. A line that is not as expected must not count as a sign.
 find_signs() {
-    local line
+    local line drained='^pending commands ([0-9]+) ms after the traffic: [0-9]+$'
     sed -n '2,$s/^RED  //p' "$1" | while IFS= read -r line; do
         case $line in
-            'pending commands '*)
-                [ "$(cut -d ' ' -f 3 <<<"$line")" -lt $DRAIN_LIMIT ] && echo 'a proof line' || echo 'not drained'
+            pending*)
+                if ! [[ $line =~ $drained ]]; then
+                    echo "unreadable: ${line:0:99}"
+                elif [ "${BASH_REMATCH[1]}" -lt $DRAIN_LIMIT ]; then
+                    echo 'a proof line'
+                else
+                    echo 'not drained'
+                fi
                 ;;
-            'audit: '*) grep -o 'queryId=I[0-9]*' <<<"$line" | cut -d = -f 2 ;;
-            'journal: '*) grep -o 'check=C[0-9]*' <<<"$line" | cut -d = -f 2 ;;
-            'replay: '*) echo R1 ;;
+            audit:* | journal:*)
+                grep -oE '(queryId=I|check=C)[0-9]+' <<<"$line" | cut -d = -f 2 || echo "unreadable: ${line:0:99}"
+                ;;
+            replay:*) echo R1 ;;
             *) echo 'a proof line' ;;
         esac
     done
@@ -46,8 +53,7 @@ add_problem() {
 }
 
 judge_red_round() {
-    local round=$1 name=$2 expected=$3 found lost
-    found=$(find_signs "$round/report.txt")
+    local round=$1 name=$2 expected=$3 found=$4 lost
     if [ "$name" = X3 ]; then
         lost=$(find_lost_orders "$round" | join_lines)
         [ -n "$lost" ] || found=${found//C5/C5 only for orders that wait}
@@ -62,7 +68,8 @@ judge_red_round() {
 # never comes to step 6. That is the work of the patch, but no sign of the table. So this round does not count, and
 # another one must be red. Any other early end is a problem. Without a patch, this one is a problem too.
 judge_early_end() {
-    local round=$1 name=$2 expected=$3 waited='ended early: .* Waited in vain for \[confirmed orders: .* it runs, see '
+    local round=$1 name=$2 expected=$3
+    local waited='ended early: .* Waited in vain for \[confirmed orders: .* it runs, see '
     if [ "$expected" != none ] && grep -q "$waited" "$round/report.txt" \
         && grep -q ' stands still at offset ' "$round"/service-*.log; then
         notes+="$name: ${round##*/} does not count, because its engines stood still before step 6"$'\n'
@@ -71,36 +78,60 @@ judge_early_end() {
     fi
 }
 
-# Reads the reports of the rounds. An error in the drill itself can leave a green report, or none. So it also compares
-# them with the test report of Maven.
+# Counts the round. One without a report that can be read is none of the three kinds.
+judge_round() {
+    local round=$1 name=$2 expected=$3 report=$1/report.txt found
+    if [ ! -s "$report" ]; then
+        add_problem "The round ${round##*/} has no report"
+        return
+    fi
+    found=$(find_signs "$report")
+    if grep -q '^unreadable: ' <<<"$found"; then
+        add_problem "A line in the report of ${round##*/} is unreadable: $(sed -n 's/^unreadable: //p' <<<"$found")"
+    fi
+    case $(sed -n 1p "$report") in
+        GREEN*) green=$((green + 1)) ;;
+        RED*', ended early: '* | RED*', not finished')
+            early=$((early + 1))
+            judge_early_end "$round" "$name" "$expected"
+            ;;
+        RED*)
+            red=$((red + 1))
+            judge_red_round "$round" "$name" "$expected" "$found"
+            ;;
+        *) add_problem "The report of ${round##*/} says neither GREEN nor RED" ;;
+    esac
+}
+
+# An error in the drill itself can leave a green report, or none.
+compare_with_maven() {
+    local played=$1 rounds=$2 skipped errors failures
+    skipped=$(count_tests skipped) errors=$(count_tests errors) failures=$(count_tests failures)
+    if [ -z "$skipped" ] || [ -z "$errors" ] || [ -z "$failures" ]; then
+        add_problem "The test report of Maven cannot be read: $(find_errors)"
+    elif [ "$skipped" != 0 ]; then
+        add_problem 'Maven has skipped the drill'
+    elif [ "$played" != "$rounds" ]; then
+        add_problem "$played of $rounds rounds were played: $(find_errors)"
+    elif [ $((errors + failures)) != $((played - green)) ]; then
+        add_problem "The test report of Maven counts other red rounds than the reports of the drill: $(find_errors)"
+    fi
+}
+
+# Reads what Maven and the drill have left in the copy.
 judge() {
-    local name=$1 drill=$2 rounds=$3 expected=$4 round green=0 early=0
-    red=0 signs= problems=
-    if [ ! -f "$copy/exchange-proof/target/failsafe-reports/failsafe-summary.xml" ]; then
+    local name=$1 drill=$2 rounds=$3 expected=$4 module=$copy/exchange-proof/target round played=0
+    red=0 green=0 early=0 signs= problems=
+    if [ ! -f "$module/failsafe-reports/failsafe-summary.xml" ]; then
         add_problem "The build has failed, so no drill was played: $(find_errors)"
         return
     fi
-    for round in "$copy"/exchange-proof/target/drill/*-"$drill"-seed*; do
+    for round in "$module"/drill/*-"$drill"-seed*; do
         [ -d "$round" ] || continue
-        case $(sed -n 1p "$round/report.txt") in
-            GREEN*) green=$((green + 1)) ;;
-            *', ended early: '* | *', not finished')
-                early=$((early + 1))
-                judge_early_end "$round" "$name" "$expected"
-                ;;
-            *)
-                red=$((red + 1))
-                judge_red_round "$round" "$name" "$expected"
-                ;;
-        esac
+        played=$((played + 1))
+        judge_round "$round" "$name" "$expected"
     done
     signs=$(join_lines <<<"$signs")
     [ $((red + green)) != 0 ] || [ $early = 0 ] || add_problem 'No round has come to its end'
-    if [ "$(count_tests skipped)" != 0 ]; then
-        add_problem 'Maven has skipped the drill'
-    elif [ $((green + red + early)) != "$rounds" ]; then
-        add_problem "$((green + red + early)) of $rounds rounds were played: $(find_errors)"
-    elif [ $(($(count_tests errors) + $(count_tests failures))) != $((red + early)) ]; then
-        add_problem "The test report of Maven counts other red rounds than the reports of the drill: $(find_errors)"
-    fi
+    compare_with_maven "$played" "$rounds"
 }
