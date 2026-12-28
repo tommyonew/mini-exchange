@@ -34,8 +34,10 @@ commit=$(git -C "$repository" rev-parse HEAD)
 temporary=${TMPDIR:-/tmp}
 temporary=${temporary%/}
 results=
+log=
 maven=
 notes=
+stays=
 
 . "$folder/judge.sh"
 
@@ -57,15 +59,26 @@ await_end_of_drill() {
     done
 }
 
+# Every way out says why. fail has done it already, and whoever stops the run knows it.
 clean_up() {
+    local code=$1 command=$2
     trap '' INT TERM HUP
+    case $code:$command in
+        129:* | 130:* | 143:* | *:exit*) ;;
+        *)
+            echo "run.sh has stopped, because this has failed: $command" >&2
+            # After the use of a variable without a value, bash 3.2 would end with 0.
+            code=1
+            ;;
+    esac
     [ -z "$results" ] || echo "The reports are in $results" >&2
     if [ -n "$maven" ]; then
         echo 'Ends the drill and waits until it has removed its containers' >&2
         kill "$maven" 2>/dev/null || true
     fi
     await_end_of_drill
-    rm -rf "$work"
+    [ -n "$stays" ] || rm -rf "$work"
+    exit "$code"
 }
 
 # Leaves out target and everything else that is not committed.
@@ -112,7 +125,7 @@ play() {
     (cd "$copy" && exec ./mvnw --batch-mode -pl exchange-proof -am verify -Pdrill \
         -Ddrill.mode=full -Ddrill.rounds="$rounds" -Dit.test="$test" -Dfailsafe.failIfNoSpecifiedTests=false \
         -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false \
-        -Dcheckstyle.skip=true -Djacoco.skip=true) >"$copy/maven.log" 2>&1 </dev/null &
+        -Dcheckstyle.skip=true -Djacoco.skip=true) >"$log" 2>&1 </dev/null &
     maven=$!
     wait "$maven" || true
     maven=
@@ -120,13 +133,13 @@ play() {
 
 # The reports stay readable. The logs, the client journals and the tables are packed.
 keep_results() {
-    local target=$results/$1 module=$copy/exchange-proof/target round
-    mkdir -p "$target" "$module/drill" "$module/failsafe-reports"
+    local target=$1 module=$copy/exchange-proof/target round
+    mkdir -p "$module/drill" "$module/failsafe-reports"
     for round in "$module"/drill/*-seed*; do
-        [ ! -d "$round" ] || cp "$round/report.txt" "$target/${round##*/}.txt"
+        [ ! -f "$round/report.txt" ] || cp "$round/report.txt" "$target/${round##*/}.txt"
     done
-    tar -czf "$target/everything.tar.gz" -C "$copy" \
-        maven.log exchange-proof/target/drill exchange-proof/target/failsafe-reports
+    tar -czf "$target/everything.tar.gz" -C "$target" maven.log \
+        -C "$copy" exchange-proof/target/drill exchange-proof/target/failsafe-reports
 }
 
 tell() {
@@ -135,7 +148,7 @@ tell() {
 
 # Plays the drill of one patch, with the patch or without it, and adds a row to the summary.
 sabotage() {
-    local patch=$1 without=$2 name=$1 start=$SECONDS drill rounds expected protection
+    local patch=$1 without=$2 name=$1 start=$SECONDS target drill rounds expected protection
     IFS='|' read -r _ drill rounds expected protection <<<"$(grep "^$patch|" <<<"$TABLE")"
     copy_repository
     if $without; then
@@ -143,10 +156,15 @@ sabotage() {
     else
         apply_patch "$patch"
     fi
-    echo "$name: removes $protection, builds without tests and plays drill $drill, rounds: $rounds" >&2
+    # The log is not in the copy. Whoever reads it there would keep await_end_of_drill waiting.
+    target=$results/$name log=$results/$name/maven.log
+    mkdir "$target"
+    echo "$name: removes $protection, builds without tests and plays drill $drill, rounds: $rounds, log: $log" >&2
     play "$drill" "$rounds"
+    # Before anybody reads the reports, because an error there must not cost the evidence.
+    keep_results "$target" || { stays=true; fail "The results cannot be stored in $target. They stay in $work"; }
     judge "$name" "$drill" "$rounds" "$expected"
-    keep_results "$name"
+    rm "$log"
     result=ok
     if $without && [ "$red" != 0 ]; then
         result='RED WITHOUT A PATCH'
@@ -197,7 +215,7 @@ play_without_patches() {
 
 work=$(mktemp -d "$temporary/mini-exchange-sabotage.XXXXXX")
 copy=$work/copy
-trap clean_up EXIT
+trap 'clean_up $? "$BASH_COMMAND"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM

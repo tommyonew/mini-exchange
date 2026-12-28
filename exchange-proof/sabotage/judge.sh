@@ -37,7 +37,7 @@ count_tests() {
 }
 
 find_errors() {
-    grep '^\[ERROR\]' "$copy/maven.log" | sed -n '1,5p' || tail -n 5 "$copy/maven.log"
+    grep '^\[ERROR\]' "$log" | sed -n '1,5p' || tail -n 5 "$log"
 }
 
 # A problem is whatever is neither a green round nor a red one with an expected sign.
