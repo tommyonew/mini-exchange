@@ -1,0 +1,14 @@
+X6 removes the timer of the sweeper (section 4.7). As long as Kafka loses no message, no command needs it.
+
+diff --git a/exchange-service/src/main/java/dev/miniexchange/adapter/in/schedule/SweeperScheduler.java b/exchange-service/src/main/java/dev/miniexchange/adapter/in/schedule/SweeperScheduler.java
+index 6ae9c91..73dcd12 100644
+--- a/exchange-service/src/main/java/dev/miniexchange/adapter/in/schedule/SweeperScheduler.java
++++ b/exchange-service/src/main/java/dev/miniexchange/adapter/in/schedule/SweeperScheduler.java
+@@ -21,7 +21,6 @@ public class SweeperScheduler {
+     }
+ 
+     /** Counts and logs here and not in the service, because only here the change has committed. */
+-    @Scheduled(initialDelayString = "${exchange.sweeper.tick}", fixedDelayString = "${exchange.sweeper.tick}")
+     public void reopenPending() {
+         int commands = sweeper.execute();
+         if (commands > 0) {
