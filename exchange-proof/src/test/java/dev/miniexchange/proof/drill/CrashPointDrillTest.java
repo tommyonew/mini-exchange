@@ -3,7 +3,6 @@ package dev.miniexchange.proof.drill;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.miniexchange.proof.drill.CrashAspect.Point;
-import java.util.Collections;
 import java.util.List;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
@@ -15,11 +14,7 @@ class CrashPointDrillTest {
 
     @Test
     void should_die_in_each_of_the_four_books_when_ten_rounds_are_played() {
-        List<Integer> calls = callsOfTenRounds(Point.K7);
-
-        assertThat(List.of(1, 2, 3, 4)).allSatisfy(book ->
-                assertThat(Collections.frequency(calls, book)).as("rounds of book %d in %s", book, calls)
-                        .isBetween(2, 3));
+        assertThat(callsOfTenRounds(Point.K7).stream().sorted()).containsExactly(1, 1, 1, 2, 2, 3, 3, 3, 4, 4);
     }
 
     /** Each fifth of the range gets two of the ten rounds. So no call is outside of the range. */
