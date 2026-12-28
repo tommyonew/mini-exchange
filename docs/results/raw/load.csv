@@ -1,0 +1,3 @@
+time,commit,scenario,rate,reply_p50_ms,reply_p95_ms,reply_p99_ms,failed_share,dropped_requests,wait_p50_ms,wait_p95_ms,wait_p99_ms,backlog_at_end,audit,result
+2026-12-28T15:12:06Z,ff2347d15c00bfa6acee0a0a31564aec1df7c188,spread,100,5.45,54.44,131.54,0,0,17.3,329.07,698.6,1,clean,pass
+2026-12-28T15:26:29Z,f784adfb3d76378f5c727d0150ed4f705b0b99fc,spread,100,5.31,17.67,31.86,0,0,16.17,49.33,186.86,1,clean,pass
