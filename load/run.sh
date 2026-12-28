@@ -67,8 +67,8 @@ compose() {
 }
 
 sql() {
-    compose exec --no-TTY postgres psql --username=exchange --dbname=exchange --no-psqlrc --quiet --no-align \
-        --tuples-only --set=ON_ERROR_STOP=1 "$@"
+    compose exec --no-TTY postgres timeout "$SQL_LIMIT" psql --username=exchange --dbname=exchange --no-psqlrc \
+        --quiet --no-align --tuples-only --set=ON_ERROR_STOP=1 "$@"
 }
 
 # Runs a command with a log and waits for it. In the background, because then a stop does not wait for its end.
