@@ -1,0 +1,16 @@
+GREEN  K3, seed 9
+ok   died at call 78 of K3: commands [703, 705, 706, 707, 708, 709, 710, 711, 712]. Open rows: []
+ok   before the restart, stored are [command PLACE:746 unsent, command PLACE:747 unsent, command PLACE:748 unsent, command PLACE:749 unsent, command PLACE:751 unsent, command PLACE:750 unsent, command PLACE:753 unsent, command PLACE:754 unsent, command PLACE:755 unsent], and the numbers of their messages are [1, 1, 1, 1, 1, 1, 1, 1, 1]
+ok   after the restart, the numbers of their messages are [2, 2, 2, 2, 2, 2, 2, 2, 2], processed: [PLACE:746 as number 173 of partition 0, PLACE:747 as number 174 of partition 0, PLACE:753 as number 172 of partition 3, PLACE:751 as number 208 of partition 1, PLACE:748 as number 151 of partition 2, PLACE:749 as number 152 of partition 2, PLACE:750 as number 153 of partition 2, PLACE:754 as number 154 of partition 2, PLACE:755 as number 155 of partition 2]
+ok   pending commands 1940 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-005354-K3-seed9/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1555, needed: 100
+ok   trades: 1035, needed: 50
+ok   cancels that worked: 110, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=3, 422 INSUFFICIENT_FUNDS=224, stored=1981, unknown=296}
+     first command after the last start: 3277 ms
+     service: exit code 137, see target/drill/20261229-005354-K3-seed9/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-005354-K3-seed9/service-2.log, commands sent again by its sweeper: 0

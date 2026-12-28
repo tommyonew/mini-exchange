@@ -1,0 +1,16 @@
+RED  K4, seed 1
+RED  died at call 121 of K4: postings [TRADE:1:88:1, TRADE:1:88:2, TRADE:1:88:3, TRADE:1:88:4, RELEASE:327]. Open rows: []
+RED  Kafka delivers [] again: the offsets are [], and the next one is 88
+ok   of the numbers, trades and postings, stored after the restart: []
+ok   pending commands 1988 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-011315-K4-seed1/service-2.log
+RED  audit: [AuditFinding[queryId=I5, detail=6 DELT], AuditFinding[queryId=I5, detail=14 DELT], AuditFinding[queryId=I5, detail=19 IDR], AuditFinding[queryId=I5, detail=1 DELT], AuditFinding[queryId=I5, detail=13 DELT], AuditFinding[queryId=I6, detail=missing TRADE:1:88:4 DELT 8], AuditFinding[queryId=I6, detail=missing TRADE:1:88:2 IDR 480], AuditFinding[queryId=I6, detail=missing TRADE:1:88:4 IDR 160], AuditFinding[queryId=I6, detail=missing RELEASE:327 IDR 120120], AuditFinding[queryId=I6, detail=missing TRADE:1:88:3 IDR 19980], AuditFinding[queryId=I6, detail=missing TRADE:1:88:4 DELT -8], AuditFinding[queryId=I6, detail=missing TRADE:1:88:2 DELT 16], AuditFinding[queryId=I6, detail=missing TRADE:1:88:3 DELT -2], AuditFinding[queryId=I6, detail=missing TRADE:1:88:4 IDR -80080], AuditFinding[queryId=I6, detail=missing TRADE:1:88:2 IDR 159680], AuditFinding[queryId=I6, detail=missing TRADE:1:88:1 DELT -4], AuditFinding[queryId=I6, detail=missing TRADE:1:88:1 DELT 4], AuditFinding[queryId=I6, detail=missing TRADE:1:88:3 IDR -20020], AuditFinding[queryId=I6, detail=missing TRADE:1:88:2 DELT -16], AuditFinding[queryId=I6, detail=missing TRADE:1:88:2 IDR -160160], AuditFinding[queryId=I6, detail=missing TRADE:1:88:1 IDR 39840], AuditFinding[queryId=I6, detail=missing TRADE:1:88:4 IDR 79920], AuditFinding[queryId=I6, detail=missing TRADE:1:88:3 DELT 2], AuditFinding[queryId=I6, detail=missing TRADE:1:88:1 IDR 200], AuditFinding[queryId=I6, detail=missing TRADE:1:88:1 IDR -40040], AuditFinding[queryId=I6, detail=missing RELEASE:327 IDR -120120], AuditFinding[queryId=I6, detail=missing TRADE:1:88:3 IDR 40]]
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1214, needed: 100
+ok   trades: 834, needed: 50
+ok   cancels that worked: 64, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=1, 422 INSUFFICIENT_FUNDS=179, stored=1501, unknown=312}
+     first command after the last start: 3413 ms
+     service: exit code 137, see target/drill/20261229-011315-K4-seed1/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-011315-K4-seed1/service-2.log, commands sent again by its sweeper: 0

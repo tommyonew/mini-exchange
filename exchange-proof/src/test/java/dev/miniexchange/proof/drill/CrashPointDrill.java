@@ -14,7 +14,6 @@ import dev.miniexchange.proof.drill.CrashAspect.Point;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Random;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -27,6 +26,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 class CrashPointDrill extends DrillSetup {
 
     private static final Duration LIMIT = Duration.ofSeconds(60);
+
+    /** The golden ratio minus 1. The fractions of its multiples spread evenly from 0 to 1, for any number of rounds. */
+    private static final double STEP = 0.618034;
 
     private static final PlaceOrderRequest ORDER =
             new PlaceOrderRequest(3L, "s1-c2-100", "ALFA", OrderSide.BUY, 9100L, 100L);
@@ -43,21 +45,24 @@ class CrashPointDrill extends DrillSetup {
     /**
      * The traffic has run for 1.5 to 3.5 seconds then. One second normally has 270 new orders and 35 runs of the relay.
      * The engine settles 150 batches in it, and 50 of them have a trade. After a restart it builds four books.
+     *
+     * <p>The rounds of a point must die far apart. The random numbers of neighbouring seeds often lie close together.
      */
-    private static int callsUntilTheCrash(Point point, Random random) {
+    static int callsUntilTheCrash(Point point, long seed) {
+        double share = seed * STEP % 1;
         return switch (point) {
-            case K1, K2 -> 600 + random.nextInt(400);
-            case K3 -> 50 + random.nextInt(50);
-            case K4 -> 75 + random.nextInt(75);
-            case K5, K6 -> 250 + random.nextInt(250);
-            case K7 -> 1 + random.nextInt(4);
+            case K1, K2 -> 600 + (int) (400 * share);
+            case K3 -> 50 + (int) (50 * share);
+            case K4 -> 75 + (int) (75 * share);
+            case K5, K6 -> 250 + (int) (250 * share);
+            case K7 -> 1 + (int) (4 * share);
         };
     }
 
     @ParameterizedTest(name = "{0}, seed {1}")
     @MethodSource("rounds")
     void should_lose_nothing_when_service_dies_at_the_point(Point point, long seed) throws Exception {
-        int calls = callsUntilTheCrash(point, new Random(seed));
+        int calls = callsUntilTheCrash(point, seed);
         DrillRound played = play(point.name(), seed, round -> {
             CrashProofs proofs = new CrashProofs(round, jdbc, point, runUntilTheCrash(round, point, calls));
             proofs.beforeTheRestart(calls);

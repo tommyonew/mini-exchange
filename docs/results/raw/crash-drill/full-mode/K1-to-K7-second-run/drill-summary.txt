@@ -1,0 +1,7 @@
+K1: rounds 10, red 0, seeds of the red rounds []
+K2: rounds 10, red 0, seeds of the red rounds []
+K3: rounds 10, red 0, seeds of the red rounds []
+K4: rounds 10, red 0, seeds of the red rounds []
+K5: rounds 10, red 0, seeds of the red rounds []
+K6: rounds 10, red 0, seeds of the red rounds []
+K7: rounds 10, red 0, seeds of the red rounds []
