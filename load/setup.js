@@ -9,7 +9,7 @@ const ASSETS = ['IDR', ...SYMBOLS];
 const CASH = 1000000000000;
 const SHARES = 1000000;
 
-// Every deposit locks the balance of EXTERNAL for its asset. So more clients than assets would only wait for each other.
+// Every deposit locks the balance of EXTERNAL for its asset. So more users than assets would only wait for each other.
 export const options = {
     scenarios: {
         deposits: {
@@ -30,6 +30,6 @@ export default function () {
     const reply = post('/internal/api/v1/deposits',
         { depositId: `${accountId}-${asset}`, accountId, asset, amount: asset === 'IDR' ? CASH : SHARES });
     if (reply.status !== 201) {
-        exec.test.abort(`The deposit of ${asset} for account ${accountId} got ${reply.status}: ${reply.body || reply.error}`);
+        exec.test.abort(`A deposit of ${asset} got ${reply.status}: ${reply.body || reply.error}`);
     }
 }

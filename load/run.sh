@@ -7,6 +7,11 @@
 #
 # Every step starts from nothing: new containers from compose.yaml, a new service, and 2,000 accounts with cash and
 # shares. It plays the last commit. It needs Docker, k6, jq and Java 17, and the ports 8080, 15432 and 19092.
+#
+# The exit code is 0 when the step has passed, and 1 when it has failed.
+#
+# Two settings are for tests. SEED=5 plays the orders of an earlier step with this seed again. REPLY_LIMIT_MS=1 changes
+# the limit for the replies. Then the step writes no line, because it does not belong to the results.
 set -euo pipefail
 
 readonly HEADER='time,commit,scenario,rate,reply_p50_ms,reply_p95_ms,reply_p99_ms,failed_share,dropped_requests,'\
@@ -29,6 +34,7 @@ work=
 containers=
 service=
 player=
+reply_limit=${REPLY_LIMIT_MS:-200}
 
 compose() {
     docker compose --file "$copy/compose.yaml" "$@"
@@ -121,6 +127,17 @@ audit() {
     findings=${findings:-clean}
 }
 
+# The five conditions of section 6.4. Prints those that are broken.
+judge() {
+    jq --raw-output --argjson limit "$reply_limit" --arg audit "$findings" '
+        def unless(ok; text): if ok then empty else text end;
+        unless(.reply_p99 <= $limit; "99% of the replies need up to \(.reply_p99) ms, and the limit is \($limit) ms"),
+        unless(.failed / .sent < 0.001; "\(.failed) of \(.sent) requests have failed"),
+        unless(.dropped == 0; "k6 has dropped \(.dropped) requests, because every user was still waiting for a reply"),
+        unless(.wait_ms[2] <= 1000; "99% of the orders wait up to \(.wait_ms[2]) ms for the engine, the limit is 1000 ms"),
+        unless($audit == "clean"; "the audit finds \($audit)")' "$work/step.json"
+}
+
 write_line() {
     local line
     line=$(jq --raw-output --arg commit "$commit" --arg scenario "$scenario" --arg rate "$rate" \
@@ -129,9 +146,13 @@ write_line() {
         [(.first_ms / 1000 | todate), $commit, $scenario, $rate, (.reply_p50, .reply_p95, .reply_p99 | round2),
          (.failed / .sent * 1e6 | round / 1e6), .dropped, (.wait_ms[] | round2), .backlog, $audit, $result]
         | map(tostring) | join(",")' "$work/step.json")
+    echo "$line"
+    if [ "$reply_limit" != 200 ]; then
+        echo "No line is written, because the limit for the replies is $reply_limit ms and not 200 ms"
+        return 0
+    fi
     [ -f "$csv" ] || line=$HEADER$'\n'$line
     echo "$line" >>"$csv"
-    echo "$line"
 }
 
 play_step() {
@@ -145,9 +166,13 @@ play_step() {
     await_drained
     measure
     audit
-    result=pass
-    write_line
     jq --compact-output . "$work/step.json"
+    broken=$(judge)
+    result=${broken:+fail}
+    result=${result:-pass}
+    write_line
+    echo "$result${broken:+:$'\n'$broken}"
+    [ "$result" = pass ]
 }
 
 trap 'clean_up $?' EXIT
