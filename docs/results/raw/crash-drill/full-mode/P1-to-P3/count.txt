@@ -1,0 +1,12 @@
+Counted from the reports of the rounds. The wait is the time from the end of the traffic until nothing was pending.
+drill | rounds | green | red | ended early | confirmed orders | trades | cancels that worked | commands sent again by the sweeper | shortest wait | longest wait | first round | last round
+P1 | 10 | 10 | 0 | 0 | 17681 | 12225 | 1009 | 0 | 1366 ms (seed 7) | 3283 ms (seed 8) | 20261228-195436 | 20261228-195726
+P2 | 10 | 10 | 0 | 0 | 20261 | 14133 | 1205 | 4520 | 1875 ms (seed 10) | 4208 ms (seed 8) | 20261228-194812 | 20261228-195359
+P3 | 10 | 10 | 0 | 0 | 10453 | 6794 | 658 | 3264 | 6952 ms (seed 7) | 10085 ms (seed 5) | 20261228-194335 | 20261228-194746
+summary of the drill:
+   P3: rounds 10, red 0, seeds of the red rounds []
+   P2: rounds 10, red 0, seeds of the red rounds []
+   P1: rounds 10, red 0, seeds of the red rounds []
+failsafe-summary.xml: completed 30, errors 0, failures 0, skipped 0
+test cases in the test report of Maven: 30 rounds, 0 other tests of the class, 0 failed
+The reports, the summary of the drill and Maven agree.

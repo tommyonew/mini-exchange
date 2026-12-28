@@ -1,0 +1,12 @@
+Commit a016ba4ae6182cbfd01ae6c58fc6735733dfc04f, 2026-12-28 20:20
+
+| Patch | Protection removed | Drill | Rounds | Red rounds | Red, not counted | Ended early | Signs found | Signs expected | Time | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| X2 | ledger and match in one transaction | K4 | 1 | 1 | 0 | 0 | I5, I6, a proof line | I5, I6 | 34 s | ok |
+| X3 | the outbox | K2 | 1 | 1 | 0 | 0 | C4, C5, I9, R1, a proof line | C5 | 31 s | ok |
+| X4 | the epoch check | P4 | 5 | 5 | 0 | 0 | C4, I10, I4, I5, I6, I8, R1, a proof line, not drained | I4, I5, R1 | 319 s | ok |
+| X5 | the locked update of balances | R | 3 | 3 | 0 | 0 | I2, I5, not drained | I2, I5 | 234 s | ok |
+| X6 | the sweeper | P3 | 1 | 1 | 0 | 0 | a proof line, not drained | not drained, C4 | 92 s | ok |
+
+X3: orders of C5 that were never sent, so they are lost: 932, 936, 937
+

@@ -1,0 +1,17 @@
+GREEN  K1, seed 9
+ok   died at call 989 of K1: client order id s9-c6-128 of account 9. Open rows: [order 1120 ACCEPTED 0]
+ok   stored of them before the restart: []
+ok   of the request, stored before the restart: []
+ok   its client was told: [Unknown, order 1131], and stored with hold and command is [order 1131]
+ok   pending commands 2187 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261228-191039-K1-seed9/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1649, needed: 100
+ok   trades: 1130, needed: 50
+ok   cancels that worked: 110, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=3, stored=2104, unknown=248}
+     first command after the last start: 3156 ms
+     service: exit code 137, see target/drill/20261228-191039-K1-seed9/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261228-191039-K1-seed9/service-2.log, commands sent again by its sweeper: 0
