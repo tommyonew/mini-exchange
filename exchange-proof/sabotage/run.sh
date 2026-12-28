@@ -9,7 +9,8 @@
 # It copies the last commit to a temporary folder, works only there, and removes it at the end. The patches come from
 # this commit too. It builds without the unit tests, the integration tests and the style rules, because a patch breaks
 # some of them. It needs Docker and the ports of the drills. The exit code is 0 only when every drill has ended as
-# expected. After kill -9 the temporary folder stays, and the drill ends by itself.
+# expected. A stop, for example with Ctrl-C, keeps the rounds that were played, but judges nothing. After kill -9 the
+# temporary folder stays, and the drill ends by itself.
 set -euo pipefail
 
 # Patch, drill, rounds, signs, protection. The signs have the names of sections 6.1 and 6.2, and R1 is the replay. One
@@ -43,6 +44,7 @@ commit=$(git -C "$repository" rev-parse HEAD)
 TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd)
 export TMPDIR
 results=
+# Has a value as long as the rounds of a drill are not in the summary.
 log=
 maven=
 notes=
@@ -71,10 +73,11 @@ await_end_of_drill() {
 # Every way out says why. fail has done it already, and whoever stops the run knows it. The screen can be gone by then,
 # and so can the program that reads the output. So Maven ends first, and nothing that cannot be written ends this.
 clean_up() {
-    local code=$1 command=$2
+    local code=$1 command=$2 over
     trap '' INT TERM HUP PIPE
     set +e
     [ -z "$maven" ] || kill "$maven" 2>/dev/null
+    over=$(grep -L ', not finished$' "$copy"/exchange-proof/target/drill/*/report.txt 2>/dev/null)
     case $code:$command in
         129:* | 130:* | 143:* | *:exit*) ;;
         *)
@@ -83,11 +86,14 @@ clean_up() {
             code=1
             ;;
     esac
-    # Also when the run was stopped.
+    [ -z "$maven" ] || echo 'Ends the drill and waits until it has removed its containers' >&2
+    # In a subshell, because fail must not end this function.
+    (await_end_of_drill) || { stays=true code=1; }
+    # Bash 3.2 keeps a text that it could not write to the screen, and would put it into the summary.
+    echo >/dev/null
+    [ -z "$log" ] || keep_played_rounds "$over"
     [ -z "$notes" ] || tell $'\n'"$notes"
     [ -z "$results" ] || echo "The reports are in $results" >&2
-    [ -z "$maven" ] || echo 'Ends the drill and waits until it has removed its containers' >&2
-    await_end_of_drill
     [ -n "$stays" ] || rm -rf "$work"
     exit "$code"
 }
@@ -157,13 +163,33 @@ play() {
 
 # The reports stay readable. The logs, the client journals and the tables are packed.
 keep_results() {
-    local target=$1 module=$copy/exchange-proof/target round
+    local target=${log%/*} module=$copy/exchange-proof/target round
     mkdir -p "$module/drill" "$module/failsafe-reports"
     for round in "$module"/drill/*-seed*; do
         [ ! -f "$round/report.txt" ] || cp "$round/report.txt" "$target/${round##*/}.txt"
     done
     tar -czf "$target/everything.tar.gz" -C "$target" maven.log \
-        -C "$copy" exchange-proof/target/drill exchange-proof/target/failsafe-reports
+        -C "$copy" exchange-proof/target/drill exchange-proof/target/failsafe-reports && return
+    stays=true
+    echo "The results cannot be stored in $target. They stay in $work" >&2
+    return 1
+}
+
+# When the run ends before the drill is judged. Nobody may miss a red round then, so the summary gets the first line of
+# each report. The list names the reports that were complete when the stop came. The stop has cut off any other round,
+# whatever its report says now.
+keep_played_rounds() {
+    local over=$1 name=${log%/*} round how first
+    [ -n "$stays" ] || ! keep_results || rm "$log"
+    for round in "$copy"/exchange-proof/target/drill/*-seed*; do
+        [ -d "$round" ] || continue
+        how='was cut off by the stop'
+        if [ -z "$maven" ] || grep -qxF "$round/report.txt" <<<"$over"; then
+            how='was played before the stop'
+        fi
+        first=$(sed -n 1p "$round/report.txt" 2>/dev/null)
+        notes+="${name##*/}: ${round##*/} $how. Its report begins with: ${first:-nothing}"$'\n'
+    done
 }
 
 tell() {
@@ -172,7 +198,7 @@ tell() {
 
 # Plays the drill of one patch, with the patch or without it, and adds a row to the summary.
 sabotage() {
-    local patch=$1 without=$2 name=$1 start=$SECONDS target drill rounds expected protection
+    local patch=$1 without=$2 name=$1 start=$SECONDS drill rounds expected protection
     IFS='|' read -r _ drill rounds expected protection <<<"$(find_row "$patch")"
     copy_repository
     if $without; then
@@ -181,17 +207,19 @@ sabotage() {
         apply_patch "$patch"
     fi
     # The log is not in the copy. Whoever reads it there would keep await_end_of_drill waiting.
-    target=$results/$name log=$results/$name/maven.log
-    mkdir "$target"
+    mkdir "$results/$name"
+    : >"$results/$name/maven.log"
+    log=$results/$name/maven.log
     echo "$name: removes $protection, builds without tests and plays drill $drill, rounds: $rounds, log: $log" >&2
     play "$drill" "$rounds"
     # Before anybody reads the reports, because an error there must not cost the evidence.
-    keep_results "$target" || { stays=true; fail "The results cannot be stored in $target. They stay in $work"; }
+    keep_results || exit 1
     judge "$name" "$drill" "$rounds" "$expected"
-    rm "$log"
     name_result "$without"
     tell "| $name | $protection | $drill | $rounds | $red | $early | ${signs:-none} | ${expected//,/, }" \
         "| $((SECONDS - start)) s | $result |"
+    rm "$log"
+    log=
     problems=$(sed "/^$/d; s/^/$name: /" <<<"$problems")
     [ -z "$problems" ] || { echo "$problems" >&2; notes+=$problems$'\n'; }
 }
