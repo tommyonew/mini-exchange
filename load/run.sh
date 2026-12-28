@@ -111,9 +111,9 @@ clean_up() {
         *) [ -n "$explained" ] || { code=2; echo "ERROR: run.sh has stopped, because this failed: $command" >&2; } ;;
     esac
     [ -z "$evidence" ] || keep_evidence
-    # Docker can still create a container after the end of its command.
-    [ "$containers" != starting ] || { echo 'Waits 15 seconds for Docker' >&2; sleep 15; }
-    [ -z "$containers" ] || compose down --volumes --timeout 0 >"$work/down.log" 2>&1 \
+    [ "$containers" != starting ] || { echo 'Docker can still create a container. Waits 15 seconds' >&2; sleep 15; }
+    # As a job of its own, because Docker would stop at a second Ctrl-C.
+    [ -z "$containers" ] || { set -m; compose down --volumes --timeout 0 >"$work/down.log" 2>&1 & wait $!; } \
         || echo "The containers of mini-exchange stay: $(tail -n 2 "$work/down.log")" >&2
     [ -z "$work" ] || rm -rf "$work"
     exit "$code"
@@ -241,7 +241,7 @@ audit() {
     [ "$findings" = clean ] || head -n 40 "$work/audit.txt"
 }
 
-# Prints the text of each rule that is not true for this step.
+# Prints the text of each rule that is not true.
 find_broken() {
     jq --raw-output --arg scenario "$scenario" --arg audit "$findings" --argjson limit "$reply_limit" \
         "def rule(ok; text): if ok then empty else text end; $1" "$work/step.json"
