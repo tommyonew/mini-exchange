@@ -1,0 +1,16 @@
+X1 removes the check for processed ids (section 4.8, step 2 of TX-2). The service no longer asks whether it has
+processed a command before. Without a failure, each command comes once, so nothing changes. After a kill, Kafka and the
+relay send some commands again.
+
+diff --git a/exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java b/exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java
+index 15806f4..9ad9a27 100644
+--- a/exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java
++++ b/exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java
+@@ -68,7 +68,6 @@ public class SettleBatchService implements SettleBatchUseCase {
+     private Set<String> findKnown(List<OrderCommand> commands) {
+         Set<String> eventIds = new HashSet<>();
+         for (OrderCommand command : commands) {
+-            eventIds.add(command.eventId());
+             if (command instanceof OrderCommand.Cancel) {
+                 eventIds.add(PLACE_EVENT + command.orderId());
+             }
