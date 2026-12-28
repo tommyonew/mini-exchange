@@ -98,7 +98,6 @@ class PausedServiceTest {
                 .hasMessageContaining("not woken").hasMessageContaining("exit code 137,");
     }
 
-    /** So a drill must not end it like this, and a user who finds one that was left must know it. */
     /** The start of the script takes some time. In this time, the service still does its work. */
     @Test
     void should_still_run_when_the_drill_looks_just_before_the_pause() throws Exception {
@@ -109,6 +108,7 @@ class PausedServiceTest {
         assertThat(service.state()).startsWith("T");
     }
 
+    /** So a drill must not end it like this, and a user who finds one that was left must know it. */
     @Test
     void should_ignore_a_normal_kill_when_it_is_paused() throws Exception {
         awaitFirstLine();
