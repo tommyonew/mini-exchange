@@ -14,9 +14,9 @@
 set -euo pipefail
 
 # Patch, drill, rounds, signs, protection. The signs have the names of sections 6.1 and 6.2, and R1 is the replay. One
-# of them is enough, but every red round needs one. X1, X4 and X5 need some luck, so they have more rounds. X1 is red in
-# about half of them. X4 can only show when an engine with an old epoch is left after the pause. When all four were in
-# the middle of a batch, PostgreSQL can have ended all of them.
+# of them is enough, but every red round needs one. For X4, see judge_red_round. X1, X4 and X5 need some luck, so they
+# have more rounds. X1 is red in about half of them. X4 can only show when an engine with an old epoch is left after the
+# pause. When all four were in the middle of a batch, PostgreSQL can have ended all of them.
 readonly TABLE='
 X1|R|10|I9,not drained|the check for processed ids
 X2|K4|1|I5,I6|ledger and match in one transaction
@@ -216,8 +216,8 @@ sabotage() {
     keep_results || exit 1
     judge "$name" "$drill" "$rounds" "$expected"
     name_result "$without"
-    tell "| $name | $protection | $drill | $rounds | $red | $early | ${signs:-none} | ${expected//,/, }" \
-        "| $((SECONDS - start)) s | $result |"
+    tell "| $name | $protection | $drill | $rounds | $red | $uncounted | $early | ${signs:-none}" \
+        "| ${expected//,/, } | $((SECONDS - start)) s | $result |"
     rm "$log"
     log=
     problems=$(sed "/^$/d; s/^/$name: /" <<<"$problems")
@@ -228,9 +228,9 @@ start_summary() {
     results=$(mktemp -d "$TMPDIR/sabotage-$(date +%Y%m%d-%H%M%S)-XXXXXX")
     tell "Commit $commit, $(date '+%Y-%m-%d %H:%M')"
     tell ''
-    tell '| Patch | Protection removed | Drill | Rounds | Red rounds | Ended early | Signs found' \
+    tell '| Patch | Protection removed | Drill | Rounds | Red rounds | Red, not counted | Ended early | Signs found' \
         '| Signs expected | Time | Result |'
-    tell '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
+    tell '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |'
 }
 
 # Looks at all patches before the first long build.

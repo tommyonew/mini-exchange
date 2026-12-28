@@ -58,6 +58,14 @@ find_lost_orders() {
         <(grep -ho "$sent" "$1"/service-*.log | grep -o '[0-9]*$' | sort -u)
 }
 
+# For X4. This line of EpochProofs.java shows the missing epoch check, but it is no sign of the table. True when every
+# red line of the report is this one, and when it has found nothing but late commands.
+shows_only_late_commands() {
+    local lines late='^RED  partition [0-9]+: [^.]*\. [1-9][0-9]* commands were settled after a newer epoch had begun, '
+    late+='0 are in no log, and 0 claims gave an epoch that was there already$'
+    lines=$(sed 1d "$1" | grep '^RED  ') && ! grep -qvE "$late" <<<"$lines"
+}
+
 join_lines() {
     sed '/^$/d' | sort -u | paste -s -d , - | sed 's/,/, /g'
 }
@@ -76,6 +84,7 @@ add_problem() {
     problems+=$*$'\n'
 }
 
+# A red round of X4 with only late commands does not count, and another one must be red with a sign of the table.
 judge_red_round() {
     local round=$1 name=$2 expected=$3 found=$4 lost missing
     if [ "$name" = X3 ]; then
@@ -89,6 +98,13 @@ judge_red_round() {
     fi
     missing=$(find_missing_work "$round/report.txt")
     [ -z "$missing" ] || add_problem "The normal work is not proven in ${round##*/}: $(join_lines <<<"$missing")"
+    if [ "$name" = X4 ] && shows_only_late_commands "$round/report.txt"; then
+        uncounted=$((uncounted + 1))
+        notes+="X4: ${round##*/} is red, but does not count, because it shows only that commands were settled after"
+        notes+=$' a newer epoch had begun\n'
+        return
+    fi
+    red=$((red + 1))
     signs+=$found$'\n'
     grep -qxF "$(tr , '\n' <<<"$expected")" <<<"$found" \
         || add_problem "No expected sign in the red round ${round##*/}: $(join_lines <<<"$found")"
@@ -111,7 +127,7 @@ judge_early_end() {
     fi
 }
 
-# Counts the round. One without a report that can be read is none of the three kinds.
+# Counts the round. One without a report that can be read is of no kind.
 judge_round() {
     local round=$1 name=$2 expected=$3 report=$1/report.txt found
     if [ ! -s "$report" ]; then
@@ -129,7 +145,6 @@ judge_round() {
             judge_early_end "$round" "$name" "$expected" "$found"
             ;;
         RED*)
-            red=$((red + 1))
             judge_red_round "$round" "$name" "$expected" "$found"
             ;;
         *) add_problem "The report of ${round##*/} says neither GREEN nor RED" ;;
@@ -154,7 +169,7 @@ compare_with_maven() {
 # Reads what Maven and the drill have left in the copy.
 judge() {
     local name=$1 drill=$2 rounds=$3 expected=$4 module=$copy/exchange-proof/target round played=0
-    red=0 green=0 early=0 signs= problems=
+    red=0 green=0 early=0 uncounted=0 signs= problems=
     if [ ! -f "$module/failsafe-reports/failsafe-summary.xml" ]; then
         add_problem "The build has failed, so no drill was played: $(find_errors)"
         return
@@ -165,7 +180,8 @@ judge() {
         judge_round "$round" "$name" "$expected"
     done
     signs=$(join_lines <<<"$signs")
-    [ $((red + green)) != 0 ] || [ $early = 0 ] || add_problem 'No round has come to its end'
+    [ $((red + green + uncounted)) != 0 ] || [ $early = 0 ] || add_problem 'No round has come to its end'
+    [ $red != 0 ] || [ $uncounted = 0 ] || add_problem 'No red round has a sign of the table'
     compare_with_maven "$played" "$rounds"
 }
 
