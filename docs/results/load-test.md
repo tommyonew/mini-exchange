@@ -8,7 +8,7 @@ Nothing was tuned for these runs. This page belongs to section 6.4 of [`the spec
 
 ## What was measured
 
-A client sends an order. The exchange stores it and replies. After that, an engine matches the order with other orders. So there are two times:
+A client sends an order. The exchange stores it and replies. After that, an engine matches the order with other orders. Orders and cancels go to the engine through Kafka, a system that passes on messages. So there are two times:
 
 - **Reply:** from the request of the client to the answer.
 - **Wait:** from the moment when the service starts to store the order to the moment when the engine has matched it and starts to write the result. The time to write that result is not part of the wait.
@@ -47,9 +47,9 @@ The load generator, the service, PostgreSQL and Kafka all shared one small compu
 | Computer | Mac mini, Apple M1, 8 cores, 8 GB memory, macOS 26.6.2 |
 | Directly on the Mac | The service on OpenJDK 17.0.21.1 with at most 512 MB for its objects, and k6 2.4.0 |
 | In a virtual machine with 4 CPUs and 3 GB memory | PostgreSQL 16.16 and Kafka 3.9.2 with one broker, in Docker 29.5.2 |
-| PostgreSQL | `fsync` and `synchronous_commit` on, so each commit waits for the disk. 512 MB memory. |
+| PostgreSQL | `fsync` and `synchronous_commit` on, so each commit waits for the disk of the virtual machine. It does not wait until the data is on the SSD of the Mac for good. 512 MB memory. |
 | Engine | 4 threads, 2 symbols for each. One order or cancel in each transaction (`batch-size: 1`). |
-| Way to the engine | A timer sends new orders to Kafka 10 ms after its last turn, at most 500 at a time. |
+| Way to the engine | A timer sends new orders and cancels to Kafka 10 ms after its last turn, at most 500 at a time. |
 | Connections to the database | at most 20 |
 
 All settings are those of section 5.4 of `the specification`, without a change. The full list is in [`machine-and-settings.txt`](raw/load-test/machine-and-settings.txt).
@@ -91,7 +91,7 @@ Both runs have the same break point, so no third run was needed. All 12 steps th
 
 ## How slow a new start is
 
-The warm-up is the same in each step: 200 orders per second for 30 seconds, on a service that has just started. Its waits do not count for the result, but they show what a restart costs. There were 12 warm-ups:
+The warm-up is the same in each step: 200 orders per second for 30 seconds, on a service that has just started. Its waits do not count for the result, but they show how slow the exchange is just after a start, when the Java process, PostgreSQL and Kafka are all new. There were 12 warm-ups:
 
 | Wait in the warm-up | Lowest of 12 | Median of 12 | Highest of 12 |
 | --- | --- | --- | --- |
@@ -101,27 +101,33 @@ The warm-up is the same in each step: 200 orders per second for 30 seconds, on a
 
 After the warm-up, the same 200 orders per second had a wait p99 of 27 and 47 ms. So most orders are fast also after a new start, but the slowest ones wait much longer.
 
-The very first moment of the service is not in these numbers. Before the warm-up, it had already stored the 18,000 deposits that give the accounts their cash and shares.
+The very first moment of the service is not in these numbers. Before the warm-up, it had already stored the 18,000 deposits that give the accounts their cash and shares. The numbers are also not the full cost of a restart in real use: here there were no orders yet, and a real restart also builds the order books again from the open orders.
 
 ## What the numbers do not show
 
-- **The speed of a server.** Everything shared one small computer, and k6 took a part of it. PostgreSQL ran in a virtual machine, where disk writes are less strict than on a server.
+- **The speed of a server.** Everything shared one small computer, and k6 took a part of it. PostgreSQL ran in a virtual machine, where disk writes are less strict than on a server. So a commit takes less time here than on a server with strict disks, and this makes the speed look better than it would be there.
 - **The exact limit.** It is somewhere between 350 and 400. No rate between them was played.
 - **Why 400 fails.** The steps measured how long orders waited, not where. When the last request was sent, only 9 and 13 orders were waiting. So almost all of the long waits came earlier in the minute, but the files do not say when.
-- **How much a result can change.** There are only two runs, on one afternoon. Near the limit they differ a lot: the wait p99 at 400 was 1,377 and 3,424 ms, and at 350 it was 192 and 490 ms.
+- **How much a result can change.** There are only two runs, both within the same half hour. Near the limit they differ a lot: the wait p99 at 400 was 1,377 and 3,424 ms, and at 350 it was 192 and 490 ms.
 - **A long time.** Each rate was measured for one minute, not for hours.
 - **Other kinds of load.** The orders were spread evenly over the symbols, at a constant rate.
 - **A computer without other work.** Other projects use the same Mac. A step started only when the load of the last minute, as macOS counts it, was below 5. The highest value at a start was 4.90.
 
 ## How to repeat it
 
-You need the tools of `the plan`, section 1, a running Docker, and the free ports 8080, 15432 and 19092. A step takes about two minutes and adds one line to `raw/load.csv`.
+You need the tools of `the plan`, section 1, a running Docker, and the free ports 8080, 15432 and 19092. A step takes about two minutes.
+
+`run.sh` always plays the last commit. After a later change, the same command measures another service. To measure the service of this page, check out its commit, see [Where and when](#where-and-when).
+
+The script also adds a line to `raw/load.csv`, and there it looks like a result of this page. So play in a clone of the repository, or take the line out again.
 
 ```bash
 ./load/run.sh spread 400
 
-# the same orders as in run 1, with the seed from its file
+# similar orders as in this step of run 1, with the seed from its file
 SEED=1798523228 ./load/run.sh spread 400
 ```
+
+The **seed** is the number from which k6 makes its random orders. Two steps with the same seed are similar, but not the same: a few orders, and which orders are cancelled, depend on how fast the replies come.
 
 `raw/load-test` has one file for each step, for example [`run-1-03-spread-400.txt`](raw/load-test/run-1-03-spread-400.txt) for the third step of run 1. It has the seed, all numbers of the step, and the load of the Mac before and after it.
