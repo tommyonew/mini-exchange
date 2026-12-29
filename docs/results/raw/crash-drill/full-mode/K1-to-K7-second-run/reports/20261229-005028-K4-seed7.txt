@@ -1,0 +1,17 @@
+GREEN  K4, seed 7
+ok   died at call 99 of K4: postings [TRADE:0:79:1, TRADE:0:79:2]. Open rows: [order 282 FILLED 58, order 286 FILLED 73, order 249 PARTIALLY_FILLED 17, PLACE:286 as number 79 of partition 0, trade 0:79:1, trade 0:79:2]
+ok   stored of them before the restart: []
+ok   Kafka delivers [PLACE:286] again: the offsets are [[16021]], and the next one is 16021
+ok   of the numbers, trades and postings, stored after the restart: [PLACE:286 as number 79 of partition 0, trade 0:79:1, trade 0:79:2]
+ok   pending commands 1385 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-005028-K4-seed7/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1163, needed: 100
+ok   trades: 781, needed: 50
+ok   cancels that worked: 58, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=2, 422 INSUFFICIENT_FUNDS=116, stored=1443, unknown=296}
+     first command after the last start: 3273 ms
+     service: exit code 137, see target/drill/20261229-005028-K4-seed7/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-005028-K4-seed7/service-2.log, commands sent again by its sweeper: 0

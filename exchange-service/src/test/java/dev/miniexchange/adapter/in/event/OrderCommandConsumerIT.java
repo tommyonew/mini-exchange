@@ -16,19 +16,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.invocation.InvocationOnMock;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 /** The way of a command from Kafka into the engine, section 5.3. The engine fails at the last statement of TX-2. */
 @ExtendWith(OutputCaptureExtension.class)
 class OrderCommandConsumerIT extends ConsumerIntegrationTest {
-
-    @Autowired
-    private TestRestTemplate http;
 
     @Test
     void should_process_command_when_it_arrives() {

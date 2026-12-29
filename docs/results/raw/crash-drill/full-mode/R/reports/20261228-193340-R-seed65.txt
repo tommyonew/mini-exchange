@@ -1,0 +1,15 @@
+GREEN  R, seed 65
+ok   174 commands were sent and had no effect before the restart. Kafka delivers them again, except []
+ok   killed 1012 ms after the traffic had begun, chosen by the seed were 1003 ms: 8 requests were under way, got no reply and were answered later, and 169 orders waited for the engine, by partition {0=52, 1=31, 2=44, 3=42}
+ok   pending commands 1257 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261228-193340-R-seed65/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1029, needed: 100
+ok   trades: 670, needed: 50
+ok   cancels that worked: 60, needed: 5
+     replies: {422 INSUFFICIENT_FUNDS=109, stored=1279, unknown=280}
+     first command after the last start: 3192 ms
+     service: exit code 137, see target/drill/20261228-193340-R-seed65/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261228-193340-R-seed65/service-2.log, commands sent again by its sweeper: 0

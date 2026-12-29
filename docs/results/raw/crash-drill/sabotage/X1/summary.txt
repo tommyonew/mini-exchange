@@ -1,0 +1,5 @@
+Commit a016ba4ae6182cbfd01ae6c58fc6735733dfc04f, 2026-12-28 20:08
+
+| Patch | Protection removed | Drill | Rounds | Red rounds | Red, not counted | Ended early | Signs found | Signs expected | Time | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| X1 | the check for processed ids | R | 10 | 9 | 0 | 0 | not drained | I9, not drained | 691 s | ok |

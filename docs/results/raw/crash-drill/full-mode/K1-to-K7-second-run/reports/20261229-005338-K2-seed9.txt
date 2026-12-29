@@ -1,0 +1,17 @@
+GREEN  K2, seed 9
+ok   died at call 824 of K2: client order id s9-c0-107 of account 4. Open rows: []
+ok   crash at K2 after 824 new orders, stored are 826
+ok   died: client order id s9-c0-107 of account 4. Stored with hold and command before the restart: [order 996]
+ok   its client was told: [Unknown, order 996], and stored with hold and command is [order 996]
+ok   pending commands 1676 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-005338-K2-seed9/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1328, needed: 100
+ok   trades: 877, needed: 50
+ok   cancels that worked: 96, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=2, 422 INSUFFICIENT_FUNDS=187, stored=1693, unknown=248}
+     first command after the last start: 3238 ms
+     service: exit code 137, see target/drill/20261229-005338-K2-seed9/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-005338-K2-seed9/service-2.log, commands sent again by its sweeper: 0

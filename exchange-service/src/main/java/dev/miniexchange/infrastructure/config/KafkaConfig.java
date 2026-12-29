@@ -3,11 +3,15 @@ package dev.miniexchange.infrastructure.config;
 import java.time.Duration;
 import java.util.Map;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ProducerListener;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.FixedBackOff;
 
@@ -43,5 +47,22 @@ public class KafkaConfig {
         DefaultErrorHandler handler = new RedeliveringErrorHandler(orderCommandBackOff);
         handler.setClassifications(Map.of(), true);
         return handler;
+    }
+
+    /** Spring Boot gives this bean to the listener, so it also hears when a consumer has joined the group. */
+    @Bean
+    ConsumerRestarter orderConsumerRestarter(KafkaListenerEndpointRegistry listeners, TaskScheduler scheduler) {
+        return new ConsumerRestarter(listeners, scheduler);
+    }
+
+    @Bean
+    ConsumerEndGuard orderConsumerEndGuard(KafkaListenerEndpointRegistry listeners) {
+        return new ConsumerEndGuard(listeners);
+    }
+
+    /** While the consumers are away, new orders get 201 and wait. Nothing else would show it. */
+    @Bean
+    HealthIndicator orderConsumersHealthIndicator(ConsumerRestarter consumers) {
+        return () -> (consumers.areAway() ? Health.down() : Health.up()).build();
     }
 }

@@ -1,0 +1,17 @@
+GREEN  K6, seed 8
+ok   died at call 364 of K6: partition 1 after [PLACE:324]. Open rows: []
+ok   stored before the restart: [PLACE:324 as number 89 of partition 1]
+ok   Kafka delivers [PLACE:324] again: the offsets are [[19447]], and the next one is 19447
+ok   duplicates after the restart: 1.0
+ok   pending commands 1511 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261228-191007-K6-seed8/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1205, needed: 100
+ok   trades: 812, needed: 50
+ok   cancels that worked: 69, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=4, 422 INSUFFICIENT_FUNDS=135, stored=1523, unknown=296}
+     first command after the last start: 3248 ms
+     service: exit code 137, see target/drill/20261228-191007-K6-seed8/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261228-191007-K6-seed8/service-2.log, commands sent again by its sweeper: 0

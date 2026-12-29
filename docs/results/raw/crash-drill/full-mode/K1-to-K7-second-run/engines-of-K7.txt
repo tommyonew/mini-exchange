@@ -1,0 +1,52 @@
+From service-2.log of the ten rounds of K7: which partitions had built their order books when the service died.
+Each partition has its own thread. The line of the crash is written just before the service ends, so another thread can
+still write a line after it. A partition without a line was not ready, as far as the log shows.
+
+Seed 1, died at call 3
+2026-12-29T00:40:29.534+07:00 Crash at K7: partition 0 with 15 live orders
+2026-12-29T00:40:29.535+07:00 Partition 3 has a new engine in epoch 2: 13 live orders, 20 ms
+2026-12-29T00:40:29.535+07:00 Partition 2 has a new engine in epoch 2: 19 live orders, 18 ms
+
+Seed 2, died at call 1
+2026-12-29T00:42:15.753+07:00 Crash at K7: partition 0 with 11 live orders
+
+Seed 3, died at call 4
+2026-12-29T00:44:08.973+07:00 Partition 1 has a new engine in epoch 2: 14 live orders, 13 ms
+2026-12-29T00:44:08.974+07:00 Partition 0 has a new engine in epoch 2: 11 live orders, 14 ms
+2026-12-29T00:44:08.976+07:00 Crash at K7: partition 2 with 10 live orders
+
+Seed 4, died at call 2
+2026-12-29T00:45:58.188+07:00 Partition 2 has a new engine in epoch 2: 9 live orders, 13 ms
+2026-12-29T00:45:58.194+07:00 Crash at K7: partition 1 with 10 live orders
+
+Seed 5, died at call 1
+2026-12-29T00:47:44.658+07:00 Crash at K7: partition 1 with 11 live orders
+
+Seed 6, died at call 3
+2026-12-29T00:49:35.432+07:00 Partition 3 has a new engine in epoch 2: 12 live orders, 13 ms
+2026-12-29T00:49:35.433+07:00 Partition 0 has a new engine in epoch 2: 15 live orders, 14 ms
+2026-12-29T00:49:35.433+07:00 Crash at K7: partition 1 with 11 live orders
+
+Seed 7, died at call 2
+2026-12-29T00:51:22.368+07:00 Crash at K7: partition 0 with 11 live orders
+2026-12-29T00:51:22.369+07:00 Partition 1 has a new engine in epoch 2: 19 live orders, 16 ms
+2026-12-29T00:51:22.370+07:00 Partition 2 has a new engine in epoch 2: 20 live orders, 18 ms
+2026-12-29T00:51:22.370+07:00 Partition 3 has a new engine in epoch 2: 21 live orders, 17 ms
+
+Seed 8, died at call 4
+2026-12-29T00:53:15.449+07:00 Partition 3 has a new engine in epoch 2: 17 live orders, 26 ms
+2026-12-29T00:53:15.449+07:00 Partition 0 has a new engine in epoch 2: 10 live orders, 26 ms
+2026-12-29T00:53:15.449+07:00 Partition 1 has a new engine in epoch 2: 6 live orders, 26 ms
+2026-12-29T00:53:15.456+07:00 Crash at K7: partition 2 with 10 live orders
+
+Seed 9, died at call 3
+2026-12-29T00:55:05.886+07:00 Partition 0 has a new engine in epoch 2: 19 live orders, 14 ms
+2026-12-29T00:55:05.886+07:00 Partition 3 has a new engine in epoch 2: 20 live orders, 14 ms
+2026-12-29T00:55:05.886+07:00 Partition 2 has a new engine in epoch 2: 18 live orders, 14 ms
+2026-12-29T00:55:05.889+07:00 Crash at K7: partition 1 with 12 live orders
+
+Seed 10, died at call 1
+2026-12-29T00:56:52.454+07:00 Partition 3 has a new engine in epoch 2: 15 live orders, 13 ms
+2026-12-29T00:56:52.455+07:00 Partition 2 has a new engine in epoch 2: 17 live orders, 14 ms
+2026-12-29T00:56:52.455+07:00 Partition 1 has a new engine in epoch 2: 11 live orders, 14 ms
+2026-12-29T00:56:52.455+07:00 Crash at K7: partition 0 with 23 live orders

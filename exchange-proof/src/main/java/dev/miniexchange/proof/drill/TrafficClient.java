@@ -50,7 +50,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * Sends orders and cancels, and writes every request and every reply to the journal, section 6.2. The address is asked
  * before each request, because a drill can move the traffic to a second service. The time limit covers the connection
- * and the whole reply. The pause is the time before a request is sent again.
+ * and the whole reply. The pause is the time before a request is sent again, and between two looks of a held client.
  */
 @RequiredArgsConstructor
 public final class TrafficClient implements AutoCloseable {
@@ -74,6 +74,7 @@ public final class TrafficClient implements AutoCloseable {
     private final ClientJournal journal;
     private final Duration timeLimit;
     private final Duration pause;
+    private volatile boolean held;
 
     /** Each generator gets its own thread. The traffic goes on until close. */
     public void start(List<OrderGenerator> clients) {
@@ -81,6 +82,11 @@ public final class TrafficClient implements AutoCloseable {
             sendAll(steps);
             return steps;
         })));
+    }
+
+    /** While the clients are held, they send nothing new. A request without an answer is still repeated. */
+    void hold(boolean held) {
+        this.held = held;
     }
 
     /**
@@ -96,16 +102,23 @@ public final class TrafficClient implements AutoCloseable {
         }
     }
 
-    /** An order that was refused has no id, so its cancel is left out. */
     private void sendAll(OrderGenerator steps) throws InterruptedException {
         Map<PlaceOrderRequest, Long> orderIds = new HashMap<>();
         while (ended.getCount() > 0) {
-            Step step = steps.next();
-            if (!step.cancel() && send(new Place(step.order())) instanceof Stored stored) {
-                orderIds.put(step.order(), stored.order().orderId());
-            } else if (step.cancel() && orderIds.containsKey(step.order())) {
-                send(new Cancel(step.order(), orderIds.get(step.order())));
+            if (held) {
+                ended.await(pause.toMillis(), TimeUnit.MILLISECONDS);
+            } else {
+                sendNext(steps.next(), orderIds);
             }
+        }
+    }
+
+    /** An order that was refused has no id, so its cancel is left out. */
+    private void sendNext(Step step, Map<PlaceOrderRequest, Long> orderIds) throws InterruptedException {
+        if (!step.cancel() && send(new Place(step.order())) instanceof Stored stored) {
+            orderIds.put(step.order(), stored.order().orderId());
+        } else if (step.cancel() && orderIds.containsKey(step.order())) {
+            send(new Cancel(step.order(), orderIds.get(step.order())));
         }
     }
 

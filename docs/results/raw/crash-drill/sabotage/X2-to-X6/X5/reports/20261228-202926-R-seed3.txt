@@ -1,0 +1,16 @@
+RED  R, seed 3
+ok   606 commands were sent and had no effect before the restart. Kafka delivers them again, except []
+ok   killed 2670 ms after the traffic had begun, chosen by the seed were 2660 ms: 8 requests were under way, got no reply and were answered later, and 546 orders waited for the engine, by partition {0=135, 1=154, 2=108, 3=149}
+RED  pending commands 60085 ms after the traffic: 322
+ok   last service: it runs, see target/drill/20261228-202926-R-seed3/service-2.log
+RED  audit: [AuditFinding[queryId=I2, detail=8 IDR], AuditFinding[queryId=I2, detail=2 ZETA], AuditFinding[queryId=I2, detail=5 IDR], AuditFinding[queryId=I2, detail=6 IDR], AuditFinding[queryId=I2, detail=1 IDR], AuditFinding[queryId=I2, detail=6 ZETA], AuditFinding[queryId=I2, detail=3 ALFA], AuditFinding[queryId=I2, detail=5 EPSI], AuditFinding[queryId=I2, detail=13 IDR], AuditFinding[queryId=I2, detail=12 IDR], AuditFinding[queryId=I2, detail=20 GAMA], AuditFinding[queryId=I2, detail=11 IDR], AuditFinding[queryId=I2, detail=17 IDR], AuditFinding[queryId=I2, detail=3 IDR], AuditFinding[queryId=I2, detail=11 BETA], AuditFinding[queryId=I2, detail=15 KAPA], AuditFinding[queryId=I2, detail=6 DELT], AuditFinding[queryId=I2, detail=7 IDR], AuditFinding[queryId=I2, detail=14 IDR], AuditFinding[queryId=I2, detail=15 IDR], AuditFinding[queryId=I2, detail=18 DELT], AuditFinding[queryId=I2, detail=18 IDR], AuditFinding[queryId=I2, detail=19 IDR], AuditFinding[queryId=I2, detail=9 IDR], AuditFinding[queryId=I2, detail=20 IDR], AuditFinding[queryId=I2, detail=16 IDR], AuditFinding[queryId=I2, detail=10 IDR], AuditFinding[queryId=I2, detail=9 GAMA], AuditFinding[queryId=I2, detail=4 IDR], AuditFinding[queryId=I5, detail=8 IDR], AuditFinding[queryId=I5, detail=2 ZETA], AuditFinding[queryId=I5, detail=5 IDR], AuditFinding[queryId=I5, detail=6 IDR], AuditFinding[queryId=I5, detail=1 IDR], AuditFinding[queryId=I5, detail=6 ZETA], AuditFinding[queryId=I5, detail=5 EPSI], AuditFinding[queryId=I5, detail=13 IDR], AuditFinding[queryId=I5, detail=12 IDR], AuditFinding[queryId=I5, detail=20 GAMA], AuditFinding[queryId=I5, detail=11 IDR], AuditFinding[queryId=I5, detail=17 IDR], AuditFinding[queryId=I5, detail=3 IDR], AuditFinding[queryId=I5, detail=11 BETA], AuditFinding[queryId=I5, detail=15 KAPA], AuditFinding[queryId=I5, detail=6 DELT], AuditFinding[queryId=I5, detail=14 IDR], AuditFinding[queryId=I5, detail=15 IDR], AuditFinding[queryId=I5, detail=18 DELT], AuditFinding[queryId=I5, detail=18 IDR], AuditFinding[queryId=I5, detail=19 IDR], AuditFinding[queryId=I5, detail=9 IDR], AuditFinding[queryId=I5, detail=20 IDR], AuditFinding[queryId=I5, detail=16 IDR], AuditFinding[queryId=I5, detail=10 IDR], AuditFinding[queryId=I5, detail=9 GAMA], AuditFinding[queryId=I5, detail=4 IDR]]
+     left out: C4 and C5, 322 commands are pending
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1440, needed: 100
+ok   trades: 769, needed: 50
+ok   cancels that worked: 72, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=3, 422 INSUFFICIENT_FUNDS=225, stored=1808, unknown=320}
+     first command after the last start: 3571 ms
+     service: exit code 137, see target/drill/20261228-202926-R-seed3/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261228-202926-R-seed3/service-2.log, commands sent again by its sweeper: 1871

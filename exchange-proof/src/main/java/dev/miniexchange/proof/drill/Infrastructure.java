@@ -29,8 +29,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
  * PostgreSQL and Kafka from compose.yaml, section 6.3. Containers that exist already are used and stay, but a round
- * deletes the data in them. One that is stopped is started, and it runs afterwards. The others are created, and removed
- * at the end.
+ * deletes the data in them and can kill them. One that is stopped is started, and it runs afterwards. The others are
+ * created, and removed at the end.
  */
 @Slf4j
 public final class Infrastructure implements AutoCloseable {
@@ -38,6 +38,10 @@ public final class Infrastructure implements AutoCloseable {
     /** The first start downloads about 390 MB. Ten minutes are enough from 6 Mbit/s on. */
     private static final Duration COMMAND_LIMIT = Duration.ofMinutes(10);
     private static final String TOPIC = "order-command";
+    private static final String KAFKA = "kafka";
+
+    /** KAFKA_LOG_DIRS in compose.yaml. */
+    private static final String KAFKA_DATA = "/var/lib/kafka/data";
 
     /** Kafka reads -1 as the end. */
     private static final long END_OF_THE_PARTITION = -1;
@@ -83,7 +87,7 @@ public final class Infrastructure implements AutoCloseable {
         String mark = MARK.formatted(ProcessHandle.current().pid(), UUID.randomUUID());
         List<String> existing = compose(COMMAND_LIMIT, "ps", "--services", "--all").lines().toList();
         List<String> command = new ArrayList<>(List.of("sh", "-c", REMOVE_AT_THE_END, file.toString(), mark));
-        Stream.of("postgres", "kafka").filter(service -> !existing.contains(service)).forEach(command::add);
+        Stream.of("postgres", KAFKA).filter(service -> !existing.contains(service)).forEach(command::add);
         remover = new ProcessBuilder(command).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start();
         try {
             compose(startLimit, "--profile", mark, "up", "--detach", "--wait");
@@ -147,6 +151,33 @@ public final class Infrastructure implements AutoCloseable {
         }
     }
 
+    /** A kill -9 of postgres or kafka. The container stays with its data. Returns how it has ended. */
+    public String kill(String service) throws IOException, InterruptedException {
+        compose(COMMAND_LIMIT, "kill", "--signal", "SIGKILL", service);
+        return compose(COMMAND_LIMIT, "ps", "--all", "--format", "{{.State}}, exit code {{.ExitCode}}", service);
+    }
+
+    /** Starts the same container again, with the data that it has. Returns when it is healthy. */
+    public void start(String service) throws IOException, InterruptedException {
+        compose(COMMAND_LIMIT, "up", "--detach", "--wait", "--no-recreate", service);
+    }
+
+    /**
+     * Kafka starts again without messages, topics and groups. It keeps its container and its volume, because they can
+     * be from somebody else. A second container deletes what is in the volume.
+     */
+    public void loseKafkaData() throws IOException, InterruptedException {
+        kill(KAFKA);
+        try {
+            String container = compose(COMMAND_LIMIT, "ps", "--all", "--quiet", KAFKA);
+            String image = compose(COMMAND_LIMIT, "ps", "--all", "--format", "{{.Image}}", KAFKA);
+            run(COMMAND_LIMIT, List.of("docker", "run", "--rm", "--volumes-from", container, "--entrypoint", "find",
+                    image, KAFKA_DATA, "-mindepth", "1", "-delete"));
+        } finally {
+            start(KAFKA);
+        }
+    }
+
     /** All tables as SQL, the evidence of a red round. */
     String dumpTables() throws IOException, InterruptedException {
         // This waits for a container that is paused. Docker would refuse the command there.
@@ -166,6 +197,10 @@ public final class Infrastructure implements AutoCloseable {
     private String compose(Duration limit, String... arguments) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of("docker", "compose", "--file", file.toString()));
         command.addAll(List.of(arguments));
+        return run(limit, command);
+    }
+
+    private static String run(Duration limit, List<String> command) throws IOException, InterruptedException {
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         CompletableFuture<String> output = CompletableFuture.supplyAsync(
                 () -> process.inputReader().lines().collect(Collectors.joining(System.lineSeparator())));

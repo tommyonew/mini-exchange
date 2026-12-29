@@ -2,7 +2,6 @@ package dev.miniexchange.proof.drill;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.miniexchange.api.DepositRequest;
 import dev.miniexchange.api.OrderResponse;
 import dev.miniexchange.api.OrderSide;
 import dev.miniexchange.api.PlaceOrderRequest;
@@ -15,8 +14,6 @@ import dev.miniexchange.proof.drill.CrashAspect.Point;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Random;
-import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -30,13 +27,8 @@ class CrashPointDrill extends DrillSetup {
 
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
-    /**
-     * At K1, nobody knows yet whether the account can pay. If it cannot, the repeat after the restart is refused, and
-     * the round proves nothing. With this money, no order is refused.
-     */
-    private static final List<DepositRequest> MUCH_MORE = OrderGenerator.deposits().stream()
-            .map(usual -> new DepositRequest("more-" + usual.depositId(), usual.accountId(), usual.asset(),
-                    1_000_000_000_000L)).toList();
+    /** The golden ratio minus 1. The fractions of its multiples spread evenly from 0 to 1, for any number of rounds. */
+    private static final double STEP = 0.618034;
 
     private static final PlaceOrderRequest ORDER =
             new PlaceOrderRequest(3L, "s1-c2-100", "ALFA", OrderSide.BUY, 9100L, 100L);
@@ -44,30 +36,33 @@ class CrashPointDrill extends DrillSetup {
     private static final Stored STORED = new Stored(new OrderResponse(950, 3, "s1-c2-100", "ALFA", OrderSide.BUY, 9100,
             100, 0, "ACCEPTED", Instant.parse("2026-12-25T03:00:00Z"), null));
 
-    /** One round for each point, or ten with -Ddrill.mode=full. The seeds are the numbers of the rounds. */
+    /** One round for each point, or ten in the full mode. */
     static Stream<Arguments> rounds() {
-        return LongStream.rangeClosed(1, "full".equals(System.getProperty("drill.mode")) ? 10 : 1).boxed()
-                .flatMap(seed -> Stream.of(Point.values()).map(point -> Arguments.of(point, seed)));
+        return DrillMode.seeds(1, 10).flatMap(seed ->
+                Stream.of(Point.values()).map(point -> Arguments.of(point, seed)));
     }
 
     /**
      * The traffic has run for 1.5 to 3.5 seconds then. One second normally has 270 new orders and 35 runs of the relay.
      * The engine settles 150 batches in it, and 50 of them have a trade. After a restart it builds four books.
+     *
+     * <p>The rounds of a point must die far apart. The random numbers of neighbouring seeds often lie close together.
      */
-    private static int callsUntilTheCrash(Point point, Random random) {
+    static int callsUntilTheCrash(Point point, long seed) {
+        double share = seed * STEP % 1;
         return switch (point) {
-            case K1, K2 -> 600 + random.nextInt(400);
-            case K3 -> 50 + random.nextInt(50);
-            case K4 -> 75 + random.nextInt(75);
-            case K5, K6 -> 250 + random.nextInt(250);
-            case K7 -> 1 + random.nextInt(4);
+            case K1, K2 -> 600 + (int) (400 * share);
+            case K3 -> 50 + (int) (50 * share);
+            case K4 -> 75 + (int) (75 * share);
+            case K5, K6 -> 250 + (int) (250 * share);
+            case K7 -> 1 + (int) (4 * share);
         };
     }
 
     @ParameterizedTest(name = "{0}, seed {1}")
     @MethodSource("rounds")
     void should_lose_nothing_when_service_dies_at_the_point(Point point, long seed) throws Exception {
-        int calls = callsUntilTheCrash(point, new Random(seed));
+        int calls = callsUntilTheCrash(point, seed);
         DrillRound played = play(point.name(), seed, round -> {
             CrashProofs proofs = new CrashProofs(round, jdbc, point, runUntilTheCrash(round, point, calls));
             proofs.beforeTheRestart(calls);
@@ -80,7 +75,10 @@ class CrashPointDrill extends DrillSetup {
         assertThat(played.folder().resolve("report.txt")).content().startsWith("GREEN").contains("exit code 137");
     }
 
-    /** Steps 2 to 4. For K7, a first service must leave live orders behind, and the clients go on. */
+    /**
+     * Steps 2 to 4. At K1, nobody knows yet whether the account can pay. If it cannot, the repeat after the restart is
+     * refused, and the round proves nothing. For K7, a first service must leave live orders behind.
+     */
     private static String runUntilTheCrash(DrillRound round, Point point, int calls) throws Exception {
         if (point == Point.K7) {
             ServiceProcess first = round.startService();

@@ -1,0 +1,17 @@
+GREEN  K5, seed 10
+ok   died at call 363 of K5: partition 0 at 96. Open rows: [order 411 OPEN 0, PLACE:411 as number 96 of partition 0, partition 0 at 96 in epoch 1]
+ok   stored of them before the restart: []
+ok   Kafka delivers [PLACE:411] again: the offsets are [[24357]], and the next one is 24357
+ok   of the numbers, trades and postings, stored after the restart: [PLACE:411 as number 96 of partition 0]
+ok   pending commands 1406 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261228-191337-K5-seed10/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1203, needed: 100
+ok   trades: 804, needed: 50
+ok   cancels that worked: 79, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=3, 422 INSUFFICIENT_FUNDS=153, stored=1522, unknown=304}
+     first command after the last start: 3477 ms
+     service: exit code 137, see target/drill/20261228-191337-K5-seed10/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261228-191337-K5-seed10/service-2.log, commands sent again by its sweeper: 0

@@ -1,6 +1,12 @@
 package dev.miniexchange.proof.drill;
 
+import dev.miniexchange.api.DepositRequest;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.TestInstance;
@@ -8,8 +14,14 @@ import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** The containers for the rounds of one class, and the frame of a round. A drill adds its failure and its proofs. */
+@Slf4j
 @TestInstance(Lifecycle.PER_CLASS)
 abstract class DrillSetup {
+
+    /** With this money and these shares, no order of a round is refused. */
+    static final List<DepositRequest> MUCH_MORE = OrderGenerator.deposits().stream()
+            .map(usual -> new DepositRequest("more-" + usual.depositId(), usual.accountId(), usual.asset(),
+                    1_000_000_000_000L)).toList();
 
     /** Steps 2 to 5 of section 6.3. */
     interface Steps {
@@ -17,6 +29,7 @@ abstract class DrillSetup {
         void play(DrillRound round) throws Exception;
     }
 
+    final DrillSummary summary = new DrillSummary();
     private final Path reports;
     Infrastructure infrastructure;
     JdbcTemplate jdbc;
@@ -39,7 +52,12 @@ abstract class DrillSetup {
     @AfterAll
     final void stopInfrastructure() throws Exception {
         if (infrastructure != null) {
-            infrastructure.close();
+            try {
+                summary.lines().forEach(log::info);
+                summary.write(reports);
+            } finally {
+                infrastructure.close();
+            }
         }
     }
 
@@ -48,6 +66,8 @@ abstract class DrillSetup {
         DrillRound round = new DrillRound(reports, drill, seed, infrastructure);
         try (round) {
             playAll(steps, round);
+        } finally {
+            summary.add(drill, seed, round.isGreen());
         }
         return round;
     }
@@ -58,8 +78,22 @@ abstract class DrillSetup {
             steps.play(round);
             round.check();
         } catch (Throwable reason) {
-            round.endedEarly(reason);
-            throw reason;
+            // An error in the last checks comes along as suppressed, and does not replace the reason.
+            try (AutoCloseable lastChecks = () -> round.endedEarly(reason)) {
+                throw reason;
+            }
+        }
+    }
+
+    final long count(String sql) {
+        return jdbc.queryForObject(sql, Long.class);
+    }
+
+    final String lastReport(String drill) throws IOException {
+        try (Stream<Path> rounds = Files.list(reports)) {
+            Path last = rounds.filter(round -> round.toString().contains("-" + drill + "-")).sorted()
+                    .reduce((earlier, later) -> later).orElseThrow();
+            return Files.readString(last.resolve("report.txt"));
         }
     }
 }

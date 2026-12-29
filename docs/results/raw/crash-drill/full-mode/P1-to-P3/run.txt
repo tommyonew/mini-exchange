@@ -1,0 +1,6 @@
+start: 2026-12-28 19:43:28, load  4.14 6.31 6.38 , free 21Gi
+commit a016ba4ae6182cbfd01ae6c58fc6735733dfc04f, changed files: 0
+command: ./mvnw --batch-mode -pl exchange-proof -am verify -Pdrill -Ddrill.mode=full -Dit.test=InfrastructureDrill -Dfailsafe.failIfNoSpecifiedTests=false -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
+end: 2026-12-28 19:57:46, load  5.38 4.82 5.32 , free 20Gi
+exit code of Maven: 0
+left on the ports: 0
