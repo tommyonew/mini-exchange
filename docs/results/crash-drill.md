@@ -4,7 +4,7 @@
 
 **The answer.** No, not in any of 280 rounds. In each round, the service, PostgreSQL or Kafka was killed, was paused or lost its data while orders were flowing. After that, every check was clean. The drill can also fail: a script removed six protections, one at a time, and each time the drill turned red.
 
-This page belongs to section 6.3 of [`the specification`](../../the specification). All results come from the files in [`raw/crash-drill`](raw/crash-drill).
+This page belongs to section 6.3 of the specification, which is not part of this repository. All results come from the files in [`raw/crash-drill`](raw/crash-drill).
 
 ## What one round does
 
@@ -29,9 +29,9 @@ Two words need an explanation:
 | What | Value |
 | --- | --- |
 | Date | 2026-12-28. The second run of K1 to K7, X2 and X3 was on 2026-12-29. |
-| Commit | `a016ba4ae6182cbfd01ae6c58fc6735733dfc04f` for the runs of the first day, `55c0cab38bfb6591933a83fcbe76df9e662ce6bf` for the second run. Between the two, only the choice of the calls, its test and the documents have changed. The service is the same. |
+| Commit | `d241faa3513ffbd5d36d15007e78e1ddd0b182a0` for the runs of the first day, `7ce1775243186dbe33ea73029835f01528eaf436` for the second run. The files in `raw` name them `a016ba4` and `55c0cab`, because the runs were made in my private working copy. This repository has the same code. Only the working documents and one test that reads them are left out. Between the two, only the choice of the calls, its test and the documents have changed. The service is the same. |
 | Computer | Mac mini, Apple M1, 8 cores, 8 GB memory, macOS 26.6.2 |
-| Virtual machine for Docker | Colima 0.10.3 with 4 CPUs and 3 GB memory. That is less than `the plan` asks for, because this Mac is too small for more. |
+| Virtual machine for Docker | Colima 0.10.3 with 4 CPUs and 3 GB memory. That is less than planned, because this Mac is too small for more. |
 | Java | OpenJDK 17.0.21.1. The service and the drill run directly on the Mac. |
 | PostgreSQL | 16.16 in Docker, with `fsync` and `synchronous_commit` on |
 | Kafka | 3.9.2 in Docker, one broker |
@@ -121,12 +121,12 @@ Source: [`X1/summary.txt`](raw/crash-drill/sabotage/X1/summary.txt), [`X2-to-X6/
 
 - **X1 needs luck.** Here, 9 of 10 rounds were red. Do not expect that each time: in earlier runs, clearly fewer rounds were red. Those runs are not stored here. The missing check does harm only when a command comes twice, and that needs a kill at the right moment. So the script plays ten rounds, and one red round is enough.
 - **X4** needs some luck too, so it has five rounds. It can turn red only when an old engine is left after the pause.
-- **X5** has three rounds, to be safe. It also turns red without a kill, because two transactions at the same time are enough. That is a note of slice S28 in `the plan`. No run of it is stored here.
+- **X5** has three rounds, to be safe. It also turns red without a kill, because two transactions at the same time are enough. This was seen while the patches were written. No run of it is stored here.
 - **X3** counts only when an order was never sent to Kafka. The other signs of X3 come even without a crash. Three orders were lost in this way in the first run, and two in the second one.
 
 ## How to repeat it
 
-You need the tools of `the plan`, section 1, a running Docker, and the free ports 8080, 8081, 15432 and 19092.
+You need Java 17, a running Docker, and the free ports 8080, 8081, 15432 and 19092.
 
 ```bash
 # everything in one command, more than one hour. It also runs all other tests.

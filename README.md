@@ -2,7 +2,12 @@
 
 A small stock exchange backend in Java 17 and Spring Boot 3. It takes limit orders over HTTP, matches buyers with sellers, and moves cash and shares in a double-entry ledger. Its goal is to never lose an order and never process one twice.
 
-This is a work in progress. The crash drills cover seven exact points so far. The full crash run and the load tests are not finished, so there are no published results yet.
+**Results so far**
+
+- **[Crash drill](docs/results/crash-drill.md):** in 280 rounds, the service, PostgreSQL or Kafka was killed, was paused or lost its data while orders were flowing. No order was lost or doubled, and no balance was wrong. The drill can also fail: with one of six protections removed on purpose, it turned red each time.
+- **[Load test](docs/results/load-test.md):** on one Mac mini that also ran the load generator, the database and Kafka, 350 new orders per second passed in both runs, and 400 failed in both, because some orders waited too long for the engine. The page shows why.
+
+This is a work in progress. The next step is to raise that limit.
 
 ## How it works
 
@@ -11,6 +16,7 @@ This is a work in progress. The crash drills cover seven exact points so far. Th
 3. The matching engine fills orders by best price, then by arrival. The trades, the ledger entries and the ids of the processed commands are saved in one transaction. A command that arrives twice is counted and skipped.
 4. After any error, the engine drops its order book and builds it again from the database. The failed batch comes again every second until it succeeds.
 5. A sweeper sends commands again that have waited too long.
+6. When Kafka shuts out a consumer, the service starts its consumers again by itself. The health check says `DOWN` until all four are back.
 
 Every movement in the ledger adds up to zero, and the database refuses one that does not.
 
@@ -33,17 +39,16 @@ Every movement in the ledger adds up to zero, and the database refuses one that 
 - A client journal, which keeps every request and reply. Seven checks compare what the clients were told with what is stored.
 - A replay, which gives all processed commands to a new matching engine and compares the trades and the orders with the database
 - A test with 2,000 random orders over HTTP, followed by the audit, the journal checks and the replay
-- A crash drill, which runs the service as its own process. Eight clients send orders while the service dies at one of seven exact points, for example in the middle of a trade. After a restart, the audit, the journal checks and the replay look for anything that was lost or doubled.
+- A crash drill, which runs the service as its own process while eight clients send orders. It kills the service at seven exact points, for example in the middle of a trade, and at random moments. It also kills PostgreSQL and Kafka, deletes the data of Kafka, and pauses an engine that wakes up after a second one has taken over. Then the audit, the journal checks and the replay look for anything that was lost or doubled.
+- Six patches that each remove one protection. The drill must then turn red, otherwise it proves nothing.
+- A load test with k6, which ends each step with the audit
 
 The tests use a real PostgreSQL and a real Kafka in containers. They force errors at many points and check what is stored afterwards.
 
 **Still in progress:**
 
-- Crash drills that kill the service at random moments, kill PostgreSQL and Kafka during traffic, and pause an engine that wakes up late
-- Drills with one protection removed on purpose. They must fail, otherwise the drills prove nothing.
-- Load tests
-
-**Known problem:** when Kafka stands still for more than 10 seconds, it can shut out a consumer of the service. The service then accepts orders but does not match them until it is started again, and the health check still says `UP`. The orders are stored and go on after the restart. A fix is in progress.
+- The change that should raise the limit of 350 orders per second, with the numbers before and after it
+- Load tests with one busy symbol and with a short burst of orders
 
 **Limits:** there is no login, so the service listens only on `127.0.0.1`. There are no market orders and no fees. PostgreSQL and Kafka run as one server each, without a copy. All symbols, accounts and prices are invented.
 
@@ -54,10 +59,12 @@ You need Java 17 and Docker.
 ```bash
 ./mvnw test      # unit tests and structure rules, no Docker needed
 ./mvnw verify    # also the tests with PostgreSQL and Kafka, coverage and code style
-./mvnw verify -Pdrill    # also the crash drill, takes about 8 minutes
+./mvnw verify -Pdrill    # also the crash drill in its short mode, takes about 15 minutes
 ```
 
-The crash drill needs the ports 8080, 15432 and 19092. It uses the containers of `compose.yaml` and **deletes all data in them**.
+The result pages say how to repeat the full crash drill, the six patches and the load test.
+
+The crash drill needs the ports 8080, 8081, 15432 and 19092. It uses the containers of `compose.yaml` and **deletes all data in them**.
 
 ## Run
 

@@ -4,7 +4,7 @@
 
 **The answer.** 350 orders per second passed in both runs, and 400 failed in both. At 400, the replies were still fast and no order was lost. But some orders waited too long for the engine: the slowest 1% waited about 1.4 seconds or more in the first run, and about 3.4 seconds or more in the second one. The limit is 1 second.
 
-Nothing was tuned for these runs. This page belongs to section 6.4 of [`the specification`](../../the specification). All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test). The five lines of `load.csv` with the commit `be51846c1e95ae8c5cf614f39249c5c9bbc01ab7` belong to the part [Why 400 fails](#why-400-fails).
+Nothing was tuned for these runs. This page belongs to section 6.4 of the specification, which is not part of this repository. All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test). The five lines of `load.csv` with the commit `be51846c1e95ae8c5cf614f39249c5c9bbc01ab7` belong to the part [Why 400 fails](#why-400-fails).
 
 ## What was measured
 
@@ -43,7 +43,7 @@ The load generator, the service, PostgreSQL and Kafka all shared one small compu
 | What | Value |
 | --- | --- |
 | Date | 2026-12-29, from 05:42 to 06:11 UTC, both runs directly after each other |
-| Commit | `62a1dcc170d1eb0d0f888ba6e4055aa1eb942349` for all steps |
+| Commit | `88ff3cbac9afecec28bd003c5bd06dff599b3d2d` for all steps. The files in `raw` name it `62a1dcc`, because the runs were made in my private working copy. This repository has the same code. Only the working documents and one test that reads them are left out. |
 | Computer | Mac mini, Apple M1, 8 cores, 8 GB memory, macOS 26.6.2 |
 | Directly on the Mac | The service on OpenJDK 17.0.21.1 with at most 512 MB for its objects, and k6 2.4.0 |
 | In a virtual machine with 4 CPUs and 3 GB memory | PostgreSQL 16.16 and Kafka 3.9.2 with one broker, in Docker 29.5.2 |
@@ -52,7 +52,7 @@ The load generator, the service, PostgreSQL and Kafka all shared one small compu
 | Way to the engine | A timer sends new orders and cancels to Kafka 10 ms after its last turn, at most 500 at a time. |
 | Connections to the database | at most 20 |
 
-All settings are those of section 5.4 of `the specification`, without a change. The full list is in [`machine-and-settings.txt`](raw/load-test/machine-and-settings.txt).
+All settings are those of section 5.4 of the specification, without a change. The full list is in [`machine-and-settings.txt`](raw/load-test/machine-and-settings.txt).
 
 ## Results
 
@@ -111,7 +111,7 @@ The very first moment of the service is not in these numbers. Before the warm-up
 - A **trip** is one question to PostgreSQL and the way back of the answer.
 - A **partition** is a fixed quarter of the symbols. Each engine thread works for one partition, so it cannot help another thread.
 
-Five more steps were played to find this, after the two runs above and on the same day. The commit was `be51846c1e95ae8c5cf614f39249c5c9bbc01ab7`, with the same service and the same settings. **A recorder was running:** it read the database, the service and the computer up to ten times a second. So these steps do not belong to the runs above. All waits are in milliseconds.
+Five more steps were played to find this, after the two runs above and on the same day. The commit was `0d3e9f1a0aedbbafd44c3566f566a7722bae4476`, in the files `be51846`, with the same service and the same settings. **A recorder was running:** it read the database, the service and the computer up to ten times a second. So these steps do not belong to the runs above. All waits are in milliseconds.
 
 | Step | Orders per second | Wait p50 | Wait p99 | Orders waiting at the end | Audit | Result |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -219,7 +219,7 @@ This was written before the change was made. **One change:** raise `exchange.eng
 | Commands in one transaction at 400, on average | 1.00 | about 2 |
 | Break point | 400 | between 600 and 800 |
 
-What counts is the middle result of three runs, as section 6.4 of `the specification` says. For the wait p99 at 400:
+What counts is the middle result of three runs, as section 6.4 of the specification says. For the wait p99 at 400:
 
 - **Below 100 ms:** as expected. This does not prove the explanation, because the change works on both causes: the commands of a batch share their trips, and also one slow read.
 - **100 to 200 ms:** the direction is right, but the size was not.
@@ -231,11 +231,11 @@ The first two numbers come from a calculation that sends the recorded commands t
 
 The break point is only a rough guess. The next limit should be the CPUs of the virtual machine. In a straight line from 200 to 400, all 4 would be busy at a little over 600. Trips get slower before that, but there are also fewer of them for each order.
 
-**What the change must not break.** It touches rules 2, 3, 4, 6, 7 and 10 of section 2 of [`the working rules`](../../the working rules): one transaction now holds several commands with their ids, trades and ledger lines, and an error takes all of them back. These things must be looked at:
+**What the change must not break.** It touches the rules for transactions, the ledger and the restart after an error: one transaction now holds several commands with their ids, trades and ledger lines, and an error takes all of them back. These things must be looked at:
 
 - `UNPAID_LIMIT` in `exchange-proof/sabotage/judge.sh` is the highest number of trades without their money that a crash may leave behind in a version that was broken on purpose. It is 30, because each of the four threads settles only one command at a time. With 20, a crash can hit up to 80 commands.
 - `CrashPointDrill` counts calls until it crashes the service inside or right after a transaction. With several commands in each transaction there are fewer calls, so these crashes come later, and the counts must be looked at again.
-- `ExchangeConfigTest` and `OrderCommandConsumerIT` expect the value 1, and section 5.4 of `the specification` names it.
+- `ExchangeConfigTest` and `OrderCommandConsumerIT` expect the value 1, and section 5.4 of the specification names it.
 - One bad command now also holds up the other commands of its batch.
 - The full crash drill must stay green, above all the crashes in the middle of a transaction and before Kafka knows about it. The audit must be clean after every step.
 - Rows of balances stay locked longer, so the reply p99 must be watched too.
@@ -252,7 +252,7 @@ The break point is only a rough guess. The next limit should be the CPUs of the 
 
 ## How to repeat it
 
-You need the tools of `the plan`, section 1, a running Docker, and the free ports 8080, 15432 and 19092. A step takes about two minutes.
+You need Java 17, k6, jq, a running Docker, and the free ports 8080, 15432 and 19092. A step takes about two minutes.
 
 `run.sh` always plays the last commit. After a later change, the same command measures another service. To measure the service of this page, make a clone of the repository and check out the commit of this page there, see [Where and when](#where-and-when).
 
