@@ -2,6 +2,7 @@ package dev.miniexchange.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -10,6 +11,7 @@ import dev.miniexchange.infrastructure.config.JsonConfig;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcBuilderCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -26,6 +28,12 @@ class WebTestSetup {
     @Bean
     Clock clock() {
         return Clock.fixed(Instant.parse("2026-12-25T03:00:00.123456789Z"), ZoneOffset.UTC);
+    }
+
+    /** Every HTTP client sends this header, only MockMvc does not. */
+    @Bean
+    MockMvcBuilderCustomizer hostOfThisComputer() {
+        return requests -> requests.defaultRequest(get("/").header("Host", "localhost"));
     }
 
     /** The body has these three fields and no other. */
