@@ -56,6 +56,9 @@ class RefuseForeignRequestFilter extends OncePerRequestFilter {
         if (comesFromAnotherPage(request)) {
             return Optional.of("The request comes from another web page");
         }
+        if (comesFromAnotherSite(request)) {
+            return Optional.of("The request comes from another web site");
+        }
         return Optional.empty();
     }
 
@@ -76,6 +79,11 @@ class RefuseForeignRequestFilter extends OncePerRequestFilter {
     private static String originOf(HttpServletRequest request) {
         String address = request.getScheme() + "://" + request.getServerName();
         return request.getServerPort() == USUAL_PORT ? address : address + ":" + request.getServerPort();
+    }
+
+    /** It also finds a request without an Origin, for example for a picture or after a click on a link. */
+    private static boolean comesFromAnotherSite(HttpServletRequest request) {
+        return Collections.list(request.getHeaders("Sec-Fetch-Site")).stream().anyMatch("cross-site"::equalsIgnoreCase);
     }
 
     private void refuse(HttpServletResponse response, String reason) throws IOException {
