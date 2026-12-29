@@ -7,8 +7,17 @@ readonly DRAIN_LIMIT=60000
 # many orders.
 readonly CLIENTS=8
 
-# The most commands of one batch, see batch-size in application.yaml.
-readonly BATCH_SIZE=20
+# In the copy, so they are the ones of the commit that is played.
+readonly SETTINGS=exchange-service/src/main/resources/application.yaml
+
+# The most commands of one batch: exchange.engine.batch-size. Prints nothing when there is no such number. The relay has
+# a batch-size too.
+find_batch_size() {
+    awk '/^[^ #]/ { part = $1; block = "" }
+        /^  [^ #]/ { block = $1 }
+        part block == "exchange:engine:" && $1 == "batch-size:" && $2 ~ /^[1-9][0-9]*$/ { print $2 }' \
+        "$copy/$SETTINGS"
+}
 
 # What a round has found, one sign in each line. A line that is not as expected must not count as a sign.
 find_signs() {
@@ -38,7 +47,7 @@ find_signs() {
 # logs, 20 commands in a row had up to 32. Prints the partitions whose money is missing over a longer piece. No crash
 # explains that, so the patch has broken more than it should.
 find_partitions_with_more_than_a_batch() {
-    awk -F : -v size=$BATCH_SIZE '
+    awk -F : -v size="$batch_size" '
         !($2 in first) || $3 + 0 < first[$2] { first[$2] = $3 + 0 }
         !($2 in last) || $3 + 0 > last[$2] { last[$2] = $3 + 0 }
         END { for (partition in first) if (last[partition] - first[partition] >= size) print partition }'
