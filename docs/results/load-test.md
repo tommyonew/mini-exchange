@@ -2,15 +2,17 @@
 
 **The question.** How many new orders per second can the exchange handle on one small computer?
 
-**The answer.** 800 orders per second, when they are spread evenly over 8 symbols. This is the published speed, the highest rate that passed. But 800 is the edge: it passed in only two of its four runs. Other programs disturbed one of the two runs that failed. Of the three runs that count, the middle one passed. 1,000 failed in all four runs.
+**The answer.** It depends on the kind of load. It passes at 800 orders per second when they are spread evenly over 8 symbols, and at 700 when most of them are for one symbol. It does not pass a sudden peak of five seconds, at none of the two sizes that were tried.
 
-With the settings it started with, the exchange was slower: 350 passed in both runs, and 400 failed in both. The replies were still fast at 400, but some orders waited too long for the engine. One change moved the limit: the engine now settles up to 20 commands in one transaction. Before, it was one.
-
-| | Settings at the start | After the change |
+| Kind of load | Published speed: the highest rate that passes | Break point: the lowest rate that fails |
 | --- | --- | --- |
-| Break point: the lowest rate that fails | 400 | 1,000 |
-| Published speed: the highest rate that passes below it | 350 | 800, but only 2 of its 4 runs passed |
-| 99% of the orders waited at most, at 400, middle of three runs | 2,686 ms | 44 ms |
+| `spread`: evenly over 8 symbols | 800 | 1,000 |
+| `hot`: 80% of the orders for one symbol | 700 | 800 |
+| `burst`: five seconds with 3 times the number | none found | fails with 1,000, and also with half of it, 500 |
+
+**In a peak, clients wait for seconds.** With the number 1,000, 99% of the replies came within 3.1 to 3.5 seconds, and k6 could not send about 10,000 of its requests. But no order was lost and none was refused, and about 6 seconds after the peak the queue was gone.
+
+With the settings it started with, the exchange was slower: 350 passed in both runs, and 400 failed in both. One change moved the limit: the engine now settles up to 20 commands in one transaction. Before, it was one. When this was measured first, with older libraries, 800 passed in only two of four runs. In the last run it passed in all three.
 
 The audit was clean after every step on this page, also after those that failed.
 
@@ -29,8 +31,14 @@ One step tests one rate, for example 200 new orders per second:
 
 1. Start with an empty database, an empty Kafka and a new service. Give 2,000 accounts cash and shares.
 2. **Warm-up:** send 200 orders per second for 30 seconds, and wait until all are processed. A new Java process is slow at first, and this should not decide the result.
-3. **Measure:** send orders at the rate of the step for 60 seconds. They are spread evenly over 8 symbols. One request in ten is a cancel and comes on top of the rate.
+3. **Measure:** send orders at the rate of the step for 60 seconds. One request in ten is a cancel and comes on top of the rate.
 4. Wait until all orders are processed. Then the **audit** checks the whole database with ten queries. For example, all money and all shares must add up.
+
+There are three kinds of load:
+
+- **`spread`:** the orders are spread evenly over 8 symbols.
+- **`hot`:** 80% of the orders are for one symbol, ALFA.
+- **`burst`:** half of the number for 60 seconds, and in the middle 5 seconds with 3 times the number. Its number is the break point of `spread`. So `burst` 1,000 means 500 orders per second, and 3,000 in the peak.
 
 The load is **open**: the load generator k6 sends each request on time, also when earlier replies are late. So a slow service cannot slow down the test and hide.
 
@@ -44,7 +52,7 @@ A step passes when all five conditions are true:
 | Wait, p99 | at most 1,000 ms |
 | Audit | finds nothing |
 
-The rate was doubled from 100 until a step failed. Then came three rates between the last good one and the failed one.
+The rate was doubled from 100 until a step failed. Then came three rates between the last good one and the failed one. The last run of `spread` played only 400, 600, 800 and 1,000, because the others were known.
 
 ## Where and when
 
@@ -62,27 +70,120 @@ The load generator, the service, PostgreSQL and Kafka all shared one small compu
 
 All settings are those of section 5.4 of `the specification`. Only `batch-size`, the most commands in one transaction, was changed. The full list is in [`machine-and-settings.txt`](raw/load-test/machine-and-settings.txt).
 
-All steps were played on 2026-12-29. In `load.csv`, the commit says which part of this page a step belongs to:
+All steps were played on 2026-12-29, in UTC. In `load.csv`, the commit says which part of this page a step belongs to:
 
 | Part | Steps | Time in UTC | `batch-size` | Commit |
 | --- | --- | --- | --- | --- |
+| [The last run](#the-last-run) | 29 | 19:37 to 22:39 | 20 | `4caf68d7fde7831a5f51e434a1e864f1aa55556b` |
 | [The first two runs](#the-first-two-runs) | 12 | 05:42 to 06:11 | 1 | `62a1dcc170d1eb0d0f888ba6e4055aa1eb942349` |
 | [Why 400 fails](#why-400-fails) | 5 | later that day | 1 | `be51846c1e95ae8c5cf614f39249c5c9bbc01ab7` |
 | [After the change](#after-the-change), before | 38 together | 11:48 to 14:22 | 1 | `5ecd7dcb7cf9311136706c41bcc92962b6f399c7` |
 | [After the change](#after-the-change), after | | | 20 | `27f3321113fe9cb872a8d6d83d4b0120906e1cf9` |
 
-**Libraries.** All these steps used the PostgreSQL driver 42.7.11 and Tomcat 10.1.55. Later, both got newer versions because of security reports, 42.7.15 and 10.1.63. The newer driver sends `BEGIN`, the start of a transaction, together with the first statement. So numbers from before and after it are not strictly comparable.
+**Libraries.** The last run used the PostgreSQL driver 42.7.15 and Tomcat 10.1.63. All earlier steps used 42.7.11 and 10.1.55. They were changed because of security reports. The newer driver sends `BEGIN`, the start of a transaction, together with the first statement. The service of the last run also has a small new filter that refuses requests from foreign web pages. So its numbers are not strictly comparable with the earlier ones.
 
-**A shared Mac.** Other projects use the same computer. A step started only when the load of the last minute, as macOS counts it, was below 5. For the 38 steps around the change, there were two more rules:
+**A shared Mac.** Other projects use the same computer. A step started only when the load of the last minute, as macOS counts it, was below 5. For the 38 steps around the change and for the 29 steps of the last run, there were two more rules:
 
 - A step started only when all programs outside of the test together used less than one CPU.
-- When they used more than one CPU on average in the 60 measured seconds, the step was called **disturbed**. It is shown, but it does not count. It was played again, and so was the other step of its pair. A script decided this from the CPU alone, before anybody had seen the result. The limit was in the script before the first step.
+- When they used more than one CPU on average in the 60 measured seconds, the step was called **disturbed**. It is shown, but it does not count. It was played again, and around the change also the other step of its pair. A script decided this from the CPU alone, before anybody had seen the result. The limit was in the script before the first step.
 
-Three trial steps at 100 had tested the recorder and the scripts before, in a clone of the repository. Their lines are not in `load.csv`. No other step is left out on this page, and none was repeated because of its result.
+Five trial steps at low rates had tested the recorder and the scripts before, in a clone of the repository. Their lines are not in `load.csv`. No other step is left out on this page, and none was repeated because of its result.
+
+## The last run
+
+A rate passes when at least two of its three counted steps pass. Only the rates next to the limits were played three times. The other rates have one counted step. All times on this page are in milliseconds.
+
+Eight of the 29 steps were disturbed. Each of them had the same result as the counted steps of its rate. The largest foreign program was `ANECompilerService`, a part of macOS: it used 0.37 to 0.97 CPUs in the disturbed steps, and up to 0.72 in the counted ones. So also many counted steps had to share the Mac, with up to 0.98 CPUs for other programs.
+
+The time was over before the plan was finished. The third steps of `hot` 800 and `burst` 1,000 are missing. They could not change the result, because the first two had failed.
+
+### Orders spread evenly
+
+| Step | Orders per second | CPUs of other programs | Wait p50 | Wait p99 | Reply p99 | Failed requests | Orders waiting at the end | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 400 | 0.27 | 15 | 45 | 20 | 0% | 7 | pass |
+| 2 | 600 | 0.98 | 25 | 166 | 42 | 0% | 7 | pass |
+| 3 | 800 | 0.29 | 70 | 348 | 128 | 0% | 32 | pass |
+| 19 | 800 | 0.91 | 70 | **425** | 132 | 0% | 40 | pass |
+| 27 | 800 | 0.95 | 70 | 545 | 134 | 0% | 43 | pass |
+| 4 | 1,000 | 0.93 | 12,101 | 21,509 | 529 | 3.4% | 18,270 | **fail** |
+| 20 | 1,000 | **1.53**, does not count | 20,677 | 26,857 | 797 | 11.8% | 19,819 | **fail** |
+| 21 | 1,000 | **1.03**, does not count | 15,186 | 22,501 | 566 | 5.2% | 18,053 | **fail** |
+| 22 | 1,000 | 0.93 | 14,737 | **21,779** | 398 | 2.9% | 19,915 | **fail** |
+| 29 | 1,000 | 0.95 | 13,829 | 22,575 | 519 | 5.1% | 19,102 | **fail** |
+
+The middle one of three is bold. At 1,000 the exchange breaks down: it settles 691 to 728 commands a second in the counted steps, and 822 to 824 at 800. [Why 1,000 fails](#why-1000-fails) shows the likely reason.
+
+### Most orders for one symbol
+
+The symbol ALFA belongs to partition 0, together with one more symbol. So one engine thread gets 82% to 84% of all commands, and the other three share the rest.
+
+| Step | Orders per second | CPUs of other programs | Wait p50 | Wait p99 | Hot partition: wait p99 | Slowest of the other three | Reply p99 | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5 | 100 | **1.14**, does not count | 13 | 23 | 23 | 26 | 9 | pass |
+| 6 | 100 | **1.17**, does not count | 13 | 23 | 23 | 23 | 8 | pass |
+| 7 | 100 | 0.18 | 13 | 22 | 22 | 22 | 8 | pass |
+| 8 | 200 | 0.56 | 12 | 27 | 28 | 26 | 12 | pass |
+| 9 | 400 | 0.21 | 14 | 75 | 80 | 55 | 18 | pass |
+| 11 | 500 | **1.04**, does not count | 17 | 97 | 104 | 58 | 36 | pass |
+| 12 | 500 | **1.01**, does not count | 17 | 93 | 104 | 63 | 35 | pass |
+| 13 | 500 | 0.89 | 18 | 218 | 240 | 93 | 72 | pass |
+| 14 | 600 | **1.03**, does not count | 22 | 183 | 192 | 113 | 53 | pass |
+| 15 | 600 | 0.23 | 20 | 149 | 167 | 69 | 37 | pass |
+| 16 | 700 | **1.24**, does not count | 50 | 651 | 671 | 197 | 82 | pass |
+| 17 | 700 | 0.24 | 38 | **548** | 556 | 172 | 72 | pass |
+| 24 | 700 | 0.25 | 33 | 462 | 475 | 178 | 87 | pass |
+| 28 | 700 | 0.98 | 48 | 691 | 729 | 220 | 114 | pass |
+| 10 | 800 | 0.96 | 5,966 | 9,883 | 9,888 | 266 | 125 | **fail** |
+| 26 | 800 | 0.80 | 5,689 | 9,323 | 9,331 | 391 | 163 | **fail** |
+
+**One partition falls behind, and the other three do not.** At 800, the hot partition got 734 and 736 commands a second, and its thread settled only 632 and 631. It worked the whole minute, almost always with full batches of 20, and up to 7,385 commands waited for it. In each of the other partitions, never more than 37 commands waited. Their threads had work in 59% to 61% of the time. So they had room, but they cannot help.
+
+This is the limit of one thread for each symbol. No setting was changed for it.
+
+The warm-up sends 200 orders per second. This is far from the limit of the hot partition: at this rate, its thread had work in 38% of the time.
+
+### A sudden peak
+
+| Step | Number | Wait p50 | Wait p99 | Reply p99 | Failed requests | Not sent by k6 | Most commands waiting | Queue gone after the peak | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 18 | 1,000 | 27 | 5,376 | 3,477 | 0% | 10,273 | 5,849 | 6.1 s | **fail** |
+| 25 | 1,000 | 26 | 5,307 | 3,061 | 0% | 9,431 | 6,134 | 5.9 s | **fail** |
+| 23 | 500 | 17 | 4,000 | 1,518 | 0% | 1,269 | 5,127 | 2.5 s | **fail** |
+
+All three steps count. Other programs used 0.85, 0.27 and 0.23 CPUs. “Queue gone” means that at most 20 commands waited.
+
+Three conditions fail each time: the wait, the reply, and the requests that k6 could not send. k6 had no free user left, because all of them still waited for a reply. Real clients would have met a very slow exchange there.
+
+What did not go wrong: no request failed, no order was refused, and the audit was clean, so no order was lost. The service starts to refuse orders when 20,000 commands wait, and it never came so far.
+
+**The engine almost stops in the peak.** Before the peak, the four engine threads made 156 to 221 transactions a second. In the five seconds of the peak, it was only 6 to 25. Right after it, they settled up to 4,049 commands in one second. [`burst-seconds.csv`](raw/load-test/final/burst-seconds.csv) shows each second.
+
+The likely reason is the same as at 1,000 orders per second: the requests take all connections to the database, and the engine waits in the same line. When the service answered the recorder again after the peak, 182 to 184 threads were waiting for a connection. In the peak itself the service did not answer the recorder, so this is not proven.
+
+`burst` 500 was played only once, and nothing smaller was tried. So the size of a peak that still passes is not known.
+
+### From the commit to the engine
+
+These numbers show what the way through Kafka and the engine costs, in the counted steps:
+
+| | `spread` 400 | `spread` 800 | `hot` 700 |
+| --- | --- | --- | --- |
+| From the commit of an order to its match, p50 | 10 | 56 to 57 | 25 to 38 |
+| The same, p99 | 33 | 330 to 520 | 445 to 667 |
+| Share of the engine's time in the database that is spent in the commit | 5.3% | 4.3% to 5.0% | 3.9% to 4.8% |
+| Commands in one transaction | 1.90 | 5.90 to 5.96 | 5.21 to 5.50 |
+| Commands that came twice | 0 | 0 | 0 |
+
+About 10 ms is also the time between two turns of the timer that sends the orders to Kafka.
+
+The commit times come from PostgreSQL, and its virtual machine has a clock of its own. They were corrected with the clock of the Mac. The waits in all other tables need no correction, because both of their times come from the Mac.
+
+The files are in [`raw/load-test/final`](raw/load-test/final). [`steps.csv`](raw/load-test/final/steps.csv) has all 29 steps, and each file says how it was made. The order of the open steps was changed once, after step 19: `burst` 500 came earlier, and steps that could not change a result came last. The rules for what counts and what passes were not changed.
 
 ## The first two runs
 
-Nothing was tuned. The second run played the same rates in the same order as the first one: 100, 200, 400, 250, 300, 350. All times on this page are in milliseconds.
+Nothing was tuned. The second run played the same rates in the same order as the first one: 100, 200, 400, 250, 300, 350.
 
 **Run 1**
 
@@ -201,6 +302,8 @@ The change works against the trips and also against the slow reads. So the good 
 
 ## After the change
 
+These 38 steps came before the last run, with `spread` and the older libraries.
+
 Before and after were played directly after each other, three times at 400 and three times at 350. So a slow hour of the Mac hits both. The recorder ran in all 38 steps. In the service, only `batch-size` was different. This was the first change that was tried, so there is none that did not help.
 
 | Orders per second | Steps | Before: wait p50 | Wait p99 | Reply p99 | Result | After: wait p50 | Wait p99 | Reply p99 | Result |
@@ -279,13 +382,13 @@ The files are in [`raw/load-test/batch-20`](raw/load-test/batch-20). [`steps.csv
 
 ## What is not known
 
-- **Other kinds of load.** Section 6.4 of `the specification` names two more scenarios: `hot` sends most orders to one symbol, and `burst` sends many orders in a few seconds. Both are not played yet. All numbers here are for orders that are spread evenly.
-- **The newer libraries.** No step was played with them yet.
-- **The exact limit.** Before the change it is between 350 and 400, and after it between 800 and 1,000. No rate between them was played.
-- **How much a result can change.** Near the limit, equal steps differ a lot: the wait p99 at 400 was 1,377 and 3,424 ms in the first two runs, and at 800 it was 587, 3,295 and 695 ms after the change.
+- **Which peak passes.** 500 already fails, and nothing smaller was played.
+- **Why 800 went better in the last run.** It passed three times out of three. Before, it was two out of four. The libraries are newer, but the Mac was also used by other programs in another way. Nothing was played to separate the two.
+- **The exact limit.** Before the change it is between 350 and 400, and after it between 800 and 1,000. For `hot` it is between 700 and 800. No rate between them was played.
+- **How much a result can change.** Near the limit, equal steps differ a lot: the wait p99 at 400 was 1,377 and 3,424 ms in the first two runs, and at 800 it was 587, 3,295 and 695 ms after the change. In the last run, 800 had 348, 425 and 545 ms.
 - **Whether 400 also fails without the slow reads.** All nine steps at 400 before the change failed, but each of them had slow reads or busy other programs when its queue began. [`others-at-400.csv`](raw/load-test/batch-20/others-at-400.csv) shows both for every two seconds.
-- **Whether more connections, or some only for the engine, move the break point.** This would be the next change to try.
-- **What a busy Mac does to 800.** In the disturbed step 33, other programs used 1.91 CPUs, and 800 failed with 16,520 orders waiting. So it seems that 800 needs the computer almost for itself.
+- **Whether more connections, or some only for the engine, move the break point.** This would be the next change to try, also for `burst`.
+- **What a busy Mac does to 800.** In the disturbed step 33 around the change, other programs used 1.91 CPUs, and 800 failed with 16,520 orders waiting. So it seems that 800 needs the computer almost for itself.
 - **What another batch size does.** Only 1 and 20 were measured.
 - **A long time.** Each rate was measured for one minute, not for hours.
 
@@ -293,7 +396,7 @@ The files are in [`raw/load-test/batch-20`](raw/load-test/batch-20). [`steps.csv
 
 - **One small computer.** k6, the service, PostgreSQL and Kafka share it. The numbers show the shape of the problem, not the speed of a server. How a server compares was not measured.
 - **The disk.** PostgreSQL runs in a small virtual machine on a Mac. Its disk writes are less strict than on a server: a commit does not wait until the data is on the SSD for good, and that takes less time.
-- **One thread for each symbol.** One symbol can never be faster than one thread.
+- **One thread for each symbol.** One symbol can never be faster than one thread. In `hot`, this thread settled at most 632 commands a second.
 - **A kill is not a power cut.** The crash drill stops processes with `kill -9`. The operating system still writes what PostgreSQL gave to it.
 - **One PostgreSQL server without a copy.** If its disk is lost, the exchange is lost.
 - **One Kafka broker.** Lost messages are sent again from the database, not from a second broker.
@@ -308,7 +411,7 @@ You need the tools of `the plan`, section 1, a running Docker, and the free port
 `run.sh` always plays the last commit. To measure the service of this page, make a clone of the repository and check out the commit of the step there. The script also adds a line to `raw/load.csv`. In a clone, nobody can take this line for a result of this page.
 
 ```bash
-./load/run.sh spread 400
+./load/run.sh spread 400   # or hot, or burst
 
 # similar orders as in this step of run 1, with the seed from its file
 SEED=1798523228 ./load/run.sh spread 400
