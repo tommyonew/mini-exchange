@@ -100,8 +100,9 @@ class FullBatchIT extends IntegrationTest {
     }
 
     /**
-     * The hold of the last buyer is missing, so only the last of 20 commands is wrong. The book has all ten trades by
-     * then. If the engine stayed, the next try would find none of the sells.
+     * The hold of the last buyer is missing, so only the last of 20 commands is wrong. The sells come again together
+     * with the buys, so even the old book would give the right trades here. Only the new epoch shows that the engine
+     * was dropped. RunEngineIT has a batch that the old book would settle wrongly.
      */
     @Test
     void should_store_all_twenty_commands_at_the_next_try_when_the_last_one_has_failed() {

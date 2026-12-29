@@ -99,7 +99,8 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
 
     /**
      * The Kafka client throws an error of its heartbeat out of its next call. Here Spring Kafka makes this call while
-     * the first order waits for its second attempt. The second order must not come first.
+     * the first order waits for its second attempt. The second order comes later and in a batch of its own. It must not
+     * be settled first.
      */
     @Test
     void should_not_pass_over_the_failed_batch_when_kafka_fails_during_the_wait(CapturedOutput output) {
@@ -110,6 +111,8 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         };
         startListener();
         long first = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        relay.execute();
+        awaitBatchesOfPartition0(1);
         long second = place(ALICE, "ALFA", Side.BUY, 9_000, 10);
         relay.execute();
 
