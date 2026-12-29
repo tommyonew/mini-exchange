@@ -59,6 +59,11 @@ class CrashPointDrill extends DrillSetup {
         };
     }
 
+    /** For the service that dies. */
+    static List<String> settingsOf(Point point, int calls) {
+        return List.of("--drill.crash.point=" + point, "--drill.crash.calls=" + calls);
+    }
+
     @ParameterizedTest(name = "{0}, seed {1}")
     @MethodSource("rounds")
     void should_lose_nothing_when_service_dies_at_the_point(Point point, long seed) throws Exception {
@@ -86,7 +91,7 @@ class CrashPointDrill extends DrillSetup {
             round.awaitEnoughTraffic();
             first.close();
         }
-        ServiceProcess dying = round.startService("--drill.crash.point=" + point, "--drill.crash.calls=" + calls);
+        ServiceProcess dying = round.startService(settingsOf(point, calls).toArray(String[]::new));
         if (point == Point.K1) {
             round.deposit(MUCH_MORE);
         }
