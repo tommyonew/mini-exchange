@@ -14,8 +14,9 @@
 # After a stop by hand they stay when nobody knows yet whether all is well: from the end of the warm-up load until the
 # warm-up is drained and in order, and from the end of the load until a clean audit. A stop while a load runs keeps
 # nothing. When they cannot be saved, the containers stay. After kill -9, the service and the containers stay.
-# SEED=5 plays the orders of the step with this seed again. REPLY_LIMIT_MS=1 changes the limit for the replies, to see
-# a step fail. Then it writes no line, because it does not belong to the results.
+# SEED=5 plays similar orders as the step with this seed, not exactly the same: a few orders and the cancels depend on
+# timing. REPLY_LIMIT_MS=1 changes the limit for the replies, to see a step fail. Then it writes no line, because it
+# does not belong to the results.
 set -euo pipefail
 
 readonly HEADER='time,commit,scenario,rate,reply_p50_ms,reply_p95_ms,reply_p99_ms,failed_share,dropped_requests,'\
