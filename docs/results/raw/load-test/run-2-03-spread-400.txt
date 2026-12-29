@@ -1,0 +1,12 @@
+$ ./load/run.sh spread 400
+start:  2026-12-29T06:01:58Z
+uptime: 13:01  up 5 days, 20:27, 1 user, load averages: 4.85 5.34 7.03
+
+Plays spread 400 with seed 1798524118 on commit 62a1dcc170d1eb0d0f888ba6e4055aa1eb942349
+{"warm_up":{"sent":6667,"answered":6667,"failed":0,"dropped":0,"loads":[{"name":"warm_up","users":223,"gap_ms":4.5,"dropped":0,"slow":0,"late_p99":2}],"cancels":667,"replies":{"order_201":6000,"cancel_200":1,"cancel_202":228,"cancel_409":438},"late_p99":2,"first_ms":1798524148569,"last_ms":1798524178566,"end_ms":1798524178571,"reply_p50":5.167,"reply_p95":14.8507,"reply_p99":28.000379999999993,"problems":[],"orders":6000,"in_step":0,"wait_ms":[16.994,266.8848000000002,480.34463000000045]},"sent":26667,"answered":26667,"failed":0,"dropped":0,"loads":[{"name":"base","users":445,"gap_ms":2.25,"dropped":0,"slow":0,"late_p99":2.5}],"cancels":2666,"replies":{"order_201":24001,"cancel_200":1,"cancel_202":1243,"cancel_409":1422},"late_p99":2.5,"first_ms":1798524178902,"last_ms":1798524238901,"end_ms":1798524238908,"reply_p50":7.659,"reply_p95":12.397099999999996,"reply_p99":23.548519999999993,"problems":[],"orders":24001,"measured":24001,"unprocessed":0,"negative":0,"busiest":0.12736969292946127245,"longest_wait_ms":3668.446000,"trades":17062,"backlog":13,"wait_ms":[236.124,2937.564,3423.622]}
+2026-12-29T06:02:58Z,62a1dcc170d1eb0d0f888ba6e4055aa1eb942349,spread,400,7.66,12.4,23.55,0,0,236.12,2937.56,3423.62,16.99,266.88,480.34,13,clean,fail
+fail: 99% of the orders wait up to 3423.622 ms for the engine, the limit is 1000 ms
+
+exit code: 1
+end:    2026-12-29T06:04:01Z
+uptime: 13:04  up 5 days, 20:29, 1 user, load averages: 8.32 6.52 7.27
