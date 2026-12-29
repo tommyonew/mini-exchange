@@ -8,7 +8,7 @@ Nothing was tuned for these runs. This page belongs to section 6.4 of [`the spec
 
 ## What was measured
 
-A client sends an order. The exchange stores it and replies. After that, an engine matches the order with other orders. Orders and cancels go to the engine through Kafka, a system that passes on messages. So there are two times:
+A client sends an order. The exchange stores it and replies. Orders and cancels then go through Kafka, a system that passes on messages, to an engine. The engine matches the order with other orders. The reply does not wait for that. So there are two times:
 
 - **Reply:** from the request of the client to the answer.
 - **Wait:** from the moment when the service starts to store the order to the moment when the engine has matched it and starts to write the result. The time to write that result is not part of the wait.
@@ -105,7 +105,7 @@ The very first moment of the service is not in these numbers. Before the warm-up
 
 ## What the numbers do not show
 
-- **The speed of a server.** Everything shared one small computer, and k6 took a part of it. PostgreSQL ran in a virtual machine, where disk writes are less strict than on a server. So a commit takes less time here than on a server with strict disks, and this makes the speed look better than it would be there.
+- **The speed of a server.** Everything shared one small computer, and k6 took a part of it. PostgreSQL ran in a virtual machine, and a commit there does not wait until the data is on the SSD of the Mac for good. That takes less time than waiting for this SSD would take. How a server compares was not measured.
 - **The exact limit.** It is somewhere between 350 and 400. No rate between them was played.
 - **Why 400 fails.** The steps measured how long orders waited, not where. When the last request was sent, only 9 and 13 orders were waiting. So almost all of the long waits came earlier in the minute, but the files do not say when.
 - **How much a result can change.** There are only two runs, both within the same half hour. Near the limit they differ a lot: the wait p99 at 400 was 1,377 and 3,424 ms, and at 350 it was 192 and 490 ms.
@@ -117,9 +117,9 @@ The very first moment of the service is not in these numbers. Before the warm-up
 
 You need the tools of `the plan`, section 1, a running Docker, and the free ports 8080, 15432 and 19092. A step takes about two minutes.
 
-`run.sh` always plays the last commit. After a later change, the same command measures another service. To measure the service of this page, check out its commit, see [Where and when](#where-and-when).
+`run.sh` always plays the last commit. After a later change, the same command measures another service. To measure the service of this page, make a clone of the repository and check out the commit of this page there, see [Where and when](#where-and-when).
 
-The script also adds a line to `raw/load.csv`, and there it looks like a result of this page. So play in a clone of the repository, or take the line out again.
+The script also adds a line to `raw/load.csv`. In a clone, nobody can take this line for a result of this page.
 
 ```bash
 ./load/run.sh spread 400
