@@ -1,17 +1,39 @@
 # A calculation, not a measurement: the waits of the steps at 400 without the extra time of the reads of the whole table orders. The recorded commands are settled again, one after the other, with their measured times.
-# first way: change_orders_ms_per_command of by-partition.csv above its usual value (seconds 40 to 60) is taken away from each command of the partition.
-# second way: a partition with such reads gets the times of the partitions without them in the same ten seconds.
-# Both leave out that these reads also take CPU time from everything else, so the true effect can be larger.
-step,rate,what,wait_p50_ms,wait_p99_ms,p99_partition_0,p99_partition_1,p99_partition_2,p99_partition_3
-2,400,measured,64,968,515,325,499,1001
-2,400,replay with the measured times,65,971,491,309,491,1005
-2,400,replay without the extra time of the reads - first way,63,971,491,309,481,1005
-2,400,replay without the extra time of the reads - second way,65,971,491,309,491,1005
-4,400,measured,111,2721,428,650,2765,705
-4,400,replay with the measured times,112,2720,429,632,2764,686
-4,400,replay without the extra time of the reads - first way,73,564,395,559,500,625
-4,400,replay without the extra time of the reads - second way,84,639,429,632,630,686
-5,400,measured,1077,3515,2952,1515,2056,3564
-5,400,replay with the measured times,1087,3513,2957,1528,2071,3562
-5,400,replay without the extra time of the reads - first way,303,1702,1822,837,990,944
-5,400,replay without the extra time of the reads - second way,452,1724,1367,972,1722,1760
+# All ways use the same split of the reads between the partitions (by-partition.csv). They differ only in the time that one read costs, so they are not independent of each other.
+# A: the time from matched to committed, compared with the partitions without reads in the same two seconds. B: the same with the whole time from one commit to the next.
+# C: how long PostgreSQL worked on "UPDATE orders" above its usual time, from pg_stat_activity ten times a second. x 0.8 and x 1.2: the same with 20% less or more time for each read.
+# Not in here: the reads also take CPU time from everything else, so the true effect can be larger.
+step,rate,way,ms_for_each_read,time_taken_out_s,wait_p50_ms,wait_p99_ms,p99_partition_0,p99_partition_1,p99_partition_2,p99_partition_3
+2,400,measured,,,64,968,515,325,499,1001
+2,400,nothing taken out,,,65,971,491,309,491,1005
+2,400,A matched to committed,1.69,0.4,63,971,491,309,491,1005
+2,400,A matched to committed x 0.8,1.35,0.3,64,971,491,309,491,1005
+2,400,A matched to committed x 1.2,2.03,0.4,63,971,491,309,491,1005
+2,400,B commit to commit,1.93,0.4,64,971,491,309,491,1005
+2,400,B commit to commit x 0.8,1.55,0.3,64,971,491,309,491,1005
+2,400,B commit to commit x 1.2,2.32,0.5,63,971,491,309,491,1005
+2,400,C pg_stat_activity,0.02,0.0,65,971,491,309,491,1005
+2,400,C pg_stat_activity x 0.8,0.02,0.0,65,971,491,309,491,1005
+2,400,C pg_stat_activity x 1.2,0.03,0.0,65,971,491,309,491,1005
+4,400,measured,,,111,2721,428,650,2765,705
+4,400,nothing taken out,,,112,2720,429,632,2764,686
+4,400,A matched to committed,1.50,3.0,77,631,420,632,478,686
+4,400,A matched to committed x 0.8,1.20,2.4,83,693,420,632,743,686
+4,400,A matched to committed x 1.2,1.80,3.6,73,631,420,632,355,686
+4,400,B commit to commit,1.09,2.2,85,664,421,632,686,686
+4,400,B commit to commit x 0.8,0.88,1.8,90,1053,421,632,1091,686
+4,400,B commit to commit x 1.2,1.31,2.6,79,631,420,632,435,686
+4,400,C pg_stat_activity,1.30,2.6,79,631,420,632,520,686
+4,400,C pg_stat_activity x 0.8,1.04,2.1,85,825,420,632,869,686
+4,400,C pg_stat_activity x 1.2,1.56,3.1,75,631,420,632,409,686
+5,400,measured,,,1077,3515,2952,1515,2056,3564
+5,400,nothing taken out,,,1087,3513,2957,1528,2071,3562
+5,400,A matched to committed,1.58,7.0,242,1169,567,715,1154,1211
+5,400,A matched to committed x 0.8,1.26,5.6,358,1609,898,766,1337,1658
+5,400,A matched to committed x 1.2,1.89,8.5,141,1002,525,664,971,1055
+5,400,B commit to commit,1.40,6.3,305,1431,645,744,1410,1474
+5,400,B commit to commit x 0.8,1.12,5.0,443,1819,1027,822,1542,1868
+5,400,B commit to commit x 1.2,1.68,7.5,192,1228,588,699,1277,1206
+5,400,C pg_stat_activity,1.46,6.5,287,1393,730,742,1160,1441
+5,400,C pg_stat_activity x 0.8,1.16,5.2,442,1794,1176,791,1342,1843
+5,400,C pg_stat_activity x 1.2,1.75,7.8,194,1026,511,702,978,1065
