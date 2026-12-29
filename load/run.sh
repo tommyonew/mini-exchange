@@ -39,18 +39,19 @@ SELECT count(*) FILTER (WHERE account_id <= 2000 AND held = 0 AND available = CA
     ELSE 1e6 END) || ' ' || count(*) || ' ' || (SELECT count(*) FROM orders) FROM balance WHERE account_id > 0;"
 
 folder=$(cd "$(dirname "$0")" >/dev/null && pwd)
+. "$folder/jobs.sh"
 repository=${folder%/*}
 csv=$repository/docs/results/raw/load.csv
 reply_limit=${REPLY_LIMIT_MS:-200}
 seed=${SEED:-$(date +%s)}
-# The containers are starting or running. The child is the command that this script waits for. Explained has a value
-# when the reason for the end is on the screen. The evidence is the logs and the tables. It stays "unless-stopped" by
-# hand while the load runs. After an error it stays "always", and also from the end of the load until the audit is
-# clean, because until then nobody knows whether the step was healthy.
-work='' containers='' service='' child='' evidence='' explained=''
+# The containers are starting or running. Explained has a value when the reason for the end is on the screen. The
+# evidence is the logs and the tables. It stays "unless-stopped" by hand while the load runs. After an error it stays
+# "always", and also from the end of the load until the audit is clean, because until then nobody knows whether the
+# step was healthy.
+work='' containers='' evidence='' explained=''
 
-# When nobody can read the text of Bash's own echo any more, Bash keeps it. Then it lands in front of the next text, or in
-# the result of the next "$(...)", or in the saved tables. A process of its own takes the text along when it ends.
+# When nobody can read the text of Bash's own echo any more, Bash keeps it. Then it lands in front of the next text, or
+# in the result of the next "$(...)", or in the saved tables. A process of its own takes the text along when it ends.
 echo() {
     /bin/echo "$@"
 }
@@ -75,25 +76,6 @@ compose() {
 sql() {
     compose exec --no-TTY postgres timeout "$SQL_LIMIT" psql --username=exchange --dbname=exchange --no-psqlrc \
         --quiet --no-align --tuples-only --set=ON_ERROR_STOP=1 "$@"
-}
-
-# Runs a command with a log and waits for it. In the background, because then a stop does not wait for its end.
-follow() {
-    local code=0
-    "${@:2}" >"$1" 2>&1 &
-    child=$!
-    wait "$child" || code=$?
-    child=
-    return "$code"
-}
-
-# Runs a command as a job of its own, because Docker would stop at a second Ctrl-C. Only this command: every other one
-# would then take the terminal away from the shell of the user, when run.sh runs in the background.
-protect() {
-    set -m
-    "$@" &
-    set +m
-    wait $!
 }
 
 # Fails when something is not saved. A dump that was cut short looks like a good one, but its last lines are missing.
@@ -126,13 +108,10 @@ clean_up() {
     local code=$1 command=${2:-}
     trap '' INT TERM HUP
     trap - EXIT
-    set +e
+    set +em
     # The service has ended by itself. That is an error under load, also when a stop comes before "play" has seen it.
     [ -z "$evidence" ] || kill -0 "$service" 2>/dev/null || evidence=always
-    # Compose has a second process, which goes on when the first one is killed. So this waits for its end.
-    [ -z "$child" ] || [ "$containers" = starting ] || kill -KILL "$child"
-    [ -z "$service" ] || kill -KILL "$service" 2>/dev/null
-    wait 2>/dev/null
+    kill_jobs
     case $code in
         129 | 130 | 143) [ "$evidence" = always ] || evidence= ;;
         *) [ -n "$explained" ] || { code=2; complain "run.sh has stopped, because this failed: $command"; } ;;
@@ -202,10 +181,13 @@ require_service() {
 }
 
 # The settings of section 5.4, and the memory of the drills. No variable of this shell can change a setting.
+serve() {
+    cd "$work" && exec env -i "$java" -Xmx512m -Djava.io.tmpdir="$work" -jar "$jar"
+}
+
 start_service() {
     local start=$SECONDS
-    (cd "$work" && exec env -i "$java" -Xmx512m -Djava.io.tmpdir="$work" -jar "$jar") \
-        >"$work/service.log" 2>&1 &
+    start_job serve >"$work/service.log" 2>&1
     service=$!
     until curl --silent --fail --noproxy '*' http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; do
         require_service
