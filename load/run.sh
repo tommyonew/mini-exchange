@@ -5,8 +5,9 @@
 #   ./load/run.sh hot 100        the same, but 80% of the orders are for one symbol
 #   ./load/run.sh burst 100      100 is the break rate: half of it for 60 seconds, and three times of it for 5 seconds
 #
-# Every step plays the last commit and starts from nothing: new containers from compose.yaml, a new service, and 2,000
-# accounts with cash and shares. It needs Docker, k6, jq and Java 17, and the ports 8080, 15432 and 19092.
+# Every step plays the last commit and starts from nothing: new containers from compose.yaml, a new service, 2,000
+# accounts with cash and shares, and a warm-up of 30 seconds. It needs Docker, k6, jq and Java 17, and the ports 8080,
+# 15432 and 19092.
 #
 # Exit code 0: the step has passed. 1: it has failed. 2: an error, so the step says nothing about the speed and writes
 # no line. The logs and all tables stay in load/target when the audit finds something, after an error under load, and
@@ -17,7 +18,8 @@
 set -euo pipefail
 
 readonly HEADER='time,commit,scenario,rate,reply_p50_ms,reply_p95_ms,reply_p99_ms,failed_share,dropped_requests,'\
-'wait_p50_ms,wait_p95_ms,wait_p99_ms,backlog_at_end,audit,result'
+'wait_p50_ms,wait_p95_ms,wait_p99_ms,warm_up_wait_p50_ms,warm_up_wait_p95_ms,warm_up_wait_p99_ms,backlog_at_end,'\
+'audit,result'
 
 # Section 4.7 of the specification. The system is drained when this is 0.
 readonly PENDING="
@@ -48,7 +50,7 @@ seed=${SEED:-$(date +%s)}
 # evidence is the logs and the tables. It stays "unless-stopped" by hand while the load runs. After an error it stays
 # "always", and also from the end of the load until the audit is clean, because until then nobody knows whether the
 # step was healthy.
-work='' containers='' evidence='' explained=''
+work='' containers='' evidence='' explained='' findings=''
 
 # When nobody can read the text of Bash's own echo any more, Bash keeps it. Then it lands in front of the next text, or
 # in the result of the next "$(...)", or in the saved tables. A process of its own takes the text along when it ends.
@@ -197,25 +199,25 @@ start_service() {
     done
 }
 
-# Runs a script of the commit. No variable of this shell can change what k6 does.
+# Runs a script of the commit. The first word is the load, and also the name of its files. No variable of this shell can
+# change what k6 does.
 play() {
-    local script=$1 code=0
-    shift
-    follow "$work/$script.log" env -i HOME="$work" RESULT="$work/k6.json" "$@" \
-        "$(type -P k6)" run --quiet --no-usage-report "$work/copy/load/$script" || code=$?
+    local name=$1 code=0
+    follow "$work/$name.log" env -i HOME="$work" RESULT="$work/$name.json" LOAD="$name" "${@:3}" \
+        "$(type -P k6)" run --quiet --no-usage-report "$work/copy/load/$2" || code=$?
     require_service
-    [ "$code" = 0 ] || error "k6 has ended $script with exit code $code: $(tail -n 3 "$work/$script.log")"
+    [ "$code" = 0 ] || error "k6 has ended $name with exit code $code: $(tail -n 3 "$work/$name.log")"
 }
 
 # The most frequent errors that k6 has met. Not "head": it would end before "sort" has written everything.
 show_errors() {
-    sed -nE 's/.*level=error msg="?([^"]*[^" ])"? .*/\1/p' "$work/orders.js.log" \
+    sed -nE 's/.*level=error msg="?([^"]*[^" ])"? .*/\1/p' "$work/$1.log" \
         | sort | uniq -c | sort -rn | sed -n 1,5p
 }
 
 set_up_accounts() {
     local found
-    play setup.js
+    play setup setup.js
     found=$(sql --command="$SETUP")
     [ "$found" = '18000 18000 0' ] || error "The setup is incomplete: '$found' instead of '18000 18000 0'"
 }
@@ -232,14 +234,25 @@ await_drained() {
     error "Not drained: $pending commands still wait after $DRAIN_LIMIT seconds. The audit says: $findings"
 }
 
+# A new Java process is slow. When its first load goes wrong, that says nothing about the rate, so it is an error.
+warm_up() {
+    local broken
+    play warm_up orders.js SCENARIO="$scenario" RATE="$rate" SEED="$seed"
+    show_errors warm_up
+    await_drained
+    broken=$(find_broken "$WARM_UP" warm_up)
+    [ -z "$broken" ] || { audit; error "The warm-up has gone wrong. The audit says: $findings"$'\n'"$broken"; }
+}
+
 # Adds what the database knows to the numbers of k6.
 measure() {
     local first last end
-    read -r first last end <<<"$(jq --raw-output '"\(.first_ms) \(.last_ms) \(.end_ms)"' "$work/k6.json")"
+    read -r first last end <<<"$(jq --raw-output '"\(.first_ms) \(.last_ms) \(.end_ms)"' "$work/$scenario.json")"
     # The clock of k6 has whole milliseconds, and the one of the service is finer.
     sql --set=stepStart="to_timestamp($first / 1000.0)" --set=lastSent="to_timestamp($last / 1000.0)" \
         --set=stepEnd="to_timestamp(($end + 1) / 1000.0)" <"$work/copy/load/measure.sql" >"$work/database.json"
-    jq --slurp --compact-output '.[0] * .[1]' "$work/k6.json" "$work/database.json" | tee "$work/step.json"
+    jq --slurp --compact-output '{warm_up: .[0]} * .[1] * .[2]' "$work/warm_up.json" "$work/$scenario.json" \
+        "$work/database.json" | tee "$work/step.json"
 }
 
 play_step() {
@@ -255,15 +268,16 @@ play_step() {
     start_service
     set_up_accounts
     evidence=unless-stopped
-    play orders.js SCENARIO="$scenario" RATE="$rate" SEED="$seed"
+    warm_up
+    play "$scenario" orders.js SCENARIO="$scenario" RATE="$rate" SEED="$seed"
     evidence=always
-    show_errors
+    show_errors "$scenario"
     await_drained
     measure
     audit
-    errors=$(find_broken "$TRUST")
+    errors=$(find_broken "$TRUST" step)
     [ -z "$errors" ] || error "This is not the step that was asked for. The audit says: $findings"$'\n'"$errors"
-    broken=$(find_broken "$CONDITIONS")
+    broken=$(find_broken "$CONDITIONS" step)
     [ -z "$broken" ] || result=fail
     write_line
     [ "$findings" != clean ] || evidence=

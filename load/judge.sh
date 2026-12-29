@@ -1,15 +1,23 @@
 # How run.sh judges a step: when its numbers can be trusted, the five conditions, the audit, and the line in load.csv.
 # run.sh reads this file from the copy of the commit that it plays. So these are the rules of the commit in the line.
 
+# The warm-up may be slow, and it may drop requests because of that. But when requests fail, something else is wrong.
+readonly WARM_UP='
+    .problems[],
+    rule(.failed == 0; "\(.failed) of \(.sent) requests have failed")'
+
 # When one of these is broken, the numbers are not those of the step that was asked for. That is no break point. A
 # request that failed can have stored its order.
 readonly TRUST='
     .problems[],
     rule([.sent, .failed, .dropped, .reply_p50, .reply_p95, .reply_p99, .orders, .measured, .unprocessed, .negative,
-        .backlog, .busiest, .wait_ms[0, 1, 2]] | all(type == "number"); "a number is missing"),
+        .backlog, .busiest, (.wait_ms, .warm_up.wait_ms)[0, 1, 2]] | all(type == "number"); "a number is missing"),
     rule(.orders >= .replies.order_201 and .orders <= .replies.order_201 + .failed;
         "\(.orders) orders are stored, and \(.replies.order_201) were confirmed"),
     rule(.measured + .failed >= .orders; "only \(.measured) of \(.orders) orders are in the time of the step"),
+    rule(.warm_up.orders == .warm_up.replies.order_201 and .warm_up.in_step == 0;
+        "\(.warm_up.orders) orders of the warm-up are stored, \(.warm_up.replies.order_201) were confirmed, and \(
+        .warm_up.in_step) came after the start of the step"),
     rule(.unprocessed + .negative == 0;
         "\(.unprocessed) orders have no time of processing, and \(.negative) have one before they were accepted"),
     rule((.busiest > 0.5) == ($scenario == "hot"); "\(.busiest * 100)% of the orders are for one symbol")'
@@ -38,10 +46,10 @@ audit() {
     [ "$findings" = clean ] || head -n 40 "$work/audit.txt"
 }
 
-# Prints the text of each rule that is not true.
+# Prints the text of each rule that is not true for this report.
 find_broken() {
     jq --raw-output --arg scenario "$scenario" --arg audit "$findings" --argjson limit "$reply_limit" \
-        "def rule(ok; text): if ok then empty else text end; $1" "$work/step.json"
+        "def rule(ok; text): if ok then empty else text end; $1" "$work/$2.json"
 }
 
 write_line() {
@@ -50,7 +58,8 @@ write_line() {
         --arg audit "$findings" --arg result "$result" '
         def round2: . * 100 | round / 100;
         [(.first_ms / 1000 | todate), $commit, $scenario, $rate, (.reply_p50, .reply_p95, .reply_p99 | round2),
-         (.failed / .sent * 1e6 | round / 1e6), .dropped, (.wait_ms[] | round2), .backlog, $audit, $result]
+         (.failed / .sent * 1e6 | round / 1e6), .dropped, ((.wait_ms, .warm_up.wait_ms)[] | round2), .backlog,
+         $audit, $result]
         | map(tostring) | join(",")' "$work/step.json")
     if [ "$reply_limit" != 200 ]; then
         echo "This line is not stored, because the limit for the replies was changed: $line"
