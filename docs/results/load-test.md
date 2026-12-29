@@ -148,11 +148,13 @@ Where the room is **smaller** than what arrives, the queue grows. In step 5, up 
 | --- | --- | --- | --- |
 | Wait p99 of the four partitions | 515, 325, 499, **1,001** | 428, 650, **2,765**, 705 | 2,952, 1,515, 2,056, 3,564 |
 | Orders that waited more than 900 ms | 616, all in one partition | 3,474, all in one partition | 14,048, in all four |
-| The likely reason | More commands: 113 a second in the first ten seconds, the others had 98 to 102 | Slow reads: 1.3 and 1.7 ms for each command in the first 20 seconds, the others at most 0.3 ms | Slow reads: up to 2.1 ms for each command, at some time in every partition |
+| The likely reason | More commands: 113 a second in the first ten seconds, the others had 98 to 102 | Slow reads: they cost 1.1 ms for each command in the first ten seconds and 1.8 ms in the next ten, in the others at most 0.1 ms | Slow reads: up to 2.0 ms for each command, at some time in every partition |
 
 **The slow reads.** To change one order, the engine sometimes read the whole table of orders. In seconds 20 to 30 of step 5, that was 6,578 rows for each command on average. PostgreSQL chose this way when the table was almost empty. It seems that each connection keeps such a choice until PostgreSQL has counted the table again, which was in second 30. This would explain why it does not hit all partitions at once.
 
-These reads can decide whether a step passes, but they are not the only cause. A calculation takes their time out of the recorded steps. Step 4 then has a wait p99 of 564 or 639 ms, depending on the method, and passes. Step 5 has 1,702 or 1,724 ms and still fails. Step 2 had almost none of these reads in its first 20 seconds. In seconds 10 to 20 its wait p99 was still 1,017 ms, but it passed, because over the whole minute it was 968 ms.
+These reads can decide whether a step passes, but they are not the only cause. A calculation takes their time out of the recorded steps, in three ways. Step 4 then has a wait p99 of 631 to 664 ms and passes. Step 5 has 1,169 to 1,431 ms: it still fails, but maybe only just. If each read cost 20% less or more, it would be 631 to 1,053 ms and 1,002 to 1,819 ms, so even step 4 could stay just over the limit. The three ways share most of their data, so they do not prove each other. The true effect can also be larger, because the reads take CPU time from everything else.
+
+Step 2 had almost none of these reads in its first 20 seconds. In seconds 10 to 20 its wait p99 was still 1,017 ms, but it passed, because over the whole minute it was 968 ms.
 
 ### Evidence 1: the time follows the number of trips
 
@@ -217,9 +219,15 @@ This was written before the change was made. **One change:** raise `exchange.eng
 | Commands in one transaction at 400, on average | 1.00 | about 2 |
 | Break point | 400 | between 600 and 800 |
 
-If the wait p99 at 400 stays above 200 ms, the explanation on this page is wrong. A good result does not prove it, because the change works on both causes: the commands of a batch share their trips, and also one slow read. So the next steps must record, before and after the change: the rows read for each command, the wait p99 of each partition, and the trips and the time of each transaction. The change is kept only if the break point moves by more than 10%, as section 6.4 of `the specification` says.
+What counts is the middle result of three runs, as section 6.4 of `the specification` says. For the wait p99 at 400:
 
-The first two numbers come from a calculation that sends the recorded commands through a simple model of the four threads. With one command at a time, the model gives a wait p99 of 938, 2,631 and 3,531 ms for steps 2, 4 and 5. This is close, but its times were taken from the same steps. With up to 20 commands, it gives 40 ms for all three, and up to 65 ms if each trip takes 1.5 times as long. The model has no slow first second, so 100 ms is the more careful number.
+- **Below 100 ms:** as expected. This does not prove the explanation, because the change works on both causes: the commands of a batch share their trips, and also one slow read.
+- **100 to 200 ms:** the direction is right, but the size was not.
+- **Above 200 ms:** the explanation on this page is wrong.
+
+So these things must be recorded before and after the change: the rows read for each command, the wait p99 of each partition, the commands in one transaction, the trips and the time of each transaction, and the CPUs in use in the virtual machine. The change is kept only if the break point moves by more than 10%, as the same section says.
+
+The first two numbers come from a calculation that sends the recorded commands through a simple model of the four threads. With one command at a time, the model gives a wait p99 of 938, 2,631 and 3,531 ms for steps 2, 4 and 5. This is close, but its times were taken from the same steps. For step 1 at 350 it gives only 156 ms, where 380 was measured: the long waits there came from three slow seconds, and the model uses averages of ten seconds. With averages of two seconds it gives 370 ms. With up to 20 commands, it gives 40 ms for steps 2, 4 and 5, and up to 65 ms if each trip takes 1.5 times as long. The model has no slow first second, so 100 ms is the more careful number.
 
 The break point is only a rough guess. The next limit should be the CPUs of the virtual machine. In a straight line from 200 to 400, all 4 would be busy at a little over 600. Trips get slower before that, but there are also fewer of them for each order.
 
