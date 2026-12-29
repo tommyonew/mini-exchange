@@ -23,8 +23,8 @@
         <module>exchange-proof</module>
     </modules>
 
-    <!-- Only versions that Spring Boot does not set. -->
     <properties>
+        <!-- Versions that Spring Boot does not set. -->
         <java.version>17</java.version>
         <mapstruct.version>1.6.3</mapstruct.version>
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
@@ -35,6 +35,24 @@
         <jacoco.version>0.8.16</jacoco.version>
         <pitest.version>1.31.1</pitest.version>
         <pitest-junit5-plugin.version>1.2.3</pitest-junit5-plugin.version>
+
+        <!-- Security fixes that Spring Boot 3.5.16 does not bring, section 1.5 of the specification. Each version has its
+             reason. When a newer Boot brings the same version or a later one, take ours out again. -->
+        <!-- Eight reports, for example CVE-2026-55956: a request could pass a check that should refuse it. -->
+        <tomcat.version>10.1.63</tomcat.version>
+        <!-- Eleven reports, for example CVE-2026-89407: a short text could keep the parser of numbers busy. -->
+        <jackson-bom.version>2.21.10</jackson-bom.version>
+        <!-- CVE-2026-54291, CVE-2026-134841 to CVE-2026-134848: for example, a value could run as SQL. -->
+        <postgresql.version>42.7.15</postgresql.version>
+        <!-- CVE-2026-49844: broken JSON for a number that is not finite. -->
+        <log4j2.version>2.25.5</log4j2.version>
+        <!-- CVE-2025-48924: a long name could end a thread with a StackOverflowError. -->
+        <commons-lang3.version>3.18.0</commons-lang3.version>
+        <!-- The Kafka client brings these two, and Boot does not manage them. So dependencyManagement needs them. -->
+        <!-- CVE-2026-93451, CVE-2026-93452, CVE-2026-108106 and CVE-2026-116590: wrong lengths could end the JVM. -->
+        <snappy-java.version>1.1.10.13</snappy-java.version>
+        <!-- CVE-2026-59949 and CVE-2026-106449 to CVE-2026-106453: the same danger in the other format. -->
+        <lz4-java.version>1.11.4</lz4-java.version>
     </properties>
 
     <dependencyManagement>
@@ -69,6 +87,29 @@
                 <groupId>com.tngtech.archunit</groupId>
                 <artifactId>archunit</artifactId>
                 <version>${archunit.version}</version>
+            </dependency>
+            <!-- The driver now asks for a library that has only annotations. Nothing reads them, and the driver that Boot
+                 brings runs without it too. -->
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${postgresql.version}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>org.checkerframework</groupId>
+                        <artifactId>checker-qual</artifactId>
+                    </exclusion>
+                </exclusions>
+            </dependency>
+            <dependency>
+                <groupId>org.xerial.snappy</groupId>
+                <artifactId>snappy-java</artifactId>
+                <version>${snappy-java.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>at.yawk.lz4</groupId>
+                <artifactId>lz4-java</artifactId>
+                <version>${lz4-java.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
