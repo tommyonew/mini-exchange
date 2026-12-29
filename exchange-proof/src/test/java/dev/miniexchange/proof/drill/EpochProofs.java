@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -68,9 +67,7 @@ final class EpochProofs {
     }
 
     private Map<String, Long> findEpochs() throws IOException {
-        Map<String, Long> epochs = new HashMap<>(new ServiceLog(first).findEpochs());
-        epochs.putAll(new ServiceLog(second).findEpochs());
-        return epochs;
+        return ServiceLog.findEpochs(new ServiceLog(first), new ServiceLog(second));
     }
 
     private List<Settled> findCommands(int partition, Map<String, Long> epochs) {

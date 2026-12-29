@@ -138,7 +138,7 @@ class ServiceLogTest {
     void should_find_the_epoch_that_settled_each_command() throws Exception {
         Files.writeString(log, TWO_EPOCHS);
 
-        assertThat(entries.findEpochs()).containsOnly(entry("PLACE:7", 1L), entry("PLACE:9", 3L),
+        assertThat(ServiceLog.findEpochs(entries)).containsOnly(entry("PLACE:7", 1L), entry("PLACE:9", 3L),
                 entry("CANCEL:7", 3L));
     }
 

@@ -127,9 +127,13 @@ final class ServiceLog {
     }
 
     /** By command, the epoch of the engine that settled it. */
-    Map<String, Long> findEpochs() throws IOException {
+    static Map<String, Long> findEpochs(ServiceLog... logs) throws IOException {
+        List<String> batches = new ArrayList<>();
+        for (ServiceLog log : logs) {
+            batches.addAll(log.service.findLines(" settled a batch "));
+        }
         Map<String, Long> epochs = new HashMap<>();
-        for (String line : service.findLines(" settled a batch ")) {
+        for (String line : batches) {
             SETTLED.matcher(line).results().forEach(batch -> Stream.of(batch.group(2).split(", "))
                     .forEach(command -> epochs.put(command, Long.valueOf(batch.group(1)))));
         }
