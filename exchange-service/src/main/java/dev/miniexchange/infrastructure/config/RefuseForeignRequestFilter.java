@@ -10,6 +10,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +33,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @RequiredArgsConstructor
 class RefuseForeignRequestFilter extends OncePerRequestFilter {
 
+    private static final int USUAL_PORT = 80;
+
     private final Clock clock;
     private final ObjectMapper json;
 
@@ -49,6 +53,9 @@ class RefuseForeignRequestFilter extends OncePerRequestFilter {
         if (!isForThisComputer(request)) {
             return Optional.of("The host name of the request is not 127.0.0.1 or localhost");
         }
+        if (comesFromAnotherPage(request)) {
+            return Optional.of("The request comes from another web page");
+        }
         return Optional.empty();
     }
 
@@ -57,6 +64,18 @@ class RefuseForeignRequestFilter extends OncePerRequestFilter {
         String name = request.getServerName();
         return request.getHeader(HttpHeaders.HOST) != null
                 && ("127.0.0.1".equals(name) || "localhost".equalsIgnoreCase(name));
+    }
+
+    /** A browser sends one Origin at most. It is compared as a whole, so no trick with its parts can work. */
+    private static boolean comesFromAnotherPage(HttpServletRequest request) {
+        List<String> origins = Collections.list(request.getHeaders(HttpHeaders.ORIGIN));
+        return !origins.isEmpty() && (origins.size() > 1 || !origins.get(0).equalsIgnoreCase(originOf(request)));
+    }
+
+    /** What a browser sends for a page of this service. It leaves out the usual port. */
+    private static String originOf(HttpServletRequest request) {
+        String address = request.getScheme() + "://" + request.getServerName();
+        return request.getServerPort() == USUAL_PORT ? address : address + ":" + request.getServerPort();
     }
 
     private void refuse(HttpServletResponse response, String reason) throws IOException {
