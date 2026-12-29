@@ -128,7 +128,19 @@ Five more steps were played to find this, with a recorder that read the database
 | 4 | 400 | 111 | 2,721 | 9 | **fail** |
 | 5 | 400 | 1,077 | 3,515 | 181 | **fail** |
 
-Steps 1 to 4 were planned. Step 5 came later, to measure single trips. One step at 400 passed, but it was only 32 ms below the limit. The long waits start in the first seconds: there, the threads settled fewer commands than came. Later they had a little more room than needed, so a long queue took tens of seconds to go away. In steps 2 and 4, all orders that waited more than 900 ms were in one partition. In step 5, they were in all four.
+Steps 1 to 4 were planned. Step 5 came later, to measure single trips. One step at 400 passed, but it was only 32 ms below the limit.
+
+The long waits start in the first seconds, not at the end. In the first ten seconds of steps 2, 4 and 5, 414, 417 and 418 commands came each second, but the four threads together had room for only 404, 398 and 383. Later they had a little more room than needed, so a long queue took tens of seconds to go away.
+
+A thread cannot help another one. So one partition can have a long queue while the others have none:
+
+| | Step 2 | Step 4 | Step 5 |
+| --- | --- | --- | --- |
+| Wait p99 of the four partitions | 515, 325, 499, **1,001** | 428, 650, **2,765**, 705 | 2,952, 1,515, 2,056, 3,564 |
+| Orders that waited more than 900 ms | 616, all in one partition | 3,474, all in one partition | 14,048, in all four |
+| The likely reason | More commands: 113 a second in the first ten seconds, the others had 98 to 102 | Slow reads: they cost 1.1 ms for each command in the first ten seconds and 1.8 ms in the next ten, in the others at most 0.1 ms | Slow reads: up to 2.0 ms for each command, at some time in every partition |
+
+The slow reads are explained [below](#a-second-cause-slow-reads).
 
 ### Evidence 1: the time follows the number of trips
 
