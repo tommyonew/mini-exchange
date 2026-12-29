@@ -202,6 +202,16 @@ class ServiceLogTest {
                 .containsOnly(entry("PLACE:20", 3L), entry("PLACE:21", 2L));
     }
 
+    /** Each service has its own log. So only the times tell which line is the first one. */
+    @Test
+    void should_find_the_epoch_of_the_second_service_when_its_line_is_older() throws Exception {
+        Files.writeString(log, BATCH.formatted("06.300", 3, "PLACE:20, PLACE:21", 1));
+        Files.writeString(secondLog, SECOND_ENGINE + BATCH.formatted("06.200", 2, "PLACE:20", 0));
+
+        assertThat(ServiceLog.findEpochs(entries, secondEntries))
+                .containsOnly(entry("PLACE:20", 2L), entry("PLACE:21", 3L));
+    }
+
     /** The service writes this line before the commit. So only the database knows whether the order is stored. */
     @Test
     void should_find_the_orders_that_the_service_wanted_to_store_after_the_wake_up() throws Exception {
