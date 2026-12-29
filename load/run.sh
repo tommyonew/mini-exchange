@@ -150,7 +150,9 @@ copy_commit() {
     local old
     commit=$(git -C "$repository" rev-parse HEAD)
     mkdir "$work/copy"
-    (git -C "$repository" archive "$commit" | tar -xf - -C "$work/copy")
+    # Not through a pipe: "tar" ends at the end mark, and then "git" sometimes fails, because it still writes zeros.
+    git -C "$repository" archive --output="$work/copy.tar" "$commit"
+    tar -xf "$work/copy.tar" -C "$work/copy"
     . "$work/copy/load/judge.sh"
     old=$(compose ps --all --quiet)
     [ -z "$old" ] || error 'Containers of mini-exchange exist already. After an error they can have the only copy of' \
