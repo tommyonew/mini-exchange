@@ -106,7 +106,7 @@ in $work. Go to $repository, and then use:
 # Every way out ends here. The screen can be gone by then, so nothing that cannot be written ends this.
 clean_up() {
     local code=$1 command=${2:-}
-    trap '' INT TERM HUP
+    trap '' INT TERM HUP TTOU # TTOU: after "stty tostop", the terminal stops each job that writes on it.
     trap - EXIT
     set +em
     # The service has ended by itself. That is an error under load, also when a stop comes before "play" has seen it.
