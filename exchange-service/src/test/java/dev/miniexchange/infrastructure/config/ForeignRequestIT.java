@@ -32,6 +32,7 @@ class ForeignRequestIT extends IntegrationTest {
     private static final String JSON = "Content-Type: application/json";
     private static final String WRONG_HOST = "The host name of the request is not 127.0.0.1 or localhost";
     private static final String OTHER_PAGE = "The request comes from another web page";
+    private static final String OTHER_SITE = "The request comes from another web site";
 
     @LocalServerPort
     private int port;
@@ -170,6 +171,44 @@ class ForeignRequestIT extends IntegrationTest {
             assertThat(cancel(id, "Host: 127.0.0.1:" + port, "User-Agent: " + client, JSON).status()).isEqualTo(202);
 
             assertThat(commands()).containsExactly("PLACE:" + id, "CANCEL:" + id);
+        }
+    }
+
+    @Nested
+    class SecFetchSite {
+
+        @Test
+        void should_store_no_cancel_when_site_is_foreign() throws IOException {
+            long id = placeOrder();
+            List<String> stored = everything();
+
+            assertRefused(cancel(id, "Host: 127.0.0.1:" + port, "Sec-Fetch-Site: cross-site"), OTHER_SITE);
+
+            assertThat(everything()).isEqualTo(stored);
+            assertThat(commands()).containsExactly("PLACE:" + id);
+        }
+
+        /** Without the filter this gives 202, and the engine cancels the order. */
+        @Test
+        void should_store_no_cancel_when_a_foreign_page_sends_a_form() throws IOException {
+            long id = placeOrder();
+            List<String> stored = everything();
+
+            Reply reply = cancel(id, "Host: 127.0.0.1:" + port, "Origin: https://evil.example",
+                    "Sec-Fetch-Site: cross-site", "Content-Type: text/plain");
+
+            assertRefused(reply, OTHER_PAGE);
+            assertThat(everything()).isEqualTo(stored);
+        }
+
+        /** The user types the address of the description of the API. */
+        @ParameterizedTest
+        @ValueSource(strings = {"/v3/api-docs", "/v3/api-docs.yaml", "/actuator/health"})
+        void should_show_the_page_when_user_opens_it_in_a_browser(String path) throws IOException {
+            Reply reply = send("GET " + path + " HTTP/1.1", "", "Host: localhost:" + port, "Sec-Fetch-Site: none",
+                    "Sec-Fetch-Mode: navigate", "Accept: text/html,application/xhtml+xml,*/*;q=0.8");
+
+            assertThat(reply.status()).isEqualTo(200);
         }
     }
 

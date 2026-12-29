@@ -135,6 +135,39 @@ class RefuseForeignRequestFilterTest {
         }
     }
 
+    /** A browser says with it where a request comes from. */
+    @Nested
+    class SecFetchSite {
+
+        /** The user has typed the address, or the page belongs to this computer. */
+        @ParameterizedTest
+        @ValueSource(strings = {"none", "same-origin", "same-site"})
+        void should_pass_when_site_is_not_foreign(String site) throws Exception {
+            request.addHeader("Host", "127.0.0.1:8080");
+            request.addHeader("Sec-Fetch-Site", site);
+
+            assertPasses();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"cross-site", "Cross-Site"})
+        void should_refuse_when_site_is_foreign(String site) throws Exception {
+            request.addHeader("Host", "127.0.0.1:8080");
+            request.addHeader("Sec-Fetch-Site", site);
+
+            assertRefuses("The request comes from another web site");
+        }
+
+        @Test
+        void should_refuse_when_one_of_two_sites_is_foreign() throws Exception {
+            request.addHeader("Host", "127.0.0.1:8080");
+            request.addHeader("Sec-Fetch-Site", "same-origin");
+            request.addHeader("Sec-Fetch-Site", "cross-site");
+
+            assertRefuses("The request comes from another web site");
+        }
+    }
+
     private void assertPasses() throws ServletException, IOException {
         send();
 
