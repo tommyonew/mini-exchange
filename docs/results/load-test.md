@@ -93,7 +93,9 @@ All steps were played on 2026-12-29, in UTC. In `load.csv`, the commit says whic
 - A step started only when all programs outside of the test together used less than one CPU.
 - When they used more than one CPU on average in the 60 measured seconds, the step was called **disturbed**. It is shown, but it does not count. It was played again, and around the change also the other step of its pair. A script decided this from the CPU alone, before anybody had seen the result. The limit was in the script before the first step.
 
-Five trial steps had tested the recorder and the scripts before: four with 100 orders per second, and `burst` 200. All passed, but they do not count, see [`trials.csv`](raw/load-test/trials.csv). No other step is left out on this page, and none was repeated because of its result.
+Five trial steps had tested the recorder and the scripts before: four with 100 orders per second, and `burst` 200. All passed, but they do not count, see [`trials.csv`](raw/load-test/trials.csv). No step of the runs on this page is left out, and none was repeated because of its result.
+
+More steps were played while the load script was built, and during reviews. Six steps of the reviewers had the settings of the first two runs, see [`review-steps.csv`](raw/load-test/review-steps.csv). They do not count, because they were not part of a planned run. But one of the four at 400 passed.
 
 ## The last run
 
@@ -335,7 +337,7 @@ The middle wait p99 of each three is bold. These pairs do not count, because one
 | 400 | 19 and 20 | **1.03** and 0.28 | 3,137 | **fail** | 55 | pass |
 | 400 | 21 and 22 | **1.11** and 0.85 | 8,481 | **fail** | 56 | pass |
 
-They show the same: at 400, all nine steps before the change failed, and all nine after it passed.
+They show the same: at 400, all nine of these steps before the change failed, and all nine after it passed.
 
 A transaction takes about as long as before, 8.2 to 8.9 ms instead of 7.5 to 8.1, but at 400 it settles two commands. So an engine thread has work in 45% of the time, and no longer in 78% to 82%.
 
@@ -395,9 +397,9 @@ The files are in [`raw/load-test/batch-20`](raw/load-test/batch-20). [`steps.csv
 
 - **Which peak passes.** 500 already fails, and the trial with 200 does not count.
 - **Why 800 went better in the last run.** It passed three times out of three. Before, it was two out of four. The libraries are newer, but the Mac was also used by other programs in another way. Nothing was played to separate the two.
-- **The exact limit.** Before the change it is between 350 and 400, and after it between 800 and 1,000. For `hot` it is between 700 and 800. No rate between them was played.
-- **How much a result can change.** Near the limit, equal steps differ a lot: the wait p99 at 400 was 1,377 and 3,424 ms in the first two runs, and at 800 it was 587, 3,295 and 695 ms after the change. In the last run, 800 had 348, 425 and 545 ms.
-- **Whether 400 also fails without the slow reads.** All nine steps at 400 before the change failed, but each of them had slow reads or busy other programs when its queue began. [`others-at-400.csv`](raw/load-test/batch-20/others-at-400.csv) shows both for every two seconds.
+- **The exact limit.** Before the change it is close to 400: all 8 steps at 350 passed, but also 2 of 18 at 400, with the disturbed steps and the reviews. After the change it is between 800 and 1,000. For `hot` it is between 700 and 800. No rate between them was played.
+- **How much a result can change.** Near the limit, equal steps differ a lot. Before the change, the wait p99 at 400 was 617 to 7,743 ms, without the disturbed steps and with those of the [reviews](raw/load-test/review-steps.csv). After the change, it was 587, 3,295 and 695 ms at 800. In the last run, 800 had 348, 425 and 545 ms.
+- **Whether 400 also fails without the slow reads.** In the comparison, all nine steps at 400 before the change failed, but each of them had slow reads or busy other programs when its queue began. [`others-at-400.csv`](raw/load-test/batch-20/others-at-400.csv) shows both for every two seconds.
 - **Why the engine still reads the whole table of orders.** Nobody has looked at these reads again.
 - **Whether more connections, or some only for the engine, move the break point.** This would be the next change to try, also for `burst`.
 - **What a busy Mac does to 800.** In the disturbed step 33 around the change, other programs used 1.91 CPUs, and 800 failed with 16,520 orders waiting. So it seems that 800 needs the computer almost for itself.
