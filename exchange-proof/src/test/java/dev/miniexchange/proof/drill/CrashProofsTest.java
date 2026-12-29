@@ -37,10 +37,16 @@ class CrashProofsTest {
     }
 
     @ParameterizedTest
-    @EnumSource(names = {"K4", "K5", "K6"})
+    @EnumSource(names = {"K4", "K5"})
     void should_go_on_with_the_batch_when_both_copies_are_in_it(Point point) {
         assertThat(CrashProofs.comesNext(point, List.of("PLACE:3", "PLACE:4"), List.of("PLACE:1", "PLACE:2"),
                 List.of("PLACE:3", "PLACE:3", "PLACE:4", "PLACE:5"))).isTrue();
+    }
+
+    @Test
+    void should_go_on_with_the_batch_when_the_crash_line_names_both_copies() {
+        assertThat(CrashProofs.comesNext(Point.K6, List.of("PLACE:3", "PLACE:3", "PLACE:4"),
+                List.of("PLACE:1", "PLACE:2"), List.of("PLACE:3", "PLACE:3", "PLACE:4", "PLACE:5"))).isTrue();
     }
 
     /** Rule 3 is broken: a command was acknowledged before the commit of its batch. */
@@ -56,6 +62,28 @@ class CrashProofsTest {
     void should_find_that_the_batch_is_missing_when_nothing_waits(Point point) {
         assertThat(CrashProofs.comesNext(point, List.of("PLACE:3", "PLACE:4"),
                 List.of("PLACE:1", "PLACE:2", "PLACE:3", "PLACE:4"), List.of())).isFalse();
+    }
+
+    /** Rule 3 is broken again, but the sweeper has sent both orders twice. The second copies wait, not the batch. */
+    @Test
+    void should_find_that_the_batch_is_missing_when_only_its_second_copies_wait() {
+        assertThat(CrashProofs.comesNext(Point.K6, List.of("PLACE:3", "PLACE:4"),
+                List.of("PLACE:1", "PLACE:2", "PLACE:3", "PLACE:4"), List.of("PLACE:3", "PLACE:4", "PLACE:5")))
+                .isFalse();
+    }
+
+    /** Order 3 was acknowledged too early. Its second copy waits, but it comes after order 4 and not before it. */
+    @Test
+    void should_find_that_a_part_is_missing_when_only_its_second_copy_waits() {
+        assertThat(CrashProofs.comesNext(Point.K6, List.of("PLACE:3", "PLACE:4"),
+                List.of("PLACE:1", "PLACE:2", "PLACE:3"), List.of("PLACE:4", "PLACE:3", "PLACE:5"))).isFalse();
+    }
+
+    /** A crash line without commands proves nothing. */
+    @ParameterizedTest
+    @EnumSource(names = {"K4", "K5", "K6"})
+    void should_find_no_batch_when_the_crash_line_names_no_command(Point point) {
+        assertThat(CrashProofs.comesNext(point, List.of(), List.of("PLACE:1"), List.of("PLACE:2"))).isFalse();
     }
 
     /** Order 2 has only one copy. So it is not a second copy, but a batch that was never acknowledged. */
@@ -78,5 +106,27 @@ class CrashProofsTest {
     void should_name_a_command_once_when_both_copies_are_in_the_batch() {
         assertThat(CrashProofs.toList("partition 0 after [PLACE:3, PLACE:4, PLACE:3]"))
                 .containsExactly("PLACE:3", "PLACE:4");
+    }
+
+    @Test
+    void should_name_each_message_when_both_copies_are_in_the_batch() {
+        assertThat(CrashProofs.toMessages("partition 0 after [PLACE:3, PLACE:4, PLACE:3]"))
+                .containsExactly("PLACE:3", "PLACE:4", "PLACE:3");
+    }
+
+    /** The report shows this list next to the commands of the crash line. */
+    @ParameterizedTest
+    @EnumSource(names = {"K4", "K5"})
+    void should_leave_out_second_copies_when_the_crash_line_does_not_name_them(Point point) {
+        assertThat(CrashProofs.findNext(point, 2, List.of("PLACE:1", "PLACE:2"),
+                List.of("PLACE:1", "PLACE:2", "PLACE:3", "PLACE:3", "PLACE:4", "PLACE:5")))
+                .containsExactly("PLACE:3", "PLACE:4");
+    }
+
+    @Test
+    void should_keep_second_copies_when_the_crash_line_names_them() {
+        assertThat(CrashProofs.findNext(Point.K6, 4, List.of("PLACE:1", "PLACE:2"),
+                List.of("PLACE:1", "PLACE:3", "PLACE:3", "PLACE:4", "PLACE:5")))
+                .containsExactly("PLACE:1", "PLACE:3", "PLACE:3", "PLACE:4");
     }
 }

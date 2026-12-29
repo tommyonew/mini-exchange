@@ -80,6 +80,11 @@ final class CrashProofs {
                 : List.of();
     }
 
+    /** The same list, with each copy of a command. */
+    static List<String> toMessages(String text) {
+        return toList(text);
+    }
+
     private List<String> findCommands() {
         return switch (point) {
             case K3 -> jdbc.queryForList("SELECT event_id FROM outbox WHERE id = ANY (?::bigint[]) ORDER BY id",
@@ -157,7 +162,12 @@ final class CrashProofs {
         List<String> waiting = List.copyOf(messages.tailMap(next).values());
         round.prove(comesNext(point, commands, acknowledged, waiting),
                 "Kafka delivers %s again: from offset %d on it has %s".formatted(commands, next,
-                        waiting.stream().limit(commands.size()).toList()));
+                        findNext(point, commands.size(), acknowledged, waiting)));
+    }
+
+    /** What waits first in the partition of the batch, as many messages as the crash line names. */
+    static List<String> findNext(Point point, int count, List<String> acknowledged, List<String> waiting) {
+        return waiting.stream().limit(count).toList();
     }
 
     /**
