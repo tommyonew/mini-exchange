@@ -156,7 +156,7 @@ Source: [`X1/summary.txt`](raw/crash-drill/sabotage/X1/summary.txt), [`X2-to-X6/
 | P4 | 10 | 0 | 60,339 | 43,588 | 0.2 s |
 | All | 210 | 0 | 294,547 | 202,103 | |
 
-No round of the full mode ended early.
+No round of the full mode ended early. Before the crashes of K4 to K6, the service sent the outbox more slowly than normal, see “What is different from the first runs” below.
 
 | Patch | Drill | Rounds | Red rounds | Ended early | Signs found | Signs expected |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -168,7 +168,7 @@ No round of the full mode ended early.
 | X6 | P3 | 1 | 1 | 0 | a proof line, not drained | C4, not drained |
 | none | R, K4, K2, P4, P3 | 18 | 0 | 0 | none | none |
 
-In X1, one more round ended early, and the script does not count it. The missing check was the reason there too: after the kill, commands came a second time, and all four partitions stood still. So the round had only 17 trades, too few for a judgement. The [lines of the log](raw/crash-drill/batches-of-20/patches/X1/why-seed7-ended-early.txt) show it.
+In X1, one more round ended early, the one with seed 7, and the script does not count it. The missing check was the reason there too: after the kill, commands came a second time, and all four partitions stood still. So the round had only 17 trades, too few for a judgement. The [lines of the log](raw/crash-drill/batches-of-20/patches/X1/why-seed7-ended-early.txt) show it.
 
 **What is different from the first runs**
 
