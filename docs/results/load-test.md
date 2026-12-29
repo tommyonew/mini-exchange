@@ -267,6 +267,8 @@ The files are in [`raw/load-test/batch-20`](raw/load-test/batch-20). [`steps.csv
 
 ## What is not known
 
+- **Other kinds of load.** Section 6.4 of `the specification` names two more scenarios: `hot` sends most orders to one symbol, and `burst` sends many orders in a few seconds. Both are not played yet. All numbers here are for orders that are spread evenly.
+- **The newer libraries.** No step was played with them yet.
 - **The exact limit.** Before the change it is between 350 and 400, and after it between 800 and 1,000. No rate between them was played.
 - **How much a result can change.** Near the limit, equal steps differ a lot: the wait p99 at 400 was 1,377 and 3,424 ms in the first two runs, and at 800 it was 587, 3,295 and 695 ms after the change.
 - **Whether 400 also fails without the slow reads.** All nine steps at 400 before the change failed, but each of them had slow reads or busy other programs when its queue began. [`others-at-400.csv`](raw/load-test/batch-20/others-at-400.csv) shows both for every two seconds.
