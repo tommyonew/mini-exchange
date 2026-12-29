@@ -37,7 +37,8 @@ audit() {
         printf '%s\n' '\pset tuples_only off' 'ANALYZE; BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;'
         sed -E 's/^-- (I[0-9]+) .*/\\echo \1/' "$work/copy/exchange-proof/src/main/resources/audit.sql"
         echo 'COMMIT;'
-    } | sql >"$work/audit.txt" || error 'The audit has not reached its end'
+    } >"$work/audit.sql"
+    sql <"$work/audit.sql" >"$work/audit.txt" || error 'The audit has not reached its end'
     # A query that finds nothing prints "(0 rows)". One that is lost or empty prints nothing, so it is not clean.
     ran=$(sed -nE 's/^(I[0-9]+)$/\1/p; s/^\([0-9]+ rows?\)$/ran/p' "$work/audit.txt" | tr '\n' ' ')
     [ "$ran" = "$(printf 'I%s ran ' {1..10})" ] || error "The audit has not run the queries I1 to I10, but: $ran"

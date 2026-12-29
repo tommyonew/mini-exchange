@@ -3,6 +3,10 @@
 # The number of a process comes only from "$!". Bash sets it before a stop can come in between, so the clean-up knows
 # each process from its first moment. The number never comes from a text, also not from "$(jobs -p)". A wrong word in
 # there could be the number of any process of the user, and "-1" would be all of them.
+#
+# The main shell builds no pipe. A stop can come when only the first command of a pipe runs. Bash then takes the next
+# command of the clean-up for the rest of that pipe, and waits for the first one for ever. In "(a | b)" and "$(a | b)",
+# a stop waits until the whole pipe has ended.
 
 # In seconds, for each command of the clean-up. Docker can hang, and nobody can stop the clean-up.
 readonly CLEAN_UP_LIMIT=180
@@ -29,14 +33,16 @@ follow() {
     return "$code"
 }
 
+# Waits only for the job that it kills, so this always ends.
 kill_job() {
-    [ "${1:-0}" -gt 1 ] && kill -KILL -- "-$1" 2>/dev/null
+    [ "${1:-0}" -gt 1 ] || return
+    kill -KILL -- "-$1" 2>/dev/null
+    wait "$1" 2>/dev/null
 }
 
 kill_jobs() {
     [ -z "$busy" ] || kill_job "${!:-}"
     kill_job "$service"
-    wait 2>/dev/null
 }
 
 # Runs a command of the clean-up, and kills it at the limit.

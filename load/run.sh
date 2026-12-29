@@ -137,7 +137,7 @@ check_call() {
 check_place() {
     local changes
     [ "$(type -P docker k6 jq curl | wc -l)" -eq 4 ] || error 'docker, k6, jq or curl is not installed'
-    java=$(type -P "${JAVA_HOME:+$JAVA_HOME/bin/}java") && "$java" -version 2>&1 | grep -q '"17\.' \
+    java=$(type -P "${JAVA_HOME:+$JAVA_HOME/bin/}java") && [[ $("$java" -version 2>&1) = *'"17.'* ]] \
         || error 'Java 17 is missing. JAVA_HOME must name its folder'
     changes=$(git -C "$repository" status --porcelain --untracked-files=all -- . ':(exclude)docs/results')
     [ -z "$changes" ] || error "A step plays the last commit, and these changes are not in it:"$'\n'"$changes"
@@ -150,7 +150,7 @@ copy_commit() {
     local old
     commit=$(git -C "$repository" rev-parse HEAD)
     mkdir "$work/copy"
-    git -C "$repository" archive "$commit" | tar -xf - -C "$work/copy"
+    (git -C "$repository" archive "$commit" | tar -xf - -C "$work/copy")
     . "$work/copy/load/judge.sh"
     old=$(compose ps --all --quiet)
     [ -z "$old" ] || error 'Containers of mini-exchange exist already. After an error they can have the only copy of' \
@@ -189,10 +189,10 @@ serve() {
 }
 
 start_service() {
-    local start=$SECONDS
+    local start=$SECONDS health=http://127.0.0.1:8080/actuator/health
     start_job serve >"$work/service.log" 2>&1
     service=$!
-    until curl --silent --fail --noproxy '*' http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; do
+    until [[ $(curl --silent --fail --max-time 5 --noproxy '*' $health) = *'"status":"UP"'* ]]; do
         require_service
         [ $((SECONDS - start)) -lt 60 ] || error 'The service is not ready after 60 seconds'
         sleep 0.5
@@ -210,10 +210,10 @@ play() {
 }
 
 # The most frequent errors that k6 has met. Not "head": it would end before "sort" has written everything.
-show_errors() {
+show_errors() (
     sed -nE 's/.*level=error msg="?([^"]*[^" ])"? .*/\1/p' "$work/$1.log" \
         | sort | uniq -c | sort -rn | sed -n 1,5p
-}
+)
 
 set_up_accounts() {
     local found
@@ -252,7 +252,8 @@ measure() {
     sql --set=stepStart="to_timestamp($first / 1000.0)" --set=lastSent="to_timestamp($last / 1000.0)" \
         --set=stepEnd="to_timestamp(($end + 1) / 1000.0)" <"$work/copy/load/measure.sql" >"$work/database.json"
     jq --slurp --compact-output '{warm_up: .[0]} * .[1] * .[2]' "$work/warm_up.json" "$work/$scenario.json" \
-        "$work/database.json" | tee "$work/step.json"
+        "$work/database.json" >"$work/step.json"
+    cat "$work/step.json"
 }
 
 play_step() {
