@@ -41,8 +41,8 @@ class ExchangeConfigTest {
     }
 
     @Test
-    void should_poll_one_record_when_engine_batch_size_is_the_start_value() {
-        assertThat(maxPollRecords).isEqualTo(1);
+    void should_poll_twenty_records_when_application_starts() {
+        assertThat(maxPollRecords).isEqualTo(20);
     }
 
     @Test

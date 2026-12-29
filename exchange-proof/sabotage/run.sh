@@ -115,6 +115,12 @@ check_commit() {
         || echo 'There are changes that are not committed. They are not played.' >&2
 }
 
+# With a wrong size, the rule about trades without their money would be too strict, or it would never find anything.
+read_batch_size() {
+    batch_size=$(find_batch_size)
+    [ -n "$batch_size" ] || fail "There is no exchange.engine.batch-size in $SETTINGS. No drill was played."
+}
+
 # Git must not take the copy for a part of another repository. It would leave out all files there and say nothing.
 apply_patch() {
     local patch=$1
@@ -271,6 +277,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 check_commit
+read_batch_size
 # Bash reads the script while it runs. After the last line it needs nothing more, so nobody can change a run that goes.
 if [ $# = 0 ]; then
     play_with_patches $PATCHES

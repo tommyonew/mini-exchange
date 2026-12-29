@@ -1,0 +1,16 @@
+Step 18 of 38, batch-size 20. Output of load/run.sh, with the load of the Mac before and after it.
+$ ./load/run.sh spread 350
+start:  2026-12-29T13:03:53Z
+uptime: 20:03  up 6 days,  3:28, 1 user, load averages: 2.93 3.87 4.38
+before the start: load 2.93, other programs 0.61 CPUs
+
+Plays spread 350 with seed 1798549433 on commit 27f3321113fe9cb872a8d6d83d4b0120906e1cf9
+{"warm_up":{"sent":6667,"answered":6667,"failed":0,"dropped":0,"loads":[{"name":"warm_up","users":223,"gap_ms":4.5,"dropped":0,"slow":0,"late_p99":1}],"cancels":667,"replies":{"order_201":6000,"cancel_202":211,"cancel_409":456},"late_p99":1,"first_ms":1798549465038,"last_ms":1798549495033,"end_ms":1798549495035,"reply_p50":6.188,"reply_p95":33.096699999999984,"reply_p99":73.95908,"problems":[],"orders":6000,"in_step":0,"wait_ms":[17.946,119.83500000000002,247.49384000000012]},"sent":23334,"answered":23334,"failed":0,"dropped":0,"loads":[{"name":"base","users":389,"gap_ms":2.5714285714285716,"dropped":0,"slow":0,"late_p99":1.1428571428570353}],"cancels":2333,"replies":{"order_201":21001,"cancel_200":3,"cancel_202":708,"cancel_409":1622},"late_p99":1.1428571428570353,"first_ms":1798549495379,"last_ms":1798549555375,"end_ms":1798549555379,"reply_p50":5.9159999999999995,"reply_p95":54.38164999999998,"reply_p99":84.43386,"problems":[],"orders":21001,"measured":21001,"unprocessed":0,"negative":0,"busiest":0.12870815675444026475,"longest_wait_ms":414.722000,"trades":15027,"backlog":13,"wait_ms":[16.771,176.081,259.693]}
+2026-12-29T13:04:55Z,27f3321113fe9cb872a8d6d83d4b0120906e1cf9,spread,350,5.92,54.38,84.43,0,0,16.77,176.08,259.69,17.95,119.84,247.49,13,clean,pass
+pass
+
+exit code: 0
+end:    2026-12-29T13:05:57Z
+uptime: 20:05  up 6 days,  3:31, 1 user, load averages: 4.90 4.53 4.58
+recorder: exit code 0
+meter for other programs: exit code 0

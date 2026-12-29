@@ -1,0 +1,20 @@
+Counted from the reports of the rounds. The wait is the time from the end of the traffic until nothing was pending.
+drill | rounds | green | red | ended early | confirmed orders | trades | cancels that worked | commands sent again by the sweeper | shortest wait | longest wait | first round | last round
+K1 | 10 | 10 | 0 | 0 | 14011 | 9522 | 752 | 0 | 145 ms (seed 7) | 177 ms (seed 1) | 20261229-233338 | 20261229-234844
+K2 | 10 | 10 | 0 | 0 | 13916 | 9507 | 759 | 0 | 145 ms (seed 9) | 168 ms (seed 2) | 20261229-233356 | 20261229-234859
+K3 | 10 | 10 | 0 | 0 | 12671 | 8553 | 692 | 0 | 142 ms (seed 6) | 192 ms (seed 4) | 20261229-233410 | 20261229-234912
+K4 | 10 | 10 | 0 | 0 | 10710 | 7200 | 615 | 0 | 142 ms (seed 10) | 278 ms (seed 8) | 20261229-233424 | 20261229-234926
+K5 | 10 | 10 | 0 | 0 | 12330 | 8388 | 684 | 0 | 139 ms (seed 10) | 157 ms (seed 2) | 20261229-233438 | 20261229-234939
+K6 | 10 | 10 | 0 | 0 | 12663 | 8591 | 719 | 0 | 145 ms (seed 3) | 162 ms (seed 2) | 20261229-233453 | 20261229-234952
+K7 | 10 | 10 | 0 | 0 | 7841 | 5123 | 429 | 0 | 137 ms (seed 5) | 154 ms (seed 8) | 20261229-233507 | 20261229-235006
+summary of the drill:
+   K1: rounds 10, red 0, seeds of the red rounds []
+   K2: rounds 10, red 0, seeds of the red rounds []
+   K3: rounds 10, red 0, seeds of the red rounds []
+   K4: rounds 10, red 0, seeds of the red rounds []
+   K5: rounds 10, red 0, seeds of the red rounds []
+   K6: rounds 10, red 0, seeds of the red rounds []
+   K7: rounds 10, red 0, seeds of the red rounds []
+failsafe-summary.xml: completed 73, errors 0, failures 0, skipped 0
+test cases in the test report of Maven: 70 rounds, 3 other tests of the class, 0 failed
+The reports, the summary of the drill and Maven agree.

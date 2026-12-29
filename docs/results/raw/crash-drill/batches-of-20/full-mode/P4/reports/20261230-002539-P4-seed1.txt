@@ -1,0 +1,33 @@
+GREEN  P4, seed 1
+     paused 1796 ms after the traffic had begun, chosen by the seed were 1588 ms: 8 requests were cut off, and partitions [0, 2, 3] were in the middle of a batch
+     commands in Kafka that the first service had not acknowledged at the pause, by partition: {0=4, 1=4, 2=5, 3=14}
+ok   the second service has answered all requests that the first one left: 8 that the pause has cut off, and 8 with those that came in the pause
+     orders that the second service has confirmed before the wake-up: 3688
+ok   at the wake-up, the second service had the newest epoch of each partition: {0=2, 1=2, 2=2, 3=2}, in the database: {0=2, 1=2, 2=2, 3=2}
+ok   at the wake-up, the partitions belonged to {0=exchange-2-0, 1=exchange-2-1, 2=exchange-2-2, 3=exchange-2-3}, and the commands without an acknowledgment were {0=9, 1=8, 2=5, 3=5}
+ok   process 39929 stood still for 20338 ms, needed: 20000. Its state before the wake-up was T
+ok   orders that the second service has confirmed in the 5125 ms after the wake-up: 1574, and 30 of them were accepted after 5000 ms
+ok   pending commands 202 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261230-002539-P4-seed1/service-2.log
+ok   partition 0 of the first service was in the middle of a batch at the pause. It was refused 86 ms after the wake-up, because PostgreSQL had ended its transaction
+ok   partition 1 of the first service was between two batches at the pause. It was refused 1229 ms after the wake-up, because epoch 1 of partition 1 was over
+ok   partition 2 of the first service was in the middle of a batch at the pause. It was refused 86 ms after the wake-up, because PostgreSQL had ended its transaction
+ok   partition 3 of the first service was in the middle of a batch at the pause. It was refused 77 ms after the wake-up, because PostgreSQL had ended its transaction
+ok   process 39929 still runs, its state is S, and its log has 0 entries from the time of the pause
+     late work of the first service after the wake-up: 6 requests failed. It wanted to store 0 orders, and 0 of them are stored
+     at the end, the partitions belong to {0=exchange-1-0, 1=exchange-1-1, 2=exchange-1-2, 3=exchange-1-3}
+     the engines of each partition, with their times from the pause on:
+ok   partition 0: epoch 1 is of the first service since -1623ms, settled 100 commands; epoch 2 is of the second service since +10058ms, settled 1096 commands; epoch 3 is of the first service since +21490ms, settled 91 commands; epoch 4 is of the second service since +22572ms, settled 0 commands; epoch 5 is of the first service since +23617ms, settled 266 commands. 0 commands were settled after a newer epoch had begun, 0 are in no log, and 0 claims gave an epoch that was there already
+ok   partition 1: epoch 1 is of the first service since -1623ms, settled 115 commands; epoch 2 is of the second service since +10058ms, settled 1101 commands; epoch 3 is of the first service since +22606ms, settled 285 commands. 0 commands were settled after a newer epoch had begun, 0 are in no log, and 0 claims gave an epoch that was there already
+ok   partition 2: epoch 1 is of the first service since -1663ms, settled 114 commands; epoch 2 is of the second service since +10058ms, settled 1075 commands; epoch 3 is of the first service since +21486ms, settled 106 commands; epoch 4 is of the second service since +22554ms, settled 0 commands; epoch 5 is of the first service since +23590ms, settled 271 commands. 0 commands were settled after a newer epoch had begun, 0 are in no log, and 0 claims gave an epoch that was there already
+ok   partition 3: epoch 1 is of the first service since -1664ms, settled 105 commands; epoch 2 is of the second service since +10057ms, settled 1062 commands; epoch 3 is of the first service since +21492ms, settled 112 commands; epoch 4 is of the second service since +22586ms, settled 0 commands; epoch 5 is of the first service since +23648ms, settled 258 commands. 0 commands were settled after a newer epoch had begun, 0 are in no log, and 0 claims gave an epoch that was there already
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 5713, needed: 100
+ok   trades: 4049, needed: 50
+ok   cancels that worked: 321, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=216, stored=6897, unknown=8}
+     first command after the last start: 9850 ms
+     service: it runs, see target/drill/20261230-002539-P4-seed1/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261230-002539-P4-seed1/service-2.log, commands sent again by its sweeper: 0

@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -126,12 +127,21 @@ final class ServiceLog {
                         Integer.parseInt(engine.group(1)), Long.parseLong(engine.group(2)), timeOf(line)))).toList();
     }
 
-    /** By command, the epoch of the engine that settled it. */
-    Map<String, Long> findEpochs() throws IOException {
+    /**
+     * By command, the epoch of the engine that settled it. The line about a batch names all its commands, also those
+     * that an older batch had settled. So the first line that names a command counts, in whichever log it is. A cancel
+     * that came too early would be named before it is settled, but P4 has none, because the relays keep the order.
+     */
+    static Map<String, Long> findEpochs(ServiceLog... logs) throws IOException {
+        List<String> batches = new ArrayList<>();
+        for (ServiceLog log : logs) {
+            batches.addAll(log.service.findLines(" settled a batch "));
+        }
+        batches.sort(Comparator.comparing(ServiceLog::timeOf));
         Map<String, Long> epochs = new HashMap<>();
-        for (String line : service.findLines(" settled a batch ")) {
+        for (String line : batches) {
             SETTLED.matcher(line).results().forEach(batch -> Stream.of(batch.group(2).split(", "))
-                    .forEach(command -> epochs.put(command, Long.valueOf(batch.group(1)))));
+                    .forEach(command -> epochs.putIfAbsent(command, Long.valueOf(batch.group(1)))));
         }
         return epochs;
     }

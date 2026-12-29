@@ -49,7 +49,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.support.Acknowledgment;
 
-/** What the consumer does with one batch. With the batch size of today, a real one never holds two partitions. */
+/** What the consumer does with one batch. Each thread has one partition, so a real one seldom holds two of them. */
 @ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class OrderCommandConsumerTest {
 

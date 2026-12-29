@@ -1,0 +1,13 @@
+From service-2.log of the round 20261230-001526-P3-seed8, the longest wait of all rounds. Long lists are cut.
+One cancel was sent before its order came back from the outbox. The engine skipped it, because it did not know the
+order yet (rule M9 of the specification): "tooEarly=1". The sweeper sent the cancel again more than 10 seconds later. The outbox
+row of the cancel has the id 1085.
+
+2026-12-30T00:15:41.916+07:00 A cancel of order 1092 of account 3 is requested
+2026-12-30T00:15:41.944+07:00 Kafka has confirmed the outbox rows [... 1085 ... (13 rows)]
+2026-12-30T00:15:43.600+07:00 Partition 2 settled a batch in epoch 2: [... CANCEL:1092 ... (20 commands)], BatchOutcome[processed=19, trades=18, duplicates=0, tooEarly=1]
+2026-12-30T00:15:45.421+07:00 The sweeper has marked 16 commands as unsent, because they had no effect yet
+2026-12-30T00:15:45.448+07:00 Partition 2 settled a batch in epoch 2: [PLACE:1088, PLACE:1094, PLACE:1093, PLACE:1092, PLACE:1097, PLACE:1100], BatchOutcome[processed=6, trades=9, duplicates=0, tooEarly=0]
+2026-12-30T00:15:53.450+07:00 The sweeper has marked 1 commands as unsent, because they had no effect yet
+2026-12-30T00:15:53.470+07:00 Kafka has confirmed the outbox rows [1085]
+2026-12-30T00:15:53.479+07:00 Partition 2 settled a batch in epoch 2: [CANCEL:1092], BatchOutcome[processed=1, trades=0, duplicates=0, tooEarly=0]

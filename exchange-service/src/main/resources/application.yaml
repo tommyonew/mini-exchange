@@ -56,7 +56,7 @@ spring:
       concurrency: 4
 exchange:
   engine:
-    batch-size: 1                       # start value of the load test, raised only after a measurement
+    batch-size: 20                      # most commands in one transaction, see docs/results/load-test.md
   relay:
     tick: 10ms
     batch-size: 500

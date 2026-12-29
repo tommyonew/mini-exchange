@@ -1,0 +1,14 @@
+Commit d88ead7d9dc1ce6ab657d0b0b9741c523c58c88c, 2026-12-30 00:31
+
+| Patch | Protection removed | Drill | Rounds | Red rounds | Red, not counted | Ended early | Signs found | Signs expected | Time | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| X1 | the check for processed ids | R | 10 | 5 | 0 | 1 | not drained | I9, not drained | 511 s | ok |
+| X2 | ledger and match in one transaction | K4 | 1 | 1 | 0 | 0 | I5, I6, a proof line | I5, I6 | 30 s | ok |
+| X3 | the outbox | K2 | 1 | 1 | 0 | 0 | C5, I9, R1, a proof line | C5 | 31 s | ok |
+| X4 | the epoch check | P4 | 5 | 5 | 0 | 0 | C4, I10, I4, I5, I6, I8, R1, a proof line, not drained | I4, I5, R1 | 253 s | ok |
+| X5 | the locked update of balances | R | 3 | 3 | 0 | 0 | I2, I5, not drained | I2, I5 | 235 s | ok |
+| X6 | the sweeper | P3 | 1 | 1 | 0 | 0 | a proof line, not drained | not drained, C4 | 92 s | ok |
+
+X1: 20261230-003713-R-seed7 does not count, because its engines stood still before step 6
+X3: orders of C5 that were never sent, so they are lost: 987, 991
+

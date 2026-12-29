@@ -186,6 +186,21 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
                 .order().orderId();
     }
 
+    void cancel(long orderId) {
+        steps.requestCancel(orderId);
+    }
+
+    double commands(String result) {
+        return metric("exchange.commands?tag=result:" + result);
+    }
+
+    /** Read in the same way as the drills and the load test read it. */
+    double metric(String name) {
+        ResponseEntity<JsonNode> metric = http.getForEntity("/actuator/metrics/" + name, JsonNode.class);
+        assertThat(metric.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return metric.getBody().at("/measurements/0/value").asDouble();
+    }
+
     void awaitBatchesOfPartition0(int count) {
         await().atMost(HANG_LIMIT)
                 .untilAsserted(() -> verify(partitions, atLeast(count)).advanceSequence(eq(0), anyLong()));

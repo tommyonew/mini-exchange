@@ -1,0 +1,37 @@
+The batch that was under way when the service died at K4, K5 or K6. A full batch has 20 commands.
+The size comes from the line "died at call" in the report of the round. K4 and K5 name only the commands that had an effect in this batch, K6 names all of them.
+The batches before the crash come from the log of the service, which is not stored here. The log line of a batch comes after its commit, so at K6 it can also be there for the crashed batch.
+drill | seed | died at call | commands in the crashed batch | batches settled before the crash, of all partitions | full ones among them | commands that came twice
+K4 | 1 | 30 | 1 | 29 | 14 | 0
+K4 | 2 | 20 | 8 | 22 | 9 | 0
+K4 | 3 | 36 | 20 | 36 | 17 | 0
+K4 | 4 | 26 | 12 | 27 | 11 | 0
+K4 | 5 | 17 | 20 | 18 | 7 | 0
+K4 | 6 | 32 | 19 | 36 | 12 | 0
+K4 | 7 | 23 | 8 | 25 | 12 | 0
+K4 | 8 | 38 | 20 | 38 | 15 | 0
+K4 | 9 | 29 | 2 | 34 | 12 | 0
+K4 | 10 | 19 | 3 | 22 | 7 | 0
+K5 | 1 | 46 | 10 | 45 | 13 | 0
+K5 | 2 | 33 | 5 | 32 | 15 | 0
+K5 | 3 | 54 | 16 | 53 | 24 | 0
+K5 | 4 | 41 | 3 | 40 | 16 | 0
+K5 | 5 | 28 | 9 | 27 | 10 | 0
+K5 | 6 | 49 | 20 | 48 | 13 | 0
+K5 | 7 | 36 | 3 | 35 | 16 | 0
+K5 | 8 | 58 | 13 | 57 | 24 | 0
+K5 | 9 | 44 | 20 | 43 | 19 | 0
+K5 | 10 | 31 | 8 | 30 | 8 | 0
+K6 | 1 | 46 | 20 | 46 | 22 | 0
+K6 | 2 | 33 | 4 | 35 | 13 | 0
+K6 | 3 | 54 | 4 | 56 | 24 | 0
+K6 | 4 | 41 | 20 | 41 | 17 | 0
+K6 | 5 | 28 | 3 | 29 | 10 | 0
+K6 | 6 | 49 | 20 | 50 | 16 | 0
+K6 | 7 | 36 | 20 | 36 | 16 | 0
+K6 | 8 | 58 | 20 | 59 | 26 | 0
+K6 | 9 | 44 | 20 | 45 | 21 | 0
+K6 | 10 | 31 | 20 | 31 | 12 | 0
+K4: 3 of 10 crashed batches were full, 9 had more than one command, sizes 1, 2, 3, 8, 8, 12, 19, 20, 20, 20
+K5: 2 of 10 crashed batches were full, 10 had more than one command, sizes 3, 3, 5, 8, 9, 10, 13, 16, 20, 20
+K6: 7 of 10 crashed batches were full, 10 had more than one command, sizes 3, 4, 4, 20, 20, 20, 20, 20, 20, 20

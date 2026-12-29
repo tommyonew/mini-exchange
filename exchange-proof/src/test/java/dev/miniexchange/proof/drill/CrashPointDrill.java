@@ -43,8 +43,9 @@ class CrashPointDrill extends DrillSetup {
     }
 
     /**
-     * The traffic has run for 1.5 to 3.5 seconds then. One second normally has 270 new orders and 35 runs of the relay.
-     * The engine settles 150 batches in it, and 50 of them have a trade. After a restart it builds four books.
+     * The traffic has run for 1 to 6 seconds then. One second normally has 270 new orders and 30 runs of the relay.
+     * With the slow relay of K4 to K6, the engine settles about 23 batches in it, and 21 of them have a trade. After a
+     * restart it builds four books.
      *
      * <p>The rounds of a point must die far apart. The random numbers of neighbouring seeds often lie close together.
      */
@@ -53,9 +54,18 @@ class CrashPointDrill extends DrillSetup {
         return switch (point) {
             case K1, K2 -> 600 + (int) (400 * share);
             case K3 -> 50 + (int) (50 * share);
-            case K4 -> 75 + (int) (75 * share);
-            case K5, K6 -> 250 + (int) (250 * share);
+            case K4 -> 15 + (int) (25 * share);
+            case K5, K6 -> 25 + (int) (35 * share);
             case K7 -> 1 + (int) (4 * share);
+        };
+    }
+
+    /** For the service that dies. With the normal tick of the relay, K4 to K6 would nearly never hit a full batch. */
+    static List<String> settingsOf(Point point, int calls) {
+        List<String> crash = List.of("--drill.crash.point=" + point, "--drill.crash.calls=" + calls);
+        return switch (point) {
+            case K4, K5, K6 -> Stream.concat(crash.stream(), Stream.of("--exchange.relay.tick=500ms")).toList();
+            default -> crash;
         };
     }
 
@@ -86,7 +96,7 @@ class CrashPointDrill extends DrillSetup {
             round.awaitEnoughTraffic();
             first.close();
         }
-        ServiceProcess dying = round.startService("--drill.crash.point=" + point, "--drill.crash.calls=" + calls);
+        ServiceProcess dying = round.startService(settingsOf(point, calls).toArray(String[]::new));
         if (point == Point.K1) {
             round.deposit(MUCH_MORE);
         }

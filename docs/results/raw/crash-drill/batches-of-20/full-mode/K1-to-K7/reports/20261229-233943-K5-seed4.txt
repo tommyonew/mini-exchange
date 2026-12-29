@@ -1,0 +1,17 @@
+GREEN  K5, seed 4
+ok   died at call 41 of K5: partition 1 at 125. Open rows: [order 531 OPEN 0, order 533 OPEN 0, order 532 FILLED 80, order 518 PARTIALLY_FILLED 80, ledger TRADE:1:123:1, PLACE:532 as number 123 of partition 1, PLACE:533 as number 124 of partition 1, PLACE:531 as number 125 of partition 1, trade 1:123:1, partition 1 at 125 in epoch 1]
+ok   stored of them before the restart: []
+ok   Kafka delivers [PLACE:532, PLACE:533, PLACE:531] again: from offset 8412 on it has [PLACE:532, PLACE:533, PLACE:531]
+ok   of the numbers, trades and postings, stored after the restart: [ledger TRADE:1:123:1, PLACE:532 as number 123 of partition 1, PLACE:533 as number 124 of partition 1, PLACE:531 as number 125 of partition 1, trade 1:123:1]
+ok   pending commands 149 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-233943-K5-seed4/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1365, needed: 100
+ok   trades: 924, needed: 50
+ok   cancels that worked: 85, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=35, 422 INSUFFICIENT_FUNDS=77, stored=1684, unknown=304}
+     first command after the last start: 3488 ms
+     service: exit code 137, see target/drill/20261229-233943-K5-seed4/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-233943-K5-seed4/service-2.log, commands sent again by its sweeper: 0

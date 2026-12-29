@@ -1,0 +1,9 @@
+Commit d88ead7d9dc1ce6ab657d0b0b9741c523c58c88c, 2026-12-30 00:50
+
+| Patch | Protection removed | Drill | Rounds | Red rounds | Red, not counted | Ended early | Signs found | Signs expected | Time | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| none-R | nothing | R | 10 | 0 | 0 | 0 | none | none | 147 s | ok |
+| none-K4 | nothing | K4 | 1 | 0 | 0 | 0 | none | none | 30 s | ok |
+| none-K2 | nothing | K2 | 1 | 0 | 0 | 0 | none | none | 31 s | ok |
+| none-P4 | nothing | P4 | 5 | 0 | 0 | 0 | none | none | 192 s | ok |
+| none-P3 | nothing | P3 | 1 | 0 | 0 | 0 | none | none | 43 s | ok |
