@@ -1,0 +1,19 @@
+Step 22 of 29, batch-size 20. Output of load/run.sh, with the load of the Mac before and after it.
+$ ./load/run.sh spread 1000
+start:  2026-12-29T21:57:32Z
+uptime:  4:57  up 6 days, 12:22, 1 user, load averages: 2.34 4.23 11.78
+before the start: load 2.34, other programs 0.92 CPUs
+
+Plays spread 1000 with seed 1798581452 on commit 4caf68d7fde7831a5f51e434a1e864f1aa55556b
+1084 order got 503 BACKLOG_FULL
+{"warm_up":{"sent":6667,"answered":6667,"failed":0,"dropped":0,"loads":[{"name":"warm_up","users":223,"gap_ms":4.5,"dropped":0,"slow":0,"late_p99":1}],"cancels":667,"replies":{"order_201":6000,"cancel_200":1,"cancel_202":191,"cancel_409":475},"late_p99":1,"first_ms":1798581484969,"last_ms":1798581514965,"end_ms":1798581514969,"reply_p50":5.072,"reply_p95":11.539699999999996,"reply_p99":26.465319999999995,"problems":[],"orders":6000,"in_step":0,"wait_ms":[15.037500000000001,30.474850000000007,161.22733000000082]},"sent":66667,"answered":66667,"failed":1900,"dropped":0,"loads":[{"name":"base","users":1112,"gap_ms":0.9,"dropped":0,"slow":2,"late_p99":29.599999999998545}],"cancels":6667,"replies":{"order_201":58100,"order_503":1900,"cancel_202":6558,"cancel_409":109},"late_p99":29.599999999998545,"first_ms":1798581515415,"last_ms":1798581575436,"end_ms":1798581575447,"reply_p50":101.012,"reply_p95":256.2908,"reply_p99":397.5294999999999,"problems":[],"orders":58100,"measured":58100,"unprocessed":0,"negative":0,"busiest":0.12685025817555938038,"longest_wait_ms":22372.562000,"trades":42095,"backlog":19915,"wait_ms":[14737.3545,20755.50055,21779.10508]}
+2026-12-29T21:58:35Z,4caf68d7fde7831a5f51e434a1e864f1aa55556b,spread,1000,101.01,256.29,397.53,0.0285,0,14737.35,20755.5,21779.11,15.04,30.47,161.23,19915,clean,fail
+fail: 99% of the replies need up to 397.5294999999999 ms, the limit is 200 ms
+1900 of 66667 requests have failed
+99% of the orders wait up to 21779.10508 ms for the engine, the limit is 1000 ms
+
+exit code: 1
+end:    2026-12-29T21:59:43Z
+uptime:  4:59  up 6 days, 12:24, 1 user, load averages: 8.42 5.90 11.37
+recorder: exit code 0
+meter for other programs: exit code 0
