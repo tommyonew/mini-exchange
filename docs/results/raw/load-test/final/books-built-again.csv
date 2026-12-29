@@ -2,6 +2,7 @@
 # From the log lines "Partition ... has a new engine in epoch ...: ... live orders, ... ms" of the service, in all 210 rounds of the full crash drill with batches of 20 (commit d88ead7d9dc1ce6ab657d0b0b9741c523c58c88c, 2026-12-29 to 2026-12-30). A small script copied the lines.
 # service: 1 is the first start of the service in the round. 2 and more are new starts after a kill, or the second service of P4. With 1, the same service took the partition again.
 # The first engine of each partition in a round is not here, because its book was empty. The time from the start of the process to the first book is not in it.
+# The ten rounds of P2 have no line here: P2 stops only Kafka, so the service ran on, and each partition kept its first engine. The lines are from the other 200 rounds.
 drill,seed,service,partition,epoch,live_orders,ms
 K1,1,2,0,2,52,13
 K1,1,2,1,2,54,11
