@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
-import java.util.OptionalLong;
+import java.util.NavigableMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -149,11 +149,18 @@ final class CrashProofs {
      * place comes back only by the sweeper. One behind it shows that older batches were never acknowledged.
      */
     private void proveDeliveryAgain() {
-        List<List<Long>> copies = OrderCommandMessages.findOffsets(commands);
+        NavigableMap<Long, String> messages = OrderCommandMessages.findCommands(partition);
         long next = OrderCommandMessages.findNextOffset(partition);
-        round.prove(!copies.contains(List.of())
-                        && copies.stream().mapToLong(offsets -> offsets.get(0)).min().equals(OptionalLong.of(next)),
-                "Kafka delivers " + commands + " again: the offsets are " + copies + ", and the next one is " + next);
+        List<String> acknowledged = List.copyOf(messages.headMap(next).values());
+        List<String> waiting = List.copyOf(messages.tailMap(next).values());
+        round.prove(comesNext(commands, acknowledged, waiting), "Kafka delivers %s again: from offset %d on it has %s"
+                .formatted(commands, next, waiting.stream().limit(commands.size()).toList()));
+    }
+
+    /** Whether the engine goes on with this batch. The other two lists are all messages of its partition. */
+    static boolean comesNext(List<String> batch, List<String> acknowledged, List<String> waiting) {
+        return !waiting.isEmpty() && batch.contains(waiting.get(0)) && waiting.containsAll(batch)
+                && batch.stream().noneMatch(acknowledged::contains);
     }
 
     /** Without live orders, there would be no book to build. */
