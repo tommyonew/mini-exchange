@@ -4,7 +4,9 @@
 
 **The answer.** 350 orders per second passed in both runs, and 400 failed in both. At 400, the replies were still fast and no order was lost. But some orders waited too long for the engine: the slowest 1% waited about 1.4 seconds or more in the first run, and about 3.4 seconds or more in the second one. The limit is 1 second.
 
-Nothing was tuned for these runs. This page belongs to section 6.4 of [`the specification`](../../the specification). All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test). The five lines of `load.csv` with the commit `be51846c1e95ae8c5cf614f39249c5c9bbc01ab7` belong to the part [Why 400 fails](#why-400-fails).
+**After one change** in the settings, 800 orders per second passed and 1,000 failed. Each was played three times, and the middle result counts. See [After one change](#after-one-change-up-to-20-commands-in-one-transaction).
+
+Nothing was tuned for the first two runs. This page belongs to section 6.4 of [`the specification`](../../the specification). All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test). The five lines of `load.csv` with the commit `be51846c1e95ae8c5cf614f39249c5c9bbc01ab7` belong to the part [Why 400 fails](#why-400-fails). The 38 lines with the commits `5ecd7dcb7cf9311136706c41bcc92962b6f399c7` and `27f3321113fe9cb872a8d6d83d4b0120906e1cf9` belong to the part [After one change](#after-one-change-up-to-20-commands-in-one-transaction).
 
 ## What was measured
 
@@ -52,7 +54,7 @@ The load generator, the service, PostgreSQL and Kafka all shared one small compu
 | Way to the engine | A timer sends new orders and cancels to Kafka 10 ms after its last turn, at most 500 at a time. |
 | Connections to the database | at most 20 |
 
-All settings are those of section 5.4 of `the specification`, without a change. The full list is in [`machine-and-settings.txt`](raw/load-test/machine-and-settings.txt).
+All settings are those of section 5.4 of `the specification` at that time. Later, `batch-size` was changed to 20 there. The full list is in [`machine-and-settings.txt`](raw/load-test/machine-and-settings.txt).
 
 ## Results
 
@@ -240,7 +242,149 @@ The break point is only a rough guess. The next limit should be the CPUs of the 
 - The full crash drill must stay green, above all the crashes in the middle of a transaction and before Kafka knows about it. The audit must be clean after every step.
 - Rows of balances stay locked longer, so the reply p99 must be watched too.
 
+## After one change: up to 20 commands in one transaction
+
+**The result.** With this one change, the break point moves from 400 to 1,000 orders per second, and the published speed from 350 to 800. At 400, the wait p99 falls from 2,686 to 44 ms. Section 6.4 of `the specification` keeps a change only if the break point moves by more than 10%. So this one stays. But 800 is close to the limit: one of its three counted runs failed.
+
+**What was changed.** Only the value of `exchange.engine.batch-size`, from 1 to 20. Before, an engine thread settled one command in each transaction. Now it takes the commands of its partition that the Kafka client has already fetched, up to 20, and settles them together. They share the trips to the database. The part [Why 400 fails](#why-400-fails) explains why this should help.
+
+### How it was measured
+
+All 38 steps were played on 2026-12-29 from 11:48 to 14:22 UTC, with the recorder of the part above. **Before** is commit `5ecd7dcb7cf9311136706c41bcc92962b6f399c7` with batch size 1. **After** is commit `27f3321113fe9cb872a8d6d83d4b0120906e1cf9` with batch size 20. In the service, only this value is different. Computer and versions are those of [Where and when](#where-and-when).
+
+- **In turns.** Before and after were played directly after each other, three times at 400 and three times at 350. So a slow hour of the Mac hits both. The middle result of three counts.
+- **Quiet Mac.** The Mac was also used for other things. A step started only when the load of the last minute was below 5, and when all programs outside of the test used less than one CPU together.
+- **Disturbed steps.** When these programs used more than one CPU on average in the 60 measured seconds, the step was called disturbed. Then both steps of its pair were played again, and the first two do not count. A script decided this from the CPU alone, before anybody had seen the result.
+
+This rule was written down before the first step. No step is left out here. One trial step at 100 had tested the scripts before, in a clone of the repository, and its line is not in `load.csv`. The audit was clean after every one of the 38 steps.
+
+### Before and after
+
+All times are in milliseconds.
+
+| Orders per second | Steps | Before: wait p50 | Wait p99 | Reply p99 | Result | After: wait p50 | Wait p99 | Reply p99 | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 400 | 7 and 8 | 297 | 2,823 | 31 | **fail** | 15 | 43 | 20 | pass |
+| 400 | 15 and 16 | 110 | **2,686** | 24 | **fail** | 16 | 48 | 23 | pass |
+| 400 | 23 and 24 | 59 | 1,251 | 24 | **fail** | 15 | **44** | 19 | pass |
+| 350 | 11 and 12 | 21 | 132 | 15 | pass | 14 | 34 | 16 | pass |
+| 350 | 17 and 18 | 23 | 439 | 21 | pass | 17 | 260 | 84 | pass |
+| 350 | 25 and 26 | 22 | **239** | 18 | pass | 15 | **97** | 34 | pass |
+
+The middle wait p99 of each three is bold. These pairs do not count, because one of their steps was disturbed:
+
+| Orders per second | Steps | CPUs of other programs, before and after | Before: wait p99 | Result | After: wait p99 | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| 400 | 1 and 2 | **2.91** and 0.32 | 45,415 | **fail** | 89 | pass |
+| 400 | 3 and 4 | 0.47 and **1.11** | 7,743 | **fail** | 90 | pass |
+| 400 | 5 and 6 | **1.08** and 0.46 | 1,794 | **fail** | 61 | pass |
+| 350 | 9 and 10 | 0.19 and **1.04** | 278 | pass | 36 | pass |
+| 400 | 13 and 14 | **1.66** and 0.24 | 24,217 | **fail** | 47 | pass |
+| 400 | 19 and 20 | **1.03** and 0.28 | 3,137 | **fail** | 55 | pass |
+| 400 | 21 and 22 | **1.11** and 0.85 | 8,481 | **fail** | 56 | pass |
+
+They show the same: at 400, all nine steps before the change failed, and all nine after it passed.
+
+### The new break point
+
+These steps have batch size 20. As in the first runs, the rate was doubled until a step failed. Then came three rates in between, and then the last good rate and the break rate until each had three results that count.
+
+| Step | Orders per second | CPUs of other programs | Wait p99 | Reply p99 | Failed requests | Not sent by k6 | Orders waiting at the end | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 27 | 800 | 0.36 | 587 | 150 | 0% | 0 | 76 | pass |
+| 28 | 1,600 | **1.10**, does not count | 39,976 | 2,098 | 34.1% | 34,457 | 20,141 | **fail** |
+| 29 | 1,600 | 0.58 | 40,210 | 1,866 | 37.4% | 28,283 | 20,503 | **fail** |
+| 30 | 1,000 | 0.87 | 31,252 | 1,128 | 17.1% | 86 | 19,821 | **fail** |
+| 31 | 1,200 | 0.81 | 31,511 | 2,167 | 25.2% | 10,150 | 20,211 | **fail** |
+| 32 | 1,400 | 0.59 | 35,426 | 1,657 | 34.3% | 11,975 | 18,310 | **fail** |
+| 33 | 800 | **1.91**, does not count | 35,858 | 3,920 | 0.05% | 9,442 | 16,520 | **fail** |
+| 34 | 800 | 0.60 | 3,295 | 298 | 0% | 0 | 299 | **fail** |
+| 35 | 1,000 | 0.43 | 26,084 | 623 | 11.1% | 0 | 18,016 | **fail** |
+| 36 | 800 | 0.45 | 695 | 179 | 0% | 0 | 41 | pass |
+| 37 | 1,000 | **1.40**, does not count | 36,849 | 1,565 | 25.4% | 3,929 | 20,184 | **fail** |
+| 38 | 1,000 | 0.94 | 26,067 | 554 | 11.0% | 0 | 19,427 | **fail** |
+
+At 800, the middle result is a wait p99 of 695 ms: a pass. At 1,000, it is 26,084 ms: a fail.
+
+| | Before | After |
+| --- | --- | --- |
+| Break point | 400 | 1,000 |
+| Published speed | 350 | 800 |
+
+All failed requests at 1,000 and above got the reply `503`. The service refuses new orders when 20,000 commands wait. This is what it should do when too much comes.
+
+### Expected and measured
+
+| | Before | Expected | After | |
+| --- | --- | --- | --- | --- |
+| Wait p99 at 400, middle of three | 2,686 ms | below 100 ms | 44 ms | right |
+| Commands in one transaction at 400 | 1.00 | about 2 | 1.89 to 2.01 | right |
+| Break point | 400 | between 600 and 800 | 1,000 | **wrong**, it is higher |
+| CPUs of the virtual machine | 2.5 to 2.6 of 4 at 400 | all 4 busy at a little over 600 | 3.3 to 3.4 of 4 at 800 | **wrong**, they last longer |
+| The next limit | | the CPUs of the virtual machine | the connections to the database are used up first, see below | **wrong**, or only a part of it |
+
+The model had given a wait p99 of 40 to 65 ms at 400 with up to 20 commands. Measured were 43 to 48 ms.
+
+**What happened inside.** These are the three counted pairs at 400:
+
+| | Before | After |
+| --- | --- | --- |
+| Trips in one transaction | 8.63 to 8.65 | 9.75 to 9.84 |
+| Trips for one command | 8.63 to 8.65 | 4.90 to 5.17 |
+| Time of one transaction | 7.5 to 8.1 ms | 8.2 to 8.9 ms |
+| Time for one command | 7.5 to 8.1 ms | 4.4 ms |
+| Share of the time in which an engine thread has work | 78% to 82% | 45% |
+| Wait p99 of a partition, from the fastest to the slowest | 345 to 2,881 ms | 41 to 53 ms |
+| Rows of the table of orders read for one command by reading the whole table | 0, 995 and 204 | 1,659, 1,538 and 1,165 |
+| CPUs in use in the virtual machine, of 4 | 2.53 to 2.59 | 2.12 to 2.15 |
+| Share of the time in which a program there waited for a CPU | 36% to 38% | 24% to 25% |
+| Share of the CPUs of the Mac in use | 71% to 78% | 63% to 66% |
+
+This fits the explanation. A transaction takes about as long as before, but it settles two commands. So each command costs a little more than half of the time, and the threads have room again. No partition has a long queue any more.
+
+**400 also fails without the slow reads.** The part above could not separate these reads from the trips, and the change was expected to help against both. Now step 7 gives an answer: it had almost none of these reads and still failed, with 2,823 ms. Steps 5 and 21, which do not count, show the same. After the change, there were more of these reads than before, and the waits were still short. So the reads do little harm as long as the threads have room.
+
+**The warm-up** is shorter too. Its wait p99 was 509 to 1,193 ms in the six counted steps before the change, and 197 to 298 ms in the six after it.
+
+### Why 1,000 fails
+
+**Most likely, the connections are used up.** The service has at most 20 connections to PostgreSQL, and the requests and the engine share them. The six counted steps show it:
+
+| | Steps at 800 | Steps at 1,000 |
+| --- | --- | --- |
+| Threads that waited for a free connection, on average | 10 to 34 | 146 to 170 |
+| Time until a thread got a connection, on average | 8 to 28 ms | 114 to 126 ms |
+| Open transactions of the four engine threads, on average | 2.5 to 3.0 | 1.0 |
+| Open transactions of everything else, on average | 13 to 15 | 16 |
+| Time of one transaction of the engine, with the wait for a connection | 29 to 43 ms | 118 to 144 ms |
+| Commands in one transaction | 6.5 to 9.4 | 19.7 to 19.8 |
+| Commands settled in a second | 822 to 830 | 527 to 639 |
+
+At 1,000, an engine thread waits for a connection most of the time, because the requests hold nearly all of them. So the exchange settles **fewer** commands than at 800, although more come. Then the queue grows until the service refuses new orders. The batches are full at 20, so a larger batch alone is no sure help.
+
+The CPUs of the virtual machine are nearly busy at both rates: 3.2 to 3.4 of 4, and for 66% to 72% of the time a program there waited for one. This makes every transaction longer, so the connections are also held longer. The recordings cannot separate these two causes.
+
+**800 is the edge.** Step 34 failed in the same way, but only for a short time. In seconds 10 to 20, the engine settled 580 commands a second, while 845 came. From second 11 on, between 54 and 185 threads waited for a connection. The queue grew to almost 3,000 commands, and at second 31 it was gone. The reply p99 of the two runs that passed was 150 and 179 ms, and the limit is 200.
+
+### What the change cost
+
+- **Replies:** at 400, the reply p99 went from 24 to 31 ms down to 19 to 23 ms. At 350, it was higher after the change in all three pairs: 16, 84 and 34 ms instead of 15, 21 and 18. In steps 18 and 26, the slow seconds are the ones in which other programs were busy: they used 1.8 to 3.0 CPUs in most of seconds 2 to 20 of step 18, and about 1.5 in seconds 12 to 16 of step 26. On average, both steps stayed below one CPU, so they count. This is the likely reason, but these six steps cannot prove that the change costs nothing at 350.
+- **Errors reach further:** an error takes back up to 20 commands instead of one. Then all of them are settled again. In the counted steps, the engine had no error. In two disturbed steps, one before the change (1) and one after it (33), an engine thread got no connection for 3 seconds. The partition went on by itself after 2 and 3 seconds, and the audit was clean.
+- **Crashes:** the crash drill in quick mode is green with batches of 20. All 17 rounds lost nothing and doubled nothing, see [`quick-drill.txt`](raw/load-test/batch-20/quick-drill.txt). The full drill had not been played with this value when this was written.
+
+### What is still not known
+
+- **Whether more connections, or connections only for the engine, move the break point.** This would be the next change to try. It was not tried here.
+- **The exact limit.** It is between 800 and 1,000. No rate between them was played.
+- **What a busy Mac does to 800.** In the disturbed step 33, other programs used 1.91 CPUs, and 800 failed with 16,520 orders waiting. So it seems that 800 needs the computer almost for itself.
+- **What another batch size does.** Only 1 and 20 were measured. In the counted steps at 400, no transaction had more than 13 commands, so there a limit above 13 should change little.
+- **Why the whole table of orders is still read.** The reads were not looked at again.
+
+The files are in [`raw/load-test/batch-20`](raw/load-test/batch-20). [`steps.csv`](raw/load-test/batch-20/steps.csv) has all 38 steps, and each file says how it was made.
+
 ## What the numbers do not show
+
+This list is about the steps before the change. What is not known after it stands at the end of the part above.
 
 - **The speed of a server.** Everything shared one small computer, and k6 took a part of it. PostgreSQL ran in a virtual machine, and a commit there does not wait until the data is on the SSD of the Mac for good. That takes less time than waiting for this SSD would take. How a server compares was not measured.
 - **The exact limit.** It is somewhere between 350 and 400. No rate between them was played.
@@ -254,7 +398,7 @@ The break point is only a rough guess. The next limit should be the CPUs of the 
 
 You need the tools of `the plan`, section 1, a running Docker, and the free ports 8080, 15432 and 19092. A step takes about two minutes.
 
-`run.sh` always plays the last commit. After a later change, the same command measures another service. To measure the service of this page, make a clone of the repository and check out the commit of this page there, see [Where and when](#where-and-when).
+`run.sh` always plays the last commit. After a later change, the same command measures another service. To measure the service of this page, make a clone of the repository and check out the commit of the step there. Each line of `raw/load.csv` has its commit.
 
 The script also adds a line to `raw/load.csv`. In a clone, nobody can take this line for a result of this page.
 
