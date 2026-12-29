@@ -99,7 +99,7 @@ leave_evidence() {
 in $work. Go to $repository, and then use:
     docker compose start postgres                                     when it does not run
     docker compose exec postgres psql --username=exchange exchange    to look at the tables
-    docker compose down --volumes                                     to remove everything"
+    docker compose down --volumes; rm -r '$work'    to remove everything, also the logs"
     containers='' work=''
 }
 
