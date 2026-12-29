@@ -85,6 +85,10 @@ final class EpochProofs {
                 .sorted(Comparator.comparing(owned -> owned.engine().epoch())).toList();
     }
 
+    /**
+     * The numbers of commands can be wrong by the batch at the pause, because the first service writes its line about
+     * this batch only after the wake-up. The second one can have named the same commands before that.
+     */
     private static String describe(List<Owned> engines, List<Settled> commands, Instant paused) {
         return engines.stream().map(owned -> "epoch %d is of the %s service since %+dms, settled %d commands".formatted(
                 owned.engine().epoch(), owned.service(), Duration.between(paused, owned.engine().time()).toMillis(),
