@@ -43,7 +43,7 @@ public class GlobalExceptionHandler {
 
     private final Clock clock;
 
-    /** The use case threw it inside its transaction, so nothing is stored. No endpoint expects the last three codes. */
+    /** The use case threw it inside its transaction, so nothing is stored. No endpoint expects the last four codes. */
     @ExceptionHandler
     public ResponseEntity<ErrorResponse> refuse(ExchangeException error, HttpServletRequest request) {
         return switch (error.code()) {
@@ -51,7 +51,8 @@ public class GlobalExceptionHandler {
             case ORDER_ALREADY_FILLED, CLIENT_ORDER_ID_REUSED, DEPOSIT_ID_REUSED -> refuse(HttpStatus.CONFLICT, error);
             case INSUFFICIENT_FUNDS -> refuse(HttpStatus.UNPROCESSABLE_ENTITY, error);
             case BACKLOG_FULL -> refuse(HttpStatus.SERVICE_UNAVAILABLE, error);
-            case VALIDATION_FAILED, PARTITION_FENCED, INTERNAL_ERROR -> reportUnexpected(error, request);
+            case VALIDATION_FAILED, PARTITION_FENCED, REQUEST_NOT_ALLOWED, INTERNAL_ERROR ->
+                    reportUnexpected(error, request);
         };
     }
 
