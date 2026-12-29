@@ -31,6 +31,7 @@ class ForeignRequestIT extends IntegrationTest {
               "quantity": 100 }""";
     private static final String JSON = "Content-Type: application/json";
     private static final String WRONG_HOST = "The host name of the request is not 127.0.0.1 or localhost";
+    private static final String OTHER_PAGE = "The request comes from another web page";
 
     @LocalServerPort
     private int port;
@@ -97,6 +98,76 @@ class ForeignRequestIT extends IntegrationTest {
             long id = placeOrder();
 
             assertThat(cancel(id, "Host: " + host).status()).isEqualTo(202);
+
+            assertThat(commands()).containsExactly("PLACE:" + id, "CANCEL:" + id);
+        }
+    }
+
+    @Nested
+    class Origin {
+
+        /** The last one is a page of another service on this computer. */
+        @ParameterizedTest
+        @ValueSource(strings = {"https://evil.example", "null", "http://127.0.0.1:1", "http://127.0.0.1.example.com",
+            "http://localhost@example.com", "http://localhost:3000"})
+        void should_store_no_cancel_when_origin_is_foreign(String origin) throws IOException {
+            long id = placeOrder();
+            List<String> stored = everything();
+
+            assertRefused(cancel(id, "Host: 127.0.0.1:" + port, "Origin: " + origin), OTHER_PAGE);
+
+            assertThat(everything()).isEqualTo(stored);
+            assertThat(commands()).containsExactly("PLACE:" + id);
+        }
+
+        @Test
+        void should_store_no_cancel_when_one_of_two_origins_is_foreign() throws IOException {
+            long id = placeOrder();
+
+            assertRefused(cancel(id, "Host: 127.0.0.1:" + port, "Origin: http://127.0.0.1:" + port,
+                    "Origin: https://evil.example"), OTHER_PAGE);
+
+            assertThat(commands()).containsExactly("PLACE:" + id);
+        }
+
+        /** A form of a web page can send this without a question to the service. */
+        @Test
+        void should_store_no_deposit_when_origin_is_foreign() throws IOException {
+            List<String> stored = everything();
+
+            assertRefused(send("POST /internal/api/v1/deposits HTTP/1.1", DEPOSIT, "Content-Type: text/plain",
+                    "Host: localhost:" + port, "Origin: https://evil.example"), OTHER_PAGE);
+
+            assertThat(everything()).isEqualTo(stored);
+        }
+
+        /** The browser asks this before it sends JSON. Without a yes, it does not send the order. */
+        @Test
+        void should_refuse_the_question_of_the_browser_when_origin_is_foreign() throws IOException {
+            assertRefused(send("OPTIONS /api/v1/orders HTTP/1.1", "", "Host: 127.0.0.1:" + port,
+                    "Origin: https://evil.example", "Access-Control-Request-Method: POST",
+                    "Access-Control-Request-Headers: content-type"), OTHER_PAGE);
+        }
+
+        /** A browser leaves out the port 80 in both headers. */
+        @ParameterizedTest
+        @ValueSource(strings = {"127.0.0.1:%d", "localhost:%d", "localhost"})
+        void should_store_the_cancel_when_origin_is_the_service_itself(String form) throws IOException {
+            long id = placeOrder();
+            String host = form.formatted(port);
+
+            assertThat(cancel(id, "Host: " + host, "Origin: http://" + host).status()).isEqualTo(202);
+
+            assertThat(commands()).containsExactly("PLACE:" + id, "CANCEL:" + id);
+        }
+
+        /** What the client of the drill and the load script send. Neither has an Origin or a body. */
+        @ParameterizedTest
+        @ValueSource(strings = {"Java-http-client/17.0.21.1", "Grafana k6/2.4.0"})
+        void should_store_the_cancel_when_client_is_no_browser(String client) throws IOException {
+            long id = placeOrder();
+
+            assertThat(cancel(id, "Host: 127.0.0.1:" + port, "User-Agent: " + client, JSON).status()).isEqualTo(202);
 
             assertThat(commands()).containsExactly("PLACE:" + id, "CANCEL:" + id);
         }

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -77,6 +78,59 @@ class RefuseForeignRequestFilterTest {
 
             assertThat(linesOfTheFilter(log)).singleElement().asString().contains(" INFO ",
                     "A request is refused with 403 REQUEST_NOT_ALLOWED: The host name of the request is not");
+            assertThat(log).doesNotContain("evil");
+        }
+    }
+
+    /** A browser writes the origin of a page in small letters, and it leaves out the usual port 80. */
+    @Nested
+    class Origin {
+
+        @ParameterizedTest
+        @CsvSource({"127.0.0.1:8080, http://127.0.0.1:8080", "localhost:8080, http://localhost:8080",
+            "localhost:41234, http://localhost:41234", "LOCALHOST:8080, http://localhost:8080",
+            "localhost:8080, HTTP://LocalHost:8080", "localhost, http://localhost", "localhost:80, http://localhost"})
+        void should_pass_when_origin_is_the_service_itself(String host, String origin) throws Exception {
+            request.addHeader("Host", host);
+            request.addHeader("Origin", origin);
+
+            assertPasses();
+        }
+
+        /** Only the exact text of our own origin passes. So no trick with the parts of an address can work. */
+        @ParameterizedTest
+        @ValueSource(strings = {"https://evil.example", "null", "", "https://127.0.0.1:8080", "http://localhost:8080",
+            "http://127.0.0.1:3000", "http://127.0.0.1", "http://127.0.0.1:80808", "http://127.0.0.1.example.com:8080",
+            "http://127.0.0.1:8080.example.com", "http://127.0.0.1:8080@example.com", "http://127.0.0.1:8080/",
+            "http://example.com/http://127.0.0.1:8080", "http://example.com#http://127.0.0.1:8080", "127.0.0.1:8080",
+            "http://127.0.0.1:8080 https://evil.example", "http://127.0.0.1:8080, https://evil.example"})
+        void should_refuse_when_origin_is_anything_else(String origin) throws Exception {
+            request.addHeader("Host", "127.0.0.1:8080");
+            request.addHeader("Origin", origin);
+
+            assertRefuses("The request comes from another web page");
+        }
+
+        /** No browser sends two. So nobody knows which one is true. */
+        @ParameterizedTest
+        @ValueSource(strings = {"https://evil.example", "null", "http://127.0.0.1:8080"})
+        void should_refuse_when_there_are_two_origins(String second) throws Exception {
+            request.addHeader("Host", "127.0.0.1:8080");
+            request.addHeader("Origin", "http://127.0.0.1:8080");
+            request.addHeader("Origin", second);
+
+            assertRefuses("The request comes from another web page");
+        }
+
+        @Test
+        void should_log_one_line_without_the_origin_when_it_refuses(CapturedOutput log) throws Exception {
+            request.addHeader("Host", "127.0.0.1:8080");
+            request.addHeader("Origin", "https://evil.example");
+
+            send();
+
+            assertThat(linesOfTheFilter(log)).singleElement().asString().contains(" INFO ",
+                    "A request is refused with 403 REQUEST_NOT_ALLOWED: The request comes from another web page");
             assertThat(log).doesNotContain("evil");
         }
     }
