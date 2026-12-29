@@ -14,6 +14,12 @@ readonly CLEAN_UP_LIMIT=180
 # Busy has a value while the last job can still run.
 service='' busy=''
 
+# When nobody can read the text of Bash's own echo any more, Bash keeps it. Then it lands in front of the next text, or
+# in the result of the next "$(...)", or in the saved tables. A process of its own takes the text along when it ends.
+echo() {
+    /bin/echo "$@"
+}
+
 # Starts a command as a job with its own process group. So it can be killed with all that it has started, and a second
 # Ctrl-C does not reach Docker. Only this command: every other one would then take the terminal away from the shell of
 # the user, when run.sh runs in the background.

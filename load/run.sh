@@ -10,9 +10,10 @@
 # 15432 and 19092.
 #
 # Exit code 0: the step has passed. 1: it has failed. 2: an error, so the step says nothing about the speed and writes
-# no line. The logs and all tables stay in load/target when the audit finds something, after an error under load, and
-# after a stop between the end of the load and a clean audit. When they cannot be saved, the containers stay.
-# After kill -9, the service and the containers stay.
+# no line. The logs and all tables stay in load/target when the audit finds something, and after an error under load.
+# After a stop by hand they stay when nobody knows yet whether all is well: from the end of the warm-up load until the
+# warm-up is drained and in order, and from the end of the load until a clean audit. A stop while a load runs keeps
+# nothing. When they cannot be saved, the containers stay. After kill -9, the service and the containers stay.
 # SEED=5 plays the orders of the step with this seed again. REPLY_LIMIT_MS=1 changes the limit for the replies, to see
 # a step fail. Then it writes no line, because it does not belong to the results.
 set -euo pipefail
@@ -47,16 +48,10 @@ csv=$repository/docs/results/raw/load.csv
 reply_limit=${REPLY_LIMIT_MS:-200}
 seed=${SEED:-$(date +%s)}
 # The containers are starting or running. Explained has a value when the reason for the end is on the screen. The
-# evidence is the logs and the tables. It stays "unless-stopped" by hand while the load runs. After an error it stays
-# "always", and also from the end of the load until the audit is clean, because until then nobody knows whether the
-# step was healthy.
+# evidence is the logs and the tables. It stays "unless-stopped" by hand while a load runs. After an error it stays
+# "always", and also from the end of a load until the warm-up is in order or the audit of the step is clean, because
+# until then nobody knows whether the service was healthy.
 work='' containers='' evidence='' explained='' findings=''
-
-# When nobody can read the text of Bash's own echo any more, Bash keeps it. Then it lands in front of the next text, or
-# in the result of the next "$(...)", or in the saved tables. A process of its own takes the text along when it ends.
-echo() {
-    /bin/echo "$@"
-}
 
 # Also in the logs, because the screen can be gone.
 complain() {
@@ -236,12 +231,19 @@ await_drained() {
     error "Not drained: $pending commands still wait after $DRAIN_LIMIT seconds. The audit says: $findings"
 }
 
+# Plays the orders of the warm-up or of the step, and waits until they are processed.
+play_load() {
+    evidence=unless-stopped
+    play "$1" orders.js SCENARIO="$scenario" RATE="$rate" SEED="$seed"
+    evidence=always
+    show_errors "$1"
+    await_drained
+}
+
 # A new Java process is slow. When its first load goes wrong, that says nothing about the rate, so it is an error.
 warm_up() {
     local broken
-    play warm_up orders.js SCENARIO="$scenario" RATE="$rate" SEED="$seed"
-    show_errors warm_up
-    await_drained
+    play_load warm_up
     broken=$(find_broken "$WARM_UP" warm_up)
     [ -z "$broken" ] || { audit; error "The warm-up has gone wrong. The audit says: $findings"$'\n'"$broken"; }
 }
@@ -270,12 +272,8 @@ play_step() {
     start_containers
     start_service
     set_up_accounts
-    evidence=unless-stopped
     warm_up
-    play "$scenario" orders.js SCENARIO="$scenario" RATE="$rate" SEED="$seed"
-    evidence=always
-    show_errors "$scenario"
-    await_drained
+    play_load "$scenario"
     measure
     audit
     errors=$(find_broken "$TRUST" step)
