@@ -1,0 +1,7 @@
+# The peak of each step of burst, from the times of each order and cancel in the tables.
+# most_commands_waiting: stored and not yet matched at one moment, and when that was, in seconds from the start of the load. The peak ends after 35 seconds.
+# queue_gone_after_s: from the end of the peak to the first moment at which at most 20 commands waited. refused: replies with 503.
+step,scenario,orders_per_second,counts,most_commands_waiting,at_second,queue_gone_after_s,refused,not_sent_by_k6
+18,burst,1000,yes,5849,39.1,6.1,0,10273
+23,burst,500,yes,5127,36.5,2.5,0,1269
+25,burst,1000,yes,6134,38.7,5.9,0,9431
