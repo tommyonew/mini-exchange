@@ -4,6 +4,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.proof.drill.CrashAspect.Point;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.OptionalLong;
@@ -206,12 +207,12 @@ final class CrashProofs {
     /** The counter starts at 0 with each process. When a later batch is stored, the old one has come again. */
     private void proveDuplicatesSkipped(ServiceProcess service) {
         awaitProgress();
-        double duplicates = readCounter(service, "exchange.commands?tag=result:duplicate");
+        double duplicates = readCounter(service.address(), "exchange.commands?tag=result:duplicate");
         round.prove(duplicates >= commands.size(), "duplicates after the restart: " + duplicates);
     }
 
-    static double readCounter(ServiceProcess service, String name) {
-        return RestClient.create(service.address().toString()).get().uri("/actuator/metrics/" + name).retrieve()
+    static double readCounter(URI service, String name) {
+        return RestClient.create(service.toString()).get().uri("/actuator/metrics/" + name).retrieve()
                 .body(JsonNode.class).at("/measurements/0/value").asDouble();
     }
 

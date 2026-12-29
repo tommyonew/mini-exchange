@@ -171,7 +171,7 @@ class DrillRoundDrill extends DrillSetup {
             ServiceProcess next = round.startService();
             round.awaitEnoughTraffic();
             round.proveAfterDraining(() -> sentAgain.addAll(List.of(next.commandsSentAgain(),
-                    (long) CrashProofs.readCounter(next, "exchange.sweeper.reopened"))));
+                    (long) CrashProofs.readCounter(next.address(), "exchange.sweeper.reopened"))));
         });
 
         assertThat(played.problems()).isEmpty();
