@@ -50,7 +50,7 @@ The tests use a real PostgreSQL and a real Kafka in containers. They force error
 - The change that should raise the limit of 350 orders per second, with the numbers before and after it
 - Load tests with one busy symbol and with a short burst of orders
 
-**Limits:** there is no login, so the service listens only on `127.0.0.1`. There are no market orders and no fees. PostgreSQL and Kafka run as one server each, without a copy. All symbols, accounts and prices are invented.
+**Limits:** there is no login, so the service listens only on `127.0.0.1`. Whoever reaches its port can also make deposits through `/internal`. Kafka has no login either, so the engine trusts the account, the price and the quantity in each message. There are no market orders and no fees. PostgreSQL and Kafka run as one server each, without a copy. All symbols, accounts and prices are invented.
 
 ## Test
 
