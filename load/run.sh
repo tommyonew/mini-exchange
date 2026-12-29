@@ -79,6 +79,7 @@ sql() {
 }
 
 # Fails when something is not saved. A dump that was cut short looks like a good one, but its last lines are missing.
+# Not "grep -q": it would end before "tail" has written everything, and sometimes "tail" then fails.
 keep_evidence() {
     local target=$folder/target/$scenario-$rate-seed$seed-$commit
     compose logs --no-color --timestamps postgres >"$work/postgres.log" 2>&1
@@ -88,7 +89,7 @@ keep_evidence() {
         && cp "$work"/*.log "$work"/*.json "$work"/*.txt "$target" \
         && compose exec --no-TTY postgres timeout "$SQL_LIMIT" pg_dump --username=exchange exchange \
             | gzip >"$target/tables.part" \
-        && gzip -dc "$target/tables.part" | tail -n 9 | grep -q '^-- PostgreSQL database dump complete' \
+        && gzip -dc "$target/tables.part" | tail -n 9 | grep '^-- PostgreSQL database dump complete' >/dev/null \
         && mv "$target/tables.part" "$target/tables.sql.gz" || return 1
     echo "The logs and the tables are in $target" >&2 || :
 }
@@ -206,6 +207,12 @@ play() {
     [ "$code" = 0 ] || error "k6 has ended $script with exit code $code: $(tail -n 3 "$work/$script.log")"
 }
 
+# The most frequent errors that k6 has met. Not "head": it would end before "sort" has written everything.
+show_errors() {
+    sed -nE 's/.*level=error msg="?([^"]*[^" ])"? .*/\1/p' "$work/orders.js.log" \
+        | sort | uniq -c | sort -rn | sed -n 1,5p
+}
+
 set_up_accounts() {
     local found
     play setup.js
@@ -250,7 +257,7 @@ play_step() {
     evidence=unless-stopped
     play orders.js SCENARIO="$scenario" RATE="$rate" SEED="$seed"
     evidence=always
-    sed -nE 's/.*level=error msg="?([^"]*[^" ])"? .*/\1/p' "$work/orders.js.log" | sort | uniq -c | sort -rn | head -n 5
+    show_errors
     await_drained
     measure
     audit
