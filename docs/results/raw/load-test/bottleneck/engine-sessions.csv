@@ -1,0 +1,164 @@
+# What the database sessions of the engine did, from pg_stat_activity ten times a second.
+# A session belongs to the engine when it holds a lock on the table engine_partition (pg_locks). Only the engine uses this table. So only the time between the first statement and the end of the commit is in here.
+# seen: how often a session was found in this state. ms_per_command: mean number of sessions in this state, divided by the commands settled per second.
+# "waits for the next statement" is the state "idle in transaction" with the wait ClientRead: the last answer is on its way to the service, or the next statement is not there yet.
+step,rate,from_second,to_second,samples,last_statement,state,seen,share_of_open_time,ms_per_command
+1,350,0,10,100,all together,PostgreSQL waits for the next statement,202,84.9%,5.58
+1,350,0,10,100,all together,PostgreSQL works,27,11.3%,0.75
+1,350,0,10,100,all together,commit,9,3.8%,0.25
+1,350,10,30,200,all together,PostgreSQL waits for the next statement,344,83.9%,4.76
+1,350,10,30,200,all together,PostgreSQL works,45,11.0%,0.62
+1,350,10,30,200,all together,commit,21,5.1%,0.29
+1,350,30,60,300,all together,PostgreSQL waits for the next statement,486,83.2%,4.48
+1,350,30,60,300,all together,PostgreSQL works,71,12.2%,0.65
+1,350,30,60,300,all together,commit,27,4.6%,0.25
+1,350,0,60,600,all together,PostgreSQL waits for the next statement,1032,83.8%,4.76
+1,350,0,60,600,all together,PostgreSQL works,143,11.6%,0.66
+1,350,0,60,600,all together,commit,57,4.6%,0.26
+2,400,0,10,100,all together,PostgreSQL waits for the next statement,259,86.9%,6.47
+2,400,0,10,100,all together,PostgreSQL works,26,8.7%,0.65
+2,400,0,10,100,all together,commit,13,4.4%,0.32
+2,400,10,30,200,all together,PostgreSQL waits for the next statement,458,82.2%,5.56
+2,400,10,30,200,all together,PostgreSQL works,55,9.9%,0.67
+2,400,10,30,200,all together,commit,44,7.9%,0.53
+2,400,10,30,200,begin,PostgreSQL waits for the next statement,1,0.2%,0.01
+2,400,10,30,200,begin,PostgreSQL works,2,0.4%,0.02
+2,400,10,30,200,lock the partition,PostgreSQL waits for the next statement,43,7.7%,0.52
+2,400,10,30,200,lock the partition,PostgreSQL works,4,0.7%,0.05
+2,400,10,30,200,find processed,PostgreSQL waits for the next statement,59,10.6%,0.72
+2,400,10,30,200,find processed,PostgreSQL works,3,0.5%,0.04
+2,400,10,30,200,save processed,PostgreSQL waits for the next statement,56,10.1%,0.68
+2,400,10,30,200,save processed,PostgreSQL works,1,0.2%,0.01
+2,400,10,30,200,change orders,PostgreSQL waits for the next statement,77,13.8%,0.94
+2,400,10,30,200,change orders,PostgreSQL works,13,2.3%,0.16
+2,400,10,30,200,save trades,PostgreSQL waits for the next statement,31,5.6%,0.38
+2,400,10,30,200,save trades,PostgreSQL works,3,0.5%,0.04
+2,400,10,30,200,ledger 1 to 5,PostgreSQL waits for the next statement,130,23.3%,1.58
+2,400,10,30,200,ledger 1 to 5,PostgreSQL works,26,4.7%,0.32
+2,400,10,30,200,advance,PostgreSQL waits for the next statement,61,11.0%,0.74
+2,400,10,30,200,advance,PostgreSQL works,3,0.5%,0.04
+2,400,10,30,200,commit,commit,44,7.9%,0.53
+2,400,30,60,299,all together,PostgreSQL waits for the next statement,634,86.8%,5.07
+2,400,30,60,299,all together,PostgreSQL works,65,8.9%,0.52
+2,400,30,60,299,all together,commit,31,4.2%,0.25
+2,400,30,60,299,begin,PostgreSQL waits for the next statement,1,0.1%,0.01
+2,400,30,60,299,lock the partition,PostgreSQL waits for the next statement,102,14.0%,0.82
+2,400,30,60,299,lock the partition,PostgreSQL works,1,0.1%,0.01
+2,400,30,60,299,find processed,PostgreSQL waits for the next statement,77,10.5%,0.62
+2,400,30,60,299,find processed,PostgreSQL works,6,0.8%,0.05
+2,400,30,60,299,save processed,PostgreSQL waits for the next statement,72,9.9%,0.58
+2,400,30,60,299,save processed,PostgreSQL works,2,0.3%,0.02
+2,400,30,60,299,change orders,PostgreSQL waits for the next statement,77,10.5%,0.62
+2,400,30,60,299,change orders,PostgreSQL works,23,3.2%,0.18
+2,400,30,60,299,save trades,PostgreSQL waits for the next statement,38,5.2%,0.30
+2,400,30,60,299,save trades,PostgreSQL works,2,0.3%,0.02
+2,400,30,60,299,ledger 1 to 5,PostgreSQL waits for the next statement,195,26.7%,1.56
+2,400,30,60,299,ledger 1 to 5,PostgreSQL works,24,3.3%,0.19
+2,400,30,60,299,advance,PostgreSQL waits for the next statement,72,9.9%,0.58
+2,400,30,60,299,advance,PostgreSQL works,7,1.0%,0.06
+2,400,30,60,299,commit,commit,31,4.2%,0.25
+2,400,0,60,599,all together,PostgreSQL waits for the next statement,1351,85.2%,5.46
+2,400,0,60,599,all together,PostgreSQL works,146,9.2%,0.59
+2,400,0,60,599,all together,commit,88,5.6%,0.36
+3,200,0,10,100,all together,PostgreSQL waits for the next statement,82,90.1%,3.93
+3,200,0,10,100,all together,commit,5,5.5%,0.24
+3,200,0,10,100,all together,PostgreSQL works,4,4.4%,0.19
+3,200,10,30,200,all together,PostgreSQL waits for the next statement,118,84.9%,2.85
+3,200,10,30,200,all together,PostgreSQL works,17,12.2%,0.41
+3,200,10,30,200,all together,commit,4,2.9%,0.10
+3,200,30,60,300,all together,PostgreSQL waits for the next statement,230,85.5%,3.70
+3,200,30,60,300,all together,PostgreSQL works,26,9.7%,0.42
+3,200,30,60,300,all together,commit,13,4.8%,0.21
+3,200,0,60,600,all together,PostgreSQL waits for the next statement,430,86.2%,3.46
+3,200,0,60,600,all together,PostgreSQL works,47,9.4%,0.38
+3,200,0,60,600,all together,commit,22,4.4%,0.18
+4,400,0,10,100,all together,PostgreSQL waits for the next statement,249,83.6%,6.30
+4,400,0,10,100,all together,PostgreSQL works,35,11.7%,0.89
+4,400,0,10,100,all together,commit,14,4.7%,0.35
+4,400,10,30,200,all together,PostgreSQL waits for the next statement,496,83.1%,5.98
+4,400,10,30,200,all together,PostgreSQL works,64,10.7%,0.77
+4,400,10,30,200,all together,commit,37,6.2%,0.45
+4,400,10,30,200,begin,PostgreSQL waits for the next statement,1,0.2%,0.01
+4,400,10,30,200,begin,PostgreSQL works,1,0.2%,0.01
+4,400,10,30,200,lock the partition,PostgreSQL waits for the next statement,70,11.7%,0.84
+4,400,10,30,200,lock the partition,PostgreSQL works,3,0.5%,0.04
+4,400,10,30,200,find processed,PostgreSQL waits for the next statement,71,11.9%,0.86
+4,400,10,30,200,find processed,PostgreSQL works,1,0.2%,0.01
+4,400,10,30,200,save processed,PostgreSQL waits for the next statement,65,10.9%,0.78
+4,400,10,30,200,save processed,PostgreSQL works,6,1.0%,0.07
+4,400,10,30,200,change orders,PostgreSQL waits for the next statement,62,10.4%,0.75
+4,400,10,30,200,change orders,PostgreSQL works,28,4.7%,0.34
+4,400,10,30,200,save trades,PostgreSQL waits for the next statement,23,3.9%,0.28
+4,400,10,30,200,save trades,PostgreSQL works,4,0.7%,0.05
+4,400,10,30,200,ledger 1 to 5,PostgreSQL waits for the next statement,147,24.6%,1.77
+4,400,10,30,200,ledger 1 to 5,PostgreSQL works,17,2.8%,0.21
+4,400,10,30,200,advance,PostgreSQL waits for the next statement,57,9.5%,0.69
+4,400,10,30,200,advance,PostgreSQL works,4,0.7%,0.05
+4,400,10,30,200,commit,commit,37,6.2%,0.45
+4,400,30,60,300,all together,PostgreSQL waits for the next statement,685,83.6%,5.35
+4,400,30,60,300,all together,PostgreSQL works,93,11.4%,0.73
+4,400,30,60,300,all together,commit,41,5.0%,0.32
+4,400,30,60,300,begin,PostgreSQL works,1,0.1%,0.01
+4,400,30,60,300,lock the partition,PostgreSQL waits for the next statement,98,12.0%,0.77
+4,400,30,60,300,lock the partition,PostgreSQL works,5,0.6%,0.04
+4,400,30,60,300,find processed,PostgreSQL waits for the next statement,99,12.1%,0.77
+4,400,30,60,300,find processed,PostgreSQL works,5,0.6%,0.04
+4,400,30,60,300,save processed,PostgreSQL waits for the next statement,83,10.1%,0.65
+4,400,30,60,300,save processed,PostgreSQL works,7,0.9%,0.05
+4,400,30,60,300,change orders,PostgreSQL waits for the next statement,105,12.8%,0.82
+4,400,30,60,300,change orders,PostgreSQL works,25,3.1%,0.20
+4,400,30,60,300,save trades,PostgreSQL waits for the next statement,37,4.5%,0.29
+4,400,30,60,300,save trades,PostgreSQL works,7,0.9%,0.05
+4,400,30,60,300,ledger 1 to 5,PostgreSQL waits for the next statement,189,23.1%,1.48
+4,400,30,60,300,ledger 1 to 5,PostgreSQL works,38,4.6%,0.30
+4,400,30,60,300,advance,PostgreSQL waits for the next statement,74,9.0%,0.58
+4,400,30,60,300,advance,PostgreSQL works,5,0.6%,0.04
+4,400,30,60,300,commit,commit,41,5.0%,0.32
+4,400,0,60,600,all together,PostgreSQL waits for the next statement,1430,83.4%,5.71
+4,400,0,60,600,all together,PostgreSQL works,192,11.2%,0.77
+4,400,0,60,600,all together,commit,92,5.4%,0.37
+5,400,0,10,100,all together,PostgreSQL waits for the next statement,252,83.2%,6.59
+5,400,0,10,100,all together,PostgreSQL works,39,12.9%,1.02
+5,400,0,10,100,all together,commit,12,4.0%,0.31
+5,400,10,30,200,all together,PostgreSQL waits for the next statement,501,80.2%,6.32
+5,400,10,30,200,all together,PostgreSQL works,98,15.7%,1.24
+5,400,10,30,200,all together,commit,26,4.2%,0.33
+5,400,10,30,200,begin,PostgreSQL works,1,0.2%,0.01
+5,400,10,30,200,lock the partition,PostgreSQL waits for the next statement,72,11.5%,0.91
+5,400,10,30,200,lock the partition,PostgreSQL works,4,0.6%,0.05
+5,400,10,30,200,find processed,PostgreSQL waits for the next statement,72,11.5%,0.91
+5,400,10,30,200,find processed,PostgreSQL works,2,0.3%,0.03
+5,400,10,30,200,save processed,PostgreSQL waits for the next statement,58,9.3%,0.73
+5,400,10,30,200,save processed,PostgreSQL works,2,0.3%,0.03
+5,400,10,30,200,change orders,PostgreSQL waits for the next statement,77,12.3%,0.97
+5,400,10,30,200,change orders,PostgreSQL works,62,9.9%,0.78
+5,400,10,30,200,save trades,PostgreSQL waits for the next statement,32,5.1%,0.40
+5,400,10,30,200,save trades,PostgreSQL works,4,0.6%,0.05
+5,400,10,30,200,ledger 1 to 5,PostgreSQL waits for the next statement,130,20.8%,1.64
+5,400,10,30,200,ledger 1 to 5,PostgreSQL works,21,3.4%,0.27
+5,400,10,30,200,advance,PostgreSQL waits for the next statement,60,9.6%,0.76
+5,400,10,30,200,advance,PostgreSQL works,2,0.3%,0.03
+5,400,10,30,200,commit,commit,26,4.2%,0.33
+5,400,30,60,300,all together,PostgreSQL waits for the next statement,781,86.7%,5.63
+5,400,30,60,300,all together,PostgreSQL works,92,10.2%,0.66
+5,400,30,60,300,all together,commit,28,3.1%,0.20
+5,400,30,60,300,begin,PostgreSQL waits for the next statement,5,0.6%,0.04
+5,400,30,60,300,begin,PostgreSQL works,1,0.1%,0.01
+5,400,30,60,300,lock the partition,PostgreSQL waits for the next statement,94,10.4%,0.68
+5,400,30,60,300,lock the partition,PostgreSQL works,6,0.7%,0.04
+5,400,30,60,300,find processed,PostgreSQL waits for the next statement,106,11.8%,0.76
+5,400,30,60,300,find processed,PostgreSQL works,10,1.1%,0.07
+5,400,30,60,300,save processed,PostgreSQL waits for the next statement,95,10.5%,0.69
+5,400,30,60,300,save processed,PostgreSQL works,8,0.9%,0.06
+5,400,30,60,300,change orders,PostgreSQL waits for the next statement,105,11.7%,0.76
+5,400,30,60,300,change orders,PostgreSQL works,21,2.3%,0.15
+5,400,30,60,300,save trades,PostgreSQL waits for the next statement,39,4.3%,0.28
+5,400,30,60,300,save trades,PostgreSQL works,4,0.4%,0.03
+5,400,30,60,300,ledger 1 to 5,PostgreSQL waits for the next statement,247,27.4%,1.78
+5,400,30,60,300,ledger 1 to 5,PostgreSQL works,40,4.4%,0.29
+5,400,30,60,300,advance,PostgreSQL waits for the next statement,90,10.0%,0.65
+5,400,30,60,300,advance,PostgreSQL works,2,0.2%,0.01
+5,400,30,60,300,commit,commit,28,3.1%,0.20
+5,400,0,60,600,all together,PostgreSQL waits for the next statement,1534,83.9%,5.99
+5,400,0,60,600,all together,PostgreSQL works,229,12.5%,0.89
+5,400,0,60,600,all together,commit,66,3.6%,0.26

@@ -1,0 +1,130 @@
+# One number for each other suspect, for the 60 seconds of each step.
+# From: the tables (commands, relay), /actuator/metrics once a second (connections, garbage collection, commands in one transaction, Kafka), pg_stat_activity ten times a second (locks), pg_stat_bgwriter (checkpoints),
+# the log of the service (commits), /proc/diskstats and /proc/stat of the VM (flushes, CPUs), ps (recorder), pg_stat_user_tables (statistics).
+# Without the part of the recorder inside the VM: its two sessions of PostgreSQL and its reader of /proc.
+step,rate,what,value,unit
+1,350,commands of the step,21705,
+1,350,commands of partition 0,5517,
+1,350,commands of partition 1,5305,
+1,350,commands of partition 2,5567,
+1,350,commands of partition 3,5316,
+1,350,trips to the database for one command - mean,8.67,
+1,350,from stored to marked as sent to Kafka - p50,14.4,ms
+1,350,from stored to marked as sent to Kafka - p99,31.9,ms
+1,350,samples with a session that waits for a free connection,2,of 62
+1,350,connections in use - highest sample,20,of 20
+1,350,time to get a connection - mean,0.005,ms
+1,350,sessions that wait for a lock on a row - all samples together,1,in 600 samples
+1,350,pauses for garbage collection - together,48,ms
+1,350,longest pause for garbage collection,8,ms
+1,350,checkpoints of PostgreSQL during the step,0,
+1,350,longest time in which no engine thread committed,29,ms
+1,350,flushes of the disk of the VM,763,per second
+1,350,one flush - mean,0.124,ms
+1,350,CPUs in use in the VM - seconds 35 to 58,2.12,of 4
+1,350,CPUs in use by the recorder and its tools on the Mac,0.11,of 8
+1,350,new statistics of the table orders (autovacuum) - second,31,
+1,350,commands in one transaction of the engine - mean,1.00,
+1,350,until Kafka has stored that a command is done - mean,1.08,ms
+1,350,commands that came twice,0,
+1,350,errors of the engine,0,
+2,400,commands of the step,24798,
+2,400,commands of partition 0,6199,
+2,400,commands of partition 1,6100,
+2,400,commands of partition 2,6176,
+2,400,commands of partition 3,6323,
+2,400,trips to the database for one command - mean,8.69,
+2,400,from stored to marked as sent to Kafka - p50,16.8,ms
+2,400,from stored to marked as sent to Kafka - p99,36.2,ms
+2,400,samples with a session that waits for a free connection,0,of 62
+2,400,connections in use - highest sample,12,of 20
+2,400,time to get a connection - mean,0.026,ms
+2,400,sessions that wait for a lock on a row - all samples together,2,in 599 samples
+2,400,pauses for garbage collection - together,530,ms
+2,400,longest pause for garbage collection,4,ms
+2,400,checkpoints of PostgreSQL during the step,0,
+2,400,longest time in which no engine thread committed,47,ms
+2,400,flushes of the disk of the VM,847,per second
+2,400,one flush - mean,0.133,ms
+2,400,CPUs in use in the VM - seconds 35 to 58,2.42,of 4
+2,400,CPUs in use by the recorder and its tools on the Mac,0.11,of 8
+2,400,new statistics of the table orders (autovacuum) - second,31,
+2,400,commands in one transaction of the engine - mean,1.00,
+2,400,until Kafka has stored that a command is done - mean,1.18,ms
+2,400,commands that came twice,0,
+2,400,errors of the engine,0,
+3,200,commands of the step,12438,
+3,200,commands of partition 0,3155,
+3,200,commands of partition 1,3035,
+3,200,commands of partition 2,3079,
+3,200,commands of partition 3,3169,
+3,200,trips to the database for one command - mean,8.66,
+3,200,from stored to marked as sent to Kafka - p50,10.7,ms
+3,200,from stored to marked as sent to Kafka - p99,23.8,ms
+3,200,samples with a session that waits for a free connection,0,of 62
+3,200,connections in use - highest sample,13,of 20
+3,200,time to get a connection - mean,0.001,ms
+3,200,sessions that wait for a lock on a row - all samples together,0,in 600 samples
+3,200,pauses for garbage collection - together,173,ms
+3,200,longest pause for garbage collection,5,ms
+3,200,checkpoints of PostgreSQL during the step,0,
+3,200,longest time in which no engine thread committed,41,ms
+3,200,flushes of the disk of the VM,476,per second
+3,200,one flush - mean,0.089,ms
+3,200,CPUs in use in the VM - seconds 35 to 58,1.17,of 4
+3,200,CPUs in use by the recorder and its tools on the Mac,0.09,of 8
+3,200,new statistics of the table orders (autovacuum) - second,31,
+3,200,commands in one transaction of the engine - mean,1.00,
+3,200,until Kafka has stored that a command is done - mean,1.02,ms
+3,200,commands that came twice,0,
+3,200,errors of the engine,0,
+4,400,commands of the step,25058,
+4,400,commands of partition 0,6119,
+4,400,commands of partition 1,6363,
+4,400,commands of partition 2,6332,
+4,400,commands of partition 3,6244,
+4,400,trips to the database for one command - mean,8.68,
+4,400,from stored to marked as sent to Kafka - p50,16.7,ms
+4,400,from stored to marked as sent to Kafka - p99,36.2,ms
+4,400,samples with a session that waits for a free connection,0,of 62
+4,400,connections in use - highest sample,17,of 20
+4,400,time to get a connection - mean,0.025,ms
+4,400,sessions that wait for a lock on a row - all samples together,0,in 600 samples
+4,400,pauses for garbage collection - together,55,ms
+4,400,longest pause for garbage collection,4,ms
+4,400,checkpoints of PostgreSQL during the step,0,
+4,400,longest time in which no engine thread committed,63,ms
+4,400,flushes of the disk of the VM,853,per second
+4,400,one flush - mean,0.134,ms
+4,400,CPUs in use in the VM - seconds 35 to 58,2.47,of 4
+4,400,CPUs in use by the recorder and its tools on the Mac,0.11,of 8
+4,400,new statistics of the table orders (autovacuum) - second,30,
+4,400,commands in one transaction of the engine - mean,1.00,
+4,400,until Kafka has stored that a command is done - mean,1.19,ms
+4,400,commands that came twice,0,
+4,400,errors of the engine,0,
+5,400,commands of the step,25809,
+5,400,commands of partition 0,6438,
+5,400,commands of partition 1,6325,
+5,400,commands of partition 2,6460,
+5,400,commands of partition 3,6586,
+5,400,trips to the database for one command - mean,8.75,
+5,400,from stored to marked as sent to Kafka - p50,16.9,ms
+5,400,from stored to marked as sent to Kafka - p99,35.6,ms
+5,400,samples with a session that waits for a free connection,0,of 62
+5,400,connections in use - highest sample,15,of 20
+5,400,time to get a connection - mean,0.018,ms
+5,400,sessions that wait for a lock on a row - all samples together,2,in 600 samples
+5,400,pauses for garbage collection - together,48,ms
+5,400,longest pause for garbage collection,6,ms
+5,400,checkpoints of PostgreSQL during the step,0,
+5,400,longest time in which no engine thread committed,46,ms
+5,400,flushes of the disk of the VM,867,per second
+5,400,one flush - mean,0.133,ms
+5,400,CPUs in use in the VM - seconds 35 to 58,2.55,of 4
+5,400,CPUs in use by the recorder and its tools on the Mac,0.11,of 8
+5,400,new statistics of the table orders (autovacuum) - second,30,
+5,400,commands in one transaction of the engine - mean,1.00,
+5,400,until Kafka has stored that a command is done - mean,1.21,ms
+5,400,commands that came twice,0,
+5,400,errors of the engine,0,
