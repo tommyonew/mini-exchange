@@ -235,7 +235,7 @@ The break point is only a rough guess. The next limit should be the CPUs of the 
 
 **What the change must not break.** It touches rules 2, 3, 4, 6, 7 and 10 of section 2 of [`the working rules`](../../the working rules): one transaction now holds several commands with their ids, trades and ledger lines, and an error takes all of them back. These things must be looked at:
 
-- `UNPAID_LIMIT` in `exchange-proof/sabotage/judge.sh` is the highest number of trades without their money that a crash may leave behind in a version that was broken on purpose. It is 30, because each of the four threads settles only one command at a time. With 20, a crash can hit up to 80 commands.
+- `exchange-proof/sabotage/judge.sh` judges crashes of a version that was broken on purpose. It allowed at most 30 trades without their money after a crash, because each of the four threads settled only one command at a time. With 20, a crash can hit up to 80 commands. Since the change, the script allows one batch in each partition instead, and it reads the size of a batch from `application.yaml`.
 - `CrashPointDrill` counts calls until it crashes the service inside or right after a transaction. With several commands in each transaction there are fewer calls, so these crashes come later, and the counts must be looked at again.
 - `ExchangeConfigTest` and `OrderCommandConsumerIT` expect the value 1, and section 5.4 of `the specification` names it.
 - One bad command now also holds up the other commands of its batch.
