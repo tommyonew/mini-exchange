@@ -161,7 +161,7 @@ The warm-up sends 200 orders per second. This is far from the limit of the hot p
 
 All three steps count. Other programs used 0.85, 0.27 and 0.23 CPUs. “Queue gone” means that at most 20 commands waited. The p50 looks harmless, but 24% to 32% of all stored orders waited longer than 1 second.
 
-Three conditions fail each time: the wait, the reply, and the requests that k6 could not send, because all its users still waited for a reply.
+Three conditions fail each time: the wait, the reply, and the requests that k6 could not send, because all its users still waited for a reply. Real clients would have met a very slow exchange there.
 
 No request failed, no order was refused, and the audit was clean. The service refuses orders only when 20,000 commands wait.
 
@@ -169,7 +169,7 @@ No request failed, no order was refused, and the audit was clean. The service re
 
 **The engine breaks down too.** Before the peak, its four threads made 156 to 221 transactions a second, and in the peak only 6 to 25. They settled 85 to 480 commands a second, while 446 to 1,249 were stored. The end of the peak did not help at once: the engine stayed slow for 1 to 4 more seconds, and the queue was longest 1.5 to 4.1 seconds after the peak. Only then it settled up to 4,049 commands in one second. [`burst-seconds.csv`](raw/load-test/final/burst-seconds.csv) shows each second.
 
-The likely reason is the same as at 1,000 orders per second: the requests take the connections to the database, and the engine waits in the same line. PostgreSQL shows this too: on average, others used 16.8 to 17.8 of the 20 connections in the peak, and 1.4 to 5.4 before it. The four engine threads had 0.5 to 0.8 open transactions, and 0.9 to 2.2 before it, see [`bursts.csv`](raw/load-test/final/bursts.csv). When the service answered the recorder again, 182 to 184 threads were waiting for a connection. In the peak itself it did not answer, so this is not proven.
+The likely reason is the same as at 1,000 orders per second: the requests take the connections to the database, and the engine waits in the same line. PostgreSQL shows this too: on average, others used 16.8 to 17.8 of the 20 connections in the peak, and 1.4 to 5.4 before it. In steps 18 and 25, the four engine threads had 0.5 open transactions in the peak, and 2.2 and 1.9 before it. In step 23 this evidence is weaker: 0.8 in the peak, and 0.9 before it, see [`bursts.csv`](raw/load-test/final/bursts.csv). When the service answered the recorder again, 182 to 184 threads were waiting for a connection. In the peak itself it did not answer, so this is not proven.
 
 `burst` 500 was played only once, and nothing smaller counts: a trial with 200 passed with a wait p99 of 77 ms, but other programs used 1.39 CPUs.
 
@@ -284,7 +284,7 @@ If PostgreSQL or its disk were too slow, most of the time would be in the second
 
 To change one order, the engine sometimes read the whole table of orders. In seconds 20 to 30 of step 5, that was 6,578 rows for each command on average. PostgreSQL chose this way when the table was almost empty. It seems that each connection keeps such a choice until PostgreSQL has counted the table again.
 
-These reads can decide whether a step passes. A calculation takes their time out of the recorded steps. Step 4 then has a wait p99 of 631 to 664 ms and passes. Step 5 has 1,169 to 1,431 ms and still fails, but maybe only just. This is not exact: if each read cost 20% less or more, step 4 would have 631 to 1,053 ms, so it could also stay just over the limit.
+These reads can decide whether a step passes. A calculation takes their time out of the recorded steps. Step 4 then has a wait p99 of 631 to 664 ms and passes. Step 5 has 1,169 to 1,431 ms and still fails, but maybe only just. This is not exact: if each read cost 20% less or more, step 4 would have 631 to 1,053 ms, so it could also stay just over the limit, and step 5 would have 1,002 to 1,819 ms. The true effect can also be larger, because the reads take CPU time from everything else.
 
 The slow reads are not the only cause: step 2 had almost none of them in its first 20 seconds, and still came close to the limit.
 
@@ -378,14 +378,15 @@ All failed requests at 1,000 and above got the reply `503`. The service refuses 
 | Commands in one transaction | 6.5 to 9.4 | 19.7 to 19.8 |
 | Commands settled in a second, on average | 822 to 830 | 527 to 639 |
 
-At 1,000, an engine thread waits for a connection most of the time, because the requests hold nearly all of them. So the exchange settles **fewer** commands than at 800, although more come. The batches are full at 20, so a larger batch alone is no sure help. Step 34, the one at 800 that failed, failed in the same way, but only for a short time.
+At 1,000, an engine thread waits for a connection most of the time, because the requests hold nearly all of them. So the exchange settles **fewer** commands than at 800, although more come. In the first 30 seconds, it settled only 301 to 481 a second, while 1,007 to 1,141 came. The batches are full at 20, so a larger batch alone is no sure help. Step 34, the one at 800 that failed, failed in the same way, but only for a short time.
 
-The CPUs can be a part of it, because busy CPUs make every transaction longer. The virtual machine used 3.2 to 3.4 of its 4 CPUs at both rates. What was used up first was not measured.
+The CPUs can be a part of it, because busy CPUs make every transaction longer. The virtual machine used 3.2 to 3.4 of its 4 CPUs at both rates. Already at 800, at least one program there waited for a CPU in 70% to 72% of the time, and the Mac was 84% to 85% busy. What was used up first was not measured.
 
 ### What the change cost
 
 - **Replies.** At 400, the reply p99 went down. At 350, it was higher after the change in all three pairs: 16, 84 and 34 ms instead of 15, 21 and 18. There were also more slow seconds, with a mean above 12 ms: 0, 18 and 4 instead of 1, 1 and 1. Other programs are the likely reason for most of it, but not for all. These six steps cannot prove that the change costs nothing at 350. The seconds are in [`requests-at-350.csv`](raw/load-test/batch-20/requests-at-350.csv).
 - **Errors reach further.** An error takes back up to 20 commands instead of one. Then all of them are settled again.
+- **Longer locks.** With batches, the rows of balances should stay locked longer. This was expected, but never measured.
 - **Crashes.** A crash can now hit a whole batch in each partition, so up to 80 commands instead of 4. The full crash drill was played again with batches of 20: 210 rounds, and all of them were green, see the [page of the crash drill](crash-drill.md#played-again-with-batches-of-20-and-newer-libraries).
 
 The files are in [`raw/load-test/batch-20`](raw/load-test/batch-20). [`steps.csv`](raw/load-test/batch-20/steps.csv) has all 38 steps, and each file says how it was made.
