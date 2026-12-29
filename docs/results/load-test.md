@@ -112,7 +112,7 @@ The time was over before the plan was finished. The third steps of `hot` 800 and
 | 22 | 1,000 | 0.93 | 14,737 | **21,779** | 398 | 2.9% | 19,915 | **fail** |
 | 29 | 1,000 | 0.95 | 13,829 | 22,575 | 519 | 5.1% | 19,102 | **fail** |
 
-The middle one of three is bold. At 1,000 the exchange breaks down: it settles 691 to 728 commands a second in the counted steps, and 822 to 824 at 800. [Why 1,000 fails](#why-1000-fails) shows the likely reason.
+The middle one of three is bold. At 1,000 the exchange breaks down: it settles 691 to 728 commands a second in the counted steps, and 822 to 824 at 800. All failed requests got the reply `503`, because the service refuses new orders when 20,000 commands wait. [Why 1,000 fails](#why-1000-fails) shows the likely reason.
 
 ### Most orders for one symbol
 
@@ -157,7 +157,7 @@ Three conditions fail each time: the wait, the reply, and the requests that k6 c
 
 What did not go wrong: no request failed, no order was refused, and the audit was clean, so no order was lost. The service starts to refuse orders when 20,000 commands wait, and it never came so far.
 
-**The engine almost stops in the peak.** Before the peak, the four engine threads made 156 to 221 transactions a second. In the five seconds of the peak, it was only 6 to 25. Right after it, they settled up to 4,049 commands in one second. [`burst-seconds.csv`](raw/load-test/final/burst-seconds.csv) shows each second.
+**The engine slows down in the peak.** Before the peak, the four engine threads made 156 to 221 transactions a second. In the five seconds of the peak, it was only 6 to 25. So they settled 85 to 480 commands a second, while 446 to 1,249 came. Right after the peak, they settled up to 4,049 commands in one second. [`burst-seconds.csv`](raw/load-test/final/burst-seconds.csv) shows each second.
 
 The likely reason is the same as at 1,000 orders per second: the requests take all connections to the database, and the engine waits in the same line. When the service answered the recorder again after the peak, 182 to 184 threads were waiting for a connection. In the peak itself the service did not answer the recorder, so this is not proven.
 
