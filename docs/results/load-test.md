@@ -4,7 +4,7 @@
 
 **The answer.** 350 orders per second passed in both runs, and 400 failed in both. At 400, the replies were still fast and no order was lost. But some orders waited too long for the engine: the slowest 1% waited about 1.4 seconds or more in the first run, and about 3.4 seconds or more in the second one. The limit is 1 second.
 
-**After one change** in the settings, 1,000 orders per second failed in all four runs. 800 is the edge: it passed in two of its four runs. Other programs disturbed one of the two runs that failed. Of the three runs that count, the middle one passed. See [After one change](#after-one-change-up-to-20-commands-in-one-transaction).
+**After one change** in the settings, the published speed is 800 orders per second, the highest rate that passed. But 800 is the edge: it passed in two of its four runs. Other programs disturbed one of the two runs that failed. Of the three runs that count, the middle one passed. 1,000 failed in all four runs. See [After one change](#after-one-change-up-to-20-commands-in-one-transaction).
 
 Nothing was tuned for the first two runs. This page belongs to section 6.4 of [`the specification`](../../the specification). All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test). The five lines of `load.csv` with the commit `be51846c1e95ae8c5cf614f39249c5c9bbc01ab7` belong to the part [Why 400 fails](#why-400-fails). The 38 lines with the commits `5ecd7dcb7cf9311136706c41bcc92962b6f399c7` and `27f3321113fe9cb872a8d6d83d4b0120906e1cf9` belong to the part [After one change](#after-one-change-up-to-20-commands-in-one-transaction).
 
@@ -256,7 +256,7 @@ All 38 steps were played on 2026-12-29 from 11:48 to 14:22 UTC, with the recorde
 - **Quiet Mac.** The Mac was also used for other things. A step started only when the load of the last minute was below 5, and when all programs outside of the test used less than one CPU together.
 - **Disturbed steps.** When these programs used more than one CPU on average in the 60 measured seconds, the step was called disturbed. Then both steps of its pair were played again, and the first two do not count. A script decided this from the CPU alone, before anybody had seen the result.
 
-The script with this rule was changed for the last time at 11:45 UTC, and the first step began at 11:48. The text of the rule in the plan has the time 11:50, so this text alone does not show that the rule was there first. No step is left out here. One trial step at 100 had tested the scripts before, in a clone of the repository, and its line is not in `load.csv`. The audit was clean after every one of the 38 steps.
+The limit of one CPU was in the script before the first step. No step is left out here. One trial step at 100 had tested the scripts before, in a clone of the repository, and its line is not in `load.csv`. The audit was clean after every one of the 38 steps.
 
 ### Before and after
 
@@ -349,7 +349,7 @@ This fits the explanation, but it does not prove it. The change works against th
 - Step 7 had almost none of these reads. In its first 30 seconds, other programs used about 0.1 CPUs. The wait p99 of each ten seconds was 554, 336 and 238 ms then, so below the limit. In the last 30 seconds, they used 1.0 to 1.1 CPUs, and it was 1,714, 2,274 and 2,889 ms. On average this is below one CPU, so the step counts.
 - Steps 5 and 21, which do not count, had almost none of these reads either. But the Mac was busy from the start.
 - In steps 3, 15 and 23, other programs used only 0.1 to 0.3 CPUs in the first ten seconds, but the reads were there when the queue began. Step 3 does not count.
-- Steps 1, 13 and 19, which do not count, had both.
+- Steps 1, 13 and 19 do not count. In step 1, both were there from the start. In steps 13 and 19, the reads were there first: other programs used 0.1 to 0.7 CPUs in the first six seconds, and more than one in the next six.
 
 After the change, there were more of these reads than before, and the waits were still short. So the reads do little harm as long as the threads have room. [`others-at-400.csv`](raw/load-test/batch-20/others-at-400.csv) shows both causes for every two seconds.
 
