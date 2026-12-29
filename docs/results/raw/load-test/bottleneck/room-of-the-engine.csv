@@ -1,6 +1,6 @@
 # How many commands arrive in ten seconds, and for how many the four engine threads have room.
 # cycle: time between two commits of the same partition, only where the next command was in Kafka at least 20 ms before the first of the two commits. So the thread had no reason to wait.
-# The commits are the times of the log lines "settled a batch" of the service, in whole milliseconds. room = 4 threads x 1000 / mean cycle. Empty when fewer than 200 cycles were measured.
+# The commits are the times of the log lines "settled a batch" of the service, in whole milliseconds. room = 4 threads x 1000 / mean cycle. It adds up four threads that cannot help each other, see by-partition.csv. Empty when fewer than 200 cycles were measured.
 # full_scan_rows_per_command: seq_tup_read of the table orders in pg_stat_user_tables, for each settled command. longest_queue: looked at twice a second. waiting_at_the_end: all four partitions, at the end of the ten seconds.
 step,rate,from_second,to_second,commands_arriving_per_s,commands_settled_per_s,cycles_measured,mean_cycle_ms,room_commands_per_s,full_scan_rows_per_command,longest_queue_of_a_partition,waiting_at_the_end,wait_p99_ms
 1,350,0,10,362.9,362.0,2007,10.00,400,1,44,8,470

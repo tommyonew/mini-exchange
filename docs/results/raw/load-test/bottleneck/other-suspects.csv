@@ -1,6 +1,7 @@
 # One number for each other suspect, for the 60 seconds of each step.
 # From: the tables (commands, relay), /actuator/metrics once a second (connections, garbage collection, commands in one transaction, Kafka), pg_stat_activity ten times a second (locks), pg_stat_bgwriter (checkpoints),
-# the log of the service (commits), /proc/diskstats and /proc/stat of the VM (flushes, CPUs), ps (recorder), pg_stat_user_tables (statistics).
+# the log of the service (commits), /proc/diskstats and /proc/stat of the VM (flushes, CPUs), /proc/pressure/cpu of the VM, "some" (waiting for a CPU), iostat (CPUs of the Mac), ps (recorder), pg_stat_user_tables (statistics).
+# Trips: see time-by-trips.csv. The time of a transaction is exchange.engine.batch.
 # Without the part of the recorder inside the VM: its two sessions of PostgreSQL and its reader of /proc.
 step,rate,what,value,unit
 1,350,commands of the step,21705,
@@ -21,7 +22,14 @@ step,rate,what,value,unit
 1,350,longest time in which no engine thread committed,29,ms
 1,350,flushes of the disk of the VM,763,per second
 1,350,one flush - mean,0.124,ms
-1,350,CPUs in use in the VM - seconds 35 to 58,2.12,of 4
+1,350,CPUs in use in the VM - seconds 0 to 30,2.31,of 4
+1,350,time in which a process in the VM waited for a CPU - seconds 0 to 30,29,%
+1,350,CPUs of the Mac in use - seconds 0 to 30,78,%
+1,350,time of a transaction of the engine for each of its trips - seconds 0 to 30,0.79,ms
+1,350,CPUs in use in the VM - seconds 30 to 60,2.13,of 4
+1,350,time in which a process in the VM waited for a CPU - seconds 30 to 60,23,%
+1,350,CPUs of the Mac in use - seconds 30 to 60,74,%
+1,350,time of a transaction of the engine for each of its trips - seconds 30 to 60,0.70,ms
 1,350,CPUs in use by the recorder and its tools on the Mac,0.11,of 8
 1,350,new statistics of the table orders (autovacuum) - second,31,
 1,350,commands in one transaction of the engine - mean,1.00,
@@ -33,7 +41,7 @@ step,rate,what,value,unit
 2,400,commands of partition 1,6100,
 2,400,commands of partition 2,6176,
 2,400,commands of partition 3,6323,
-2,400,trips to the database for one command - mean,8.69,
+2,400,trips to the database for one command - mean,8.68,
 2,400,from stored to marked as sent to Kafka - p50,16.8,ms
 2,400,from stored to marked as sent to Kafka - p99,36.2,ms
 2,400,samples with a session that waits for a free connection,0,of 62
@@ -46,7 +54,14 @@ step,rate,what,value,unit
 2,400,longest time in which no engine thread committed,47,ms
 2,400,flushes of the disk of the VM,847,per second
 2,400,one flush - mean,0.133,ms
-2,400,CPUs in use in the VM - seconds 35 to 58,2.42,of 4
+2,400,CPUs in use in the VM - seconds 0 to 30,2.57,of 4
+2,400,time in which a process in the VM waited for a CPU - seconds 0 to 30,38,%
+2,400,CPUs of the Mac in use - seconds 0 to 30,73,%
+2,400,time of a transaction of the engine for each of its trips - seconds 0 to 30,0.93,ms
+2,400,CPUs in use in the VM - seconds 30 to 60,2.45,of 4
+2,400,time in which a process in the VM waited for a CPU - seconds 30 to 60,33,%
+2,400,CPUs of the Mac in use - seconds 30 to 60,70,%
+2,400,time of a transaction of the engine for each of its trips - seconds 30 to 60,0.81,ms
 2,400,CPUs in use by the recorder and its tools on the Mac,0.11,of 8
 2,400,new statistics of the table orders (autovacuum) - second,31,
 2,400,commands in one transaction of the engine - mean,1.00,
@@ -71,7 +86,14 @@ step,rate,what,value,unit
 3,200,longest time in which no engine thread committed,41,ms
 3,200,flushes of the disk of the VM,476,per second
 3,200,one flush - mean,0.089,ms
-3,200,CPUs in use in the VM - seconds 35 to 58,1.17,of 4
+3,200,CPUs in use in the VM - seconds 0 to 30,1.27,of 4
+3,200,time in which a process in the VM waited for a CPU - seconds 0 to 30,7,%
+3,200,CPUs of the Mac in use - seconds 0 to 30,67,%
+3,200,time of a transaction of the engine for each of its trips - seconds 0 to 30,0.57,ms
+3,200,CPUs in use in the VM - seconds 30 to 60,1.18,of 4
+3,200,time in which a process in the VM waited for a CPU - seconds 30 to 60,6,%
+3,200,CPUs of the Mac in use - seconds 30 to 60,64,%
+3,200,time of a transaction of the engine for each of its trips - seconds 30 to 60,0.53,ms
 3,200,CPUs in use by the recorder and its tools on the Mac,0.09,of 8
 3,200,new statistics of the table orders (autovacuum) - second,31,
 3,200,commands in one transaction of the engine - mean,1.00,
@@ -83,7 +105,7 @@ step,rate,what,value,unit
 4,400,commands of partition 1,6363,
 4,400,commands of partition 2,6332,
 4,400,commands of partition 3,6244,
-4,400,trips to the database for one command - mean,8.68,
+4,400,trips to the database for one command - mean,8.63,
 4,400,from stored to marked as sent to Kafka - p50,16.7,ms
 4,400,from stored to marked as sent to Kafka - p99,36.2,ms
 4,400,samples with a session that waits for a free connection,0,of 62
@@ -96,7 +118,14 @@ step,rate,what,value,unit
 4,400,longest time in which no engine thread committed,63,ms
 4,400,flushes of the disk of the VM,853,per second
 4,400,one flush - mean,0.134,ms
-4,400,CPUs in use in the VM - seconds 35 to 58,2.47,of 4
+4,400,CPUs in use in the VM - seconds 0 to 30,2.58,of 4
+4,400,time in which a process in the VM waited for a CPU - seconds 0 to 30,38,%
+4,400,CPUs of the Mac in use - seconds 0 to 30,82,%
+4,400,time of a transaction of the engine for each of its trips - seconds 0 to 30,0.96,ms
+4,400,CPUs in use in the VM - seconds 30 to 60,2.49,of 4
+4,400,time in which a process in the VM waited for a CPU - seconds 30 to 60,34,%
+4,400,CPUs of the Mac in use - seconds 30 to 60,81,%
+4,400,time of a transaction of the engine for each of its trips - seconds 30 to 60,0.84,ms
 4,400,CPUs in use by the recorder and its tools on the Mac,0.11,of 8
 4,400,new statistics of the table orders (autovacuum) - second,30,
 4,400,commands in one transaction of the engine - mean,1.00,
@@ -108,7 +137,7 @@ step,rate,what,value,unit
 5,400,commands of partition 1,6325,
 5,400,commands of partition 2,6460,
 5,400,commands of partition 3,6586,
-5,400,trips to the database for one command - mean,8.75,
+5,400,trips to the database for one command - mean,8.55,
 5,400,from stored to marked as sent to Kafka - p50,16.9,ms
 5,400,from stored to marked as sent to Kafka - p99,35.6,ms
 5,400,samples with a session that waits for a free connection,0,of 62
@@ -121,7 +150,14 @@ step,rate,what,value,unit
 5,400,longest time in which no engine thread committed,46,ms
 5,400,flushes of the disk of the VM,867,per second
 5,400,one flush - mean,0.133,ms
-5,400,CPUs in use in the VM - seconds 35 to 58,2.55,of 4
+5,400,CPUs in use in the VM - seconds 0 to 30,2.61,of 4
+5,400,time in which a process in the VM waited for a CPU - seconds 0 to 30,40,%
+5,400,CPUs of the Mac in use - seconds 0 to 30,81,%
+5,400,time of a transaction of the engine for each of its trips - seconds 0 to 30,1.04,ms
+5,400,CPUs in use in the VM - seconds 30 to 60,2.55,of 4
+5,400,time in which a process in the VM waited for a CPU - seconds 30 to 60,36,%
+5,400,CPUs of the Mac in use - seconds 30 to 60,81,%
+5,400,time of a transaction of the engine for each of its trips - seconds 30 to 60,0.86,ms
 5,400,CPUs in use by the recorder and its tools on the Mac,0.11,of 8
 5,400,new statistics of the table orders (autovacuum) - second,30,
 5,400,commands in one transaction of the engine - mean,1.00,

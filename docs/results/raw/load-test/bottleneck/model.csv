@@ -1,27 +1,39 @@
 # A calculation, not a measurement. It plays the recorded commands of a step through a simple model of the four engine threads, with one command and with up to 20 commands in each transaction.
-# In the model, a thread takes all commands of its partition that are in Kafka, up to the batch size. One transaction takes 6 trips, 5 more if it has a trade or a cancel, and 1 more if it has a trade.
-# One trip takes 0.946 ms (one-trip.csv), the answer of Kafka after each transaction 1.2 ms (other-suspects.csv), and each more command in a transaction 0.5 ms (estimated from time-by-trips.csv).
-# For each ten seconds, these times are stretched or shortened so that they fit the measured cycle of these ten seconds (room-of-the-engine.csv).
-# Lines with 600 and 800: the same commands, only closer together. The model knows no limit of the CPUs, no garbage collection and no slow first second.
-# measured: the real wait of the step, to see how good the model is.
-step,rate,batch_size,wait_p50_ms,wait_p99_ms,commands_in_one_transaction,busy_share_of_an_engine_thread,longest_queue_of_a_partition,measured_wait_p50_ms,measured_wait_p99_ms
-1,350,1,26,155,1.00,0.76,32,23,380
-1,350,20,17,34,1.78,0.48,8,,
-1,600,20,13,27,1.89,0.83,10,,
-1,800,20,14,26,2.40,0.95,10,,
-1,350 (each trip 1.5 times slower),20,22,42,1.84,0.81,8,,
-2,400,1,63,1130,1.00,0.93,133,64,968
-2,400,20,19,39,2.06,0.53,9,,
-2,600,20,16,30,2.09,0.82,9,,
-2,800,20,16,28,2.58,0.95,11,,
-2,400 (each trip 1.5 times slower),20,25,44,2.10,0.83,9,,
-4,400,1,137,1567,1.00,0.95,171,111,2721
-4,400,20,19,39,2.02,0.55,9,,
-4,600,20,16,31,2.07,0.84,9,,
-4,800,20,16,28,2.64,0.96,11,,
-4,400 (each trip 1.5 times slower),20,25,46,2.08,0.85,9,,
-5,400,1,1230,3142,1.00,1.00,379,1077,3515
-5,400,20,20,39,2.07,0.57,11,,
-5,600,20,17,32,2.18,0.86,11,,
-5,800,20,17,29,2.89,0.97,11,,
-5,400 (each trip 1.5 times slower),20,26,47,2.17,0.87,11,,
+# A thread takes what the Kafka client has already fetched for its partition, up to the batch size. When nothing is left there, the client asks Kafka again, before the thread starts to work. The answer takes 1 ms (an assumption).
+# One transaction takes 6 trips, 5 more if a command in it moves money or shares, and 1 more if there is a trade (time-by-trips.csv).
+# One trip takes 0.945 ms (one-trip.csv), the answer of Kafka after each transaction 1.2 ms (other-suspects.csv), and each more command in a transaction 0.5 ms (estimated from time-by-trips.csv).
+# For each partition and each ten seconds, these times are stretched so that they fit the measured cycle there. So with batch size 1 the model must come close to the measured waits. This shows only that it adds up the times in the right way.
+# Lines with 600 and 800: the same commands, only closer together. each_trip_slower_by: 1.5 means that each trip takes 1.5 times as long. The model knows no limit of the CPUs.
+step,rate,batch_size,each_trip_slower_by,wait_p50_ms,wait_p99_ms,commands_in_one_transaction,busy_share_of_an_engine_thread,longest_queue_of_a_partition,measured_wait_p50_ms,measured_wait_p99_ms
+1,350,1,1,29,156,1.00,0.76,28,23,380
+1,350,20,1,18,35,1.78,0.48,8,,
+1,350,20,1.5,21,49,1.79,0.72,9,,
+1,600,20,1,15,36,1.81,0.82,10,,
+1,600,20,1.5,33,58,2.39,0.99,16,,
+1,800,20,1,21,38,2.11,0.97,14,,
+1,800,20,1.5,35,58,3.45,1.00,19,,
+1,800,20,2,48,80,5.11,1.00,27,,
+2,400,1,1,76,938,1.00,0.93,113,64,968
+2,400,20,1,20,40,2.06,0.53,9,,
+2,400,20,1.5,24,50,2.06,0.80,9,,
+2,600,20,1,17,33,2.06,0.80,9,,
+2,600,20,1.5,38,60,2.63,0.99,16,,
+2,800,20,1,24,40,2.32,0.97,14,,
+2,800,20,1.5,40,59,3.83,1.00,18,,
+2,800,20,2,55,80,5.68,1.00,24,,
+4,400,1,1,125,2631,1.00,0.95,294,111,2721
+4,400,20,1,20,40,2.02,0.56,9,,
+4,400,20,1.5,26,59,2.03,0.83,11,,
+4,600,20,1,17,39,2.03,0.83,11,,
+4,600,20,1.5,39,62,2.71,0.99,18,,
+4,800,20,1,25,41,2.37,0.98,15,,
+4,800,20,1.5,41,62,3.97,1.00,22,,
+4,800,20,2,56,85,5.90,1.00,27,,
+5,400,1,1,1204,3531,1.00,1.00,426,1077,3515
+5,400,20,1,21,40,2.07,0.58,11,,
+5,400,20,1.5,28,65,2.10,0.86,12,,
+5,600,20,1,19,43,2.10,0.86,12,,
+5,600,20,1.5,42,65,2.92,1.00,18,,
+5,800,20,1,26,44,2.53,0.98,16,,
+5,800,20,1.5,43,65,4.29,1.00,21,,
+5,800,20,2,59,90,6.39,1.00,27,,

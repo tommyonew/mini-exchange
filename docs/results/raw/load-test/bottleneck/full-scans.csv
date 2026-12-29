@@ -6,7 +6,7 @@
 #           ->  Function Scan on n  (cost=0.01..0.11 rows=10 width=136)
 #           ->  Index Scan using orders_pkey on orders o  (cost=0.16..8.18 rows=1 width=22)
 #                 Index Cond: (id = n.id)
-# The sessions of the service keep an old plan until PostgreSQL has new statistics of the table. Full scans of the table orders in pg_stat_user_tables:
+# This fits sessions of the service that keep an old plan until PostgreSQL has new statistics of the table. Their own plans were not read. Full scans of the table orders in pg_stat_user_tables:
 second,full_scans_per_s,rows_for_each_scan,analyze_runs
 -29,24,185,0
 -28,153,271,0

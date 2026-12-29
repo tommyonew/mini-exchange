@@ -1,31 +1,38 @@
 # How long an engine thread needs for one command, by the number of its trips to the database. Seconds 0 to 60 of the step.
 # cycle: as in room-of-the-engine.csv. trips: counted in SettleBatchService and LedgerJdbcRepository. An order without a trade has 6: lock, find processed, save processed, change orders, advance, commit.
-# Trades add 6: save trades and the five statements of the ledger. More trades go in the same trips, as longer lists.
+# Trades add 6: save trades and the five statements of the ledger. More trades go in the same trips, as longer lists. A cancel that takes an order back adds only the five of the ledger.
+# A cancel has no effect when its order is filled or cancelled already. The log does not say this. So the orders of each step were matched again from the log lines of the service, with the rules of the specification.
+# This gave the recorded number of trades for every one of the 135,000 orders of the five steps. At most 8 orders of a step met an order of their own account and were taken back at once (11 trips). They are not in here.
+# Empty when fewer than 20 cycles were measured.
 # Step 3 is left out: at 200 orders per second almost no command waited behind another one.
 step,rate,command,trips_to_the_database,cycles_measured,mean_cycle_ms,p50_cycle_ms
-1,350,order without a trade,6,2222,6.61,6
-1,350,cancel,11,133,11.54,10
+1,350,order without a trade,6,2221,6.61,6
+1,350,cancel without effect,6,2,,
+1,350,cancel with effect,11,131,11.61,10
 1,350,order with trades,12,1655,12.13,11
 1,350,order with 1 trade,12,848,11.91,11
 1,350,order with 2 trades,12,585,12.35,11
 1,350,order with 3 trades,12,183,12.33,11
 1,350,order with 4 trades,12,34,12.88,12
-2,400,order without a trade,6,9137,6.72,6
-2,400,cancel,11,588,10.67,10
+2,400,order without a trade,6,9133,6.72,6
+2,400,cancel without effect,6,45,6.67,6
+2,400,cancel with effect,11,543,11.00,10
 2,400,order with trades,12,6987,12.23,11
 2,400,order with 1 trade,12,3598,12.06,11
 2,400,order with 2 trades,12,2338,12.33,11
 2,400,order with 3 trades,12,804,12.58,12
 2,400,order with 4 trades,12,213,12.68,12
-4,400,order without a trade,6,10538,6.81,6
-4,400,cancel,11,884,9.70,10
+4,400,order without a trade,6,10532,6.81,6
+4,400,cancel without effect,6,261,6.30,6
+4,400,cancel with effect,11,623,11.12,10
 4,400,order with trades,12,7951,12.34,12
 4,400,order with 1 trade,12,4145,12.21,12
 4,400,order with 2 trades,12,2592,12.39,12
 4,400,order with 3 trades,12,963,12.65,12
 4,400,order with 4 trades,12,214,12.60,12
-5,400,order without a trade,6,13070,7.00,6
-5,400,cancel,11,1770,8.41,8
+5,400,order without a trade,6,13062,7.00,6
+5,400,cancel without effect,6,1007,6.31,6
+5,400,cancel with effect,11,763,11.17,11
 5,400,order with trades,12,9828,12.54,12
 5,400,order with 1 trade,12,5101,12.36,12
 5,400,order with 2 trades,12,3273,12.66,12

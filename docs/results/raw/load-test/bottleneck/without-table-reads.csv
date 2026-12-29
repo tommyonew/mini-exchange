@@ -1,0 +1,17 @@
+# A calculation, not a measurement: the waits of the steps at 400 without the extra time of the reads of the whole table orders. The recorded commands are settled again, one after the other, with their measured times.
+# first way: change_orders_ms_per_command of by-partition.csv above its usual value (seconds 40 to 60) is taken away from each command of the partition.
+# second way: a partition with such reads gets the times of the partitions without them in the same ten seconds.
+# Both leave out that these reads also take CPU time from everything else, so the true effect can be larger.
+step,rate,what,wait_p50_ms,wait_p99_ms,p99_partition_0,p99_partition_1,p99_partition_2,p99_partition_3
+2,400,measured,64,968,515,325,499,1001
+2,400,replay with the measured times,65,971,491,309,491,1005
+2,400,replay without the extra time of the reads - first way,63,971,491,309,481,1005
+2,400,replay without the extra time of the reads - second way,65,971,491,309,491,1005
+4,400,measured,111,2721,428,650,2765,705
+4,400,replay with the measured times,112,2720,429,632,2764,686
+4,400,replay without the extra time of the reads - first way,73,564,395,559,500,625
+4,400,replay without the extra time of the reads - second way,84,639,429,632,630,686
+5,400,measured,1077,3515,2952,1515,2056,3564
+5,400,replay with the measured times,1087,3513,2957,1528,2071,3562
+5,400,replay without the extra time of the reads - first way,303,1702,1822,837,990,944
+5,400,replay without the extra time of the reads - second way,452,1724,1367,972,1722,1760

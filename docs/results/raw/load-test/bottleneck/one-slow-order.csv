@@ -1,6 +1,6 @@
 # Step 5, spread 400: the way of the order that waited longest. It was stored in second 29.7 for partition 3, and it had no trade.
 # Times of the tables orders, outbox and processed_event, and of the log lines "settled a batch" of the service (whole milliseconds).
-# When it was stored, 413 commands of its partition were not yet committed. The engine thread settled them one after the other, with 3630 trips to the database: 8.74 ms for each command.
+# When it was stored, 413 commands of its partition were not yet committed. The engine thread settled them one after the other, with 3510 trips to the database: 8.74 ms for each command. How the trips were counted: see time-by-trips.csv.
 station,ms_after_stored,ms_since_the_station_before
 stored (accepted_at),0.0,
 marked as sent to Kafka (published_at),23.0,23.0
