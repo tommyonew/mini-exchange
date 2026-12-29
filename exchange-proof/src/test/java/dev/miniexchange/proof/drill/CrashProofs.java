@@ -4,6 +4,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.proof.drill.CrashAspect.Point;
+import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -166,7 +167,7 @@ final class CrashProofs {
     }
 
     /** When the traffic runs again. */
-    void afterTheRestart(ServiceProcess service) {
+    void afterTheRestart(ServiceProcess service) throws IOException {
         switch (point) {
             case K1, K2 -> proveReplies();
             case K3 -> proveSentTwice();
@@ -204,10 +205,14 @@ final class CrashProofs {
                 "of the numbers, trades and postings, stored after the restart: " + keepStored(expected));
     }
 
-    /** The counter starts at 0 with each process. When a later batch is stored, the old one has come again. */
-    private void proveDuplicatesSkipped(ServiceProcess service) {
+    /**
+     * The counter starts at 0 with each process. When a later command is stored, the old ones have come again. All of
+     * them can be in one batch, and the service counts a batch only after its commit.
+     */
+    private void proveDuplicatesSkipped(ServiceProcess service) throws IOException {
         awaitProgress();
-        double duplicates = readCounter(service.address(), "exchange.commands?tag=result:duplicate");
+        double duplicates = LateNumber.await(commands.size(), LIMIT,
+                () -> readCounter(service.address(), "exchange.commands?tag=result:duplicate"));
         round.prove(duplicates >= commands.size(), "duplicates after the restart: " + duplicates);
     }
 
