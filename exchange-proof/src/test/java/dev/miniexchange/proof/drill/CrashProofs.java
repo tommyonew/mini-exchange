@@ -75,14 +75,13 @@ final class CrashProofs {
 
     /** From the text of a list, for example "commands [17, 18]". A command that is in a batch twice comes once. */
     static List<String> toList(String text) {
-        Matcher list = LIST.matcher(text);
-        return list.find() ? Stream.of(list.group(1).split(", ")).filter(part -> !part.isEmpty()).distinct().toList()
-                : List.of();
+        return toMessages(text).stream().distinct().toList();
     }
 
     /** The same list, with each copy of a command. */
     static List<String> toMessages(String text) {
-        return toList(text);
+        Matcher list = LIST.matcher(text);
+        return list.find() ? Stream.of(list.group(1).split(", ")).filter(part -> !part.isEmpty()).toList() : List.of();
     }
 
     private List<String> findCommands() {
@@ -160,26 +159,32 @@ final class CrashProofs {
         long next = OrderCommandMessages.findNextOffset(partition);
         List<String> acknowledged = List.copyOf(messages.headMap(next).values());
         List<String> waiting = List.copyOf(messages.tailMap(next).values());
-        round.prove(comesNext(point, commands, acknowledged, waiting),
-                "Kafka delivers %s again: from offset %d on it has %s".formatted(commands, next,
-                        findNext(point, commands.size(), acknowledged, waiting)));
-    }
-
-    /** What waits first in the partition of the batch, as many messages as the crash line names. */
-    static List<String> findNext(Point point, int count, List<String> acknowledged, List<String> waiting) {
-        return waiting.stream().limit(count).toList();
+        List<String> batch = point == Point.K6 ? toMessages(call) : commands;
+        round.prove(comesNext(point, batch, acknowledged, waiting),
+                "Kafka delivers %s again: from offset %d on it has %s".formatted(batch, next,
+                        findNext(point, batch.size(), acknowledged, waiting)));
     }
 
     /**
-     * Whether the engine goes on with this batch. The other two lists are all messages of its partition. The sweeper
-     * can send a command twice, and the batch can have the second copy after an older one has settled the command. The
-     * crash line of K6 names it, but those of K4 and K5 do not. So there, whatever was acknowledged before is left out.
+     * Whether the engine goes on with this batch. The other two lists are all messages of its partition. A batch that
+     * dies has settled something, so at least one of its commands has no copy that was acknowledged before. When all of
+     * them have one, the batch itself was acknowledged too early, and its second copies wait.
      */
     static boolean comesNext(Point point, List<String> batch, List<String> acknowledged, List<String> waiting) {
-        List<String> settledBefore = point == Point.K6 ? List.of() : acknowledged;
-        List<String> next = waiting.stream().filter(command -> !settledBefore.contains(command)).distinct()
-                .limit(batch.size()).toList();
-        return Set.copyOf(next).equals(Set.copyOf(batch));
+        List<String> next = findNext(point, batch.size(), acknowledged, waiting);
+        boolean same = point == Point.K6 ? next.equals(batch) : Set.copyOf(next).equals(Set.copyOf(batch));
+        return same && !acknowledged.containsAll(batch);
+    }
+
+    /**
+     * What waits first in the partition of the batch, in the words of its crash line. The sweeper can send a command
+     * twice, and the batch can have the second copy after an older one has settled the command. The line of K6 names
+     * every message. Those of K4 and K5 name only what the batch has settled, so there the second copies are left out.
+     */
+    static List<String> findNext(Point point, int count, List<String> acknowledged, List<String> waiting) {
+        Stream<String> next = point == Point.K6 ? waiting.stream()
+                : waiting.stream().filter(command -> !acknowledged.contains(command)).distinct();
+        return next.limit(count).toList();
     }
 
     /** Without live orders, there would be no book to build. */
