@@ -244,7 +244,7 @@ The break point is only a rough guess. The next limit should be the CPUs of the 
 
 ## After one change: up to 20 commands in one transaction
 
-**The result.** With this one change, the break point moves from 400 to 1,000 orders per second, and the published speed from 350 to 800. At 400, the wait p99 falls from 2,686 to 44 ms. Section 6.4 of `the specification` keeps a change only if the break point moves by more than 10%. So this one stays. But 800 is close to the limit: one of its three counted runs failed.
+**The result.** With this one change, the break point moves from 400 to 1,000 orders per second, and the published speed from 350 to 800. At 400, the wait p99 falls from 2,686 to 44 ms. Section 6.4 of `the specification` keeps a change only if the break point moves by more than 10%. So this one stays. But 800 is the edge: one of its three counted runs failed, and so did a fourth one, which other programs disturbed. See [The new break point](#the-new-break-point).
 
 **What was changed.** Only the value of `exchange.engine.batch-size`, from 1 to 20. Before, an engine thread settled one command in each transaction. Now it takes the commands of its partition that the Kafka client has already fetched, up to 20, and settles them together. They share the trips to the database. The part [Why 400 fails](#why-400-fails) explains why this should help.
 
@@ -348,7 +348,7 @@ This fits the explanation, but it does not prove it. The change works against th
 
 - Step 7 had almost none of these reads. In its first 30 seconds, other programs used about 0.1 CPUs. The wait p99 of each ten seconds was 554, 336 and 238 ms then, so below the limit. In the last 30 seconds, they used 1.0 to 1.1 CPUs, and it was 1,714, 2,274 and 2,889 ms. On average this is below one CPU, so the step counts.
 - Steps 5 and 21, which do not count, had almost none of these reads either. But the Mac was busy from the start.
-- In steps 3, 15 and 23, other programs used little at the start, but the reads were there when the queue began.
+- In steps 3, 15 and 23, other programs used only 0.1 to 0.3 CPUs in the first ten seconds, but the reads were there when the queue began. Step 3 does not count.
 - Steps 1, 13 and 19, which do not count, had both.
 
 After the change, there were more of these reads than before, and the waits were still short. So the reads do little harm as long as the threads have room. [`others-at-400.csv`](raw/load-test/batch-20/others-at-400.csv) shows both causes for every two seconds.
