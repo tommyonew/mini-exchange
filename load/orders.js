@@ -1,5 +1,5 @@
-// The load of one step, section 6.4 of the specification. RATE is the number of new orders per second. For burst it is the break
-// rate. One request in ten is a cancel, so 9 orders need 10 requests.
+// The load of one step, section 6.4 of the specification, or its warm-up. RATE is the number of new orders per second. For burst
+// it is the break rate. One request in ten is a cancel, so 9 orders need 10 requests.
 import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 import { ACCOUNTS, SYMBOLS, post } from './setup.js';
@@ -8,30 +8,33 @@ const RATE = Number(__ENV.RATE);
 
 // Requests in 18 seconds, so that also half a rate is a whole number: 20 of them for one order per second.
 const LOADS = {
-    spread: { base: arrivals(20 * RATE, '0s', '60s') },
-    hot: { base: arrivals(20 * RATE, '0s', '60s') },
+    // The same for all scenarios and rates. It has the orders of the scenario.
+    warm_up: { warm_up: arrivals(20 * 200, 0, 30) },
+    spread: { base: arrivals(20 * RATE, 0, 60) },
+    hot: { base: arrivals(20 * RATE, 0, 60) },
     // The peak comes on top of the base: 0.5 + 2.5 is three times the break rate.
-    burst: { base: arrivals(10 * RATE, '0s', '60s'), peak: arrivals(50 * RATE, '30s', '5s') },
+    burst: { base: arrivals(10 * RATE, 0, 60), peak: arrivals(50 * RATE, 30, 5) },
 };
+const LOAD = LOADS[__ENV.LOAD];
 const HOT_SHARE = 0.8;
 
 // k6 starts each request on time, also when earlier replies are late. It drops a request only when every user still
 // waits for a reply. There is one user for each request of a second, so then the oldest reply is a second late.
-function arrivals(rate, startTime, duration) {
+function arrivals(rate, start, seconds) {
     return {
-        executor: 'constant-arrival-rate', rate, timeUnit: '18s', startTime, duration,
+        executor: 'constant-arrival-rate', rate, timeUnit: '18s', startTime: `${start}s`, duration: `${seconds}s`,
         preAllocatedVUs: Math.ceil(rate / 18),
     };
 }
 
 export const options = {
-    scenarios: LOADS[__ENV.SCENARIO],
+    scenarios: LOAD,
     summaryTrendStats: ['count', 'min', 'med', 'p(95)', 'p(99)', 'max'],
     // Without this, k6 keeps numbers for each URL, and every cancel has its own.
     systemTags: ['scenario'],
     // They have no limits. k6 only counts what is named here for each load alone.
-    thresholds: Object.fromEntries(Object.keys(LOADS[__ENV.SCENARIO]).flatMap(load => [
-        [`dropped_iterations{scenario:${load}}`, []], [`slow{scenario:${load}}`, []]])),
+    thresholds: Object.fromEntries(Object.keys(LOAD).flatMap(load =>
+        ['dropped_iterations', 'slow', 'late'].map(name => [`${name}{scenario:${load}}`, []]))),
 };
 
 const NO_REPLY = 0;
@@ -60,7 +63,8 @@ function randomFrom(seed) {
     };
 }
 
-const PEAK_OFFSET = 10000000;
+// So no two orders of a step have the same number, also not one of the warm-up and one of the step.
+const FIRST_NUMBERS = { base: 0, peak: 10000000, warm_up: 20000000 };
 // Each request has its own random numbers. So a seed gives the same orders, whichever user sends them. Seeds that are
 // neighbours start far away from each other.
 const origin = randomFrom(Number(__ENV.SEED))() * 2 ** 32;
@@ -99,7 +103,7 @@ function place(number, random) {
     const otherSymbols = __ENV.SCENARIO === 'hot' ? SYMBOLS.slice(1) : SYMBOLS;
     const reply = send('order', '/api/v1/orders', {
         accountId: 1 + pick(ACCOUNTS),
-        clientOrderId: `load-${number}`,
+        clientOrderId: `${exec.scenario.name}-${number}`,
         symbol: isHot ? SYMBOLS[0] : otherSymbols[pick(otherSymbols.length)],
         side: random() < 0.5 ? 'BUY' : 'SELL',
         limitPrice: 9900 + 10 * pick(21),
@@ -123,9 +127,9 @@ let owedCancels = 0;
 let hasComplained = false;
 
 export default function () {
-    const { rate } = LOADS[__ENV.SCENARIO][exec.scenario.name];
+    const { rate } = LOAD[exec.scenario.name];
     late.add(Date.now() - exec.scenario.startTime - exec.scenario.iterationInTest * 18000 / rate);
-    const number = exec.scenario.iterationInTest + (exec.scenario.name === 'peak' ? PEAK_OFFSET : 0);
+    const number = FIRST_NUMBERS[exec.scenario.name] + exec.scenario.iterationInTest;
     owedCancels += isTurnOfCancel(number) ? 1 : 0;
     if (owedCancels > 0 && placed.length > 0) {
         owedCancels -= 1;
@@ -139,22 +143,26 @@ export default function () {
 // Requests start evenly. So when every user waits, the oldest request is a second old. With each request that k6 then
 // drops, one more gets that old, until it is one for each user. But when k6 itself stood still, it starts the late
 // requests at once and drops the rest, and few replies take a second. The limit is half of what the first case gives.
-function hasReasonToDrop({ users, dropped, slow }) {
-    return slow >= Math.min(dropped, users) / 2;
+//
+// After a standstill of just a second, a few slow replies are enough for that. But then k6 has also started requests
+// late. A dropped request has no number, so each one makes all later requests look late by one gap. More than that
+// comes from k6 itself.
+function hasReasonToDrop({ users, dropped, slow, late_p99: late, gap_ms: gap }) {
+    return dropped === 0 || (slow >= Math.min(dropped, users) / 2 && late <= dropped * gap + 100);
 }
 
 // An error of k6 must not look like a break point. So this says why the numbers do not belong to the load that was
 // asked for. A value that is missing makes each comparison false.
 function findProblems(step) {
-    const seconds = __ENV.SCENARIO === 'burst' ? 0.5 * 60 + 2.5 * 5 : 60;
-    const requests = RATE * seconds * 10 / 9;
+    const loads = Object.values(LOAD);
+    const requests = loads.reduce((sum, { rate, duration }) => sum + rate / 18 * parseInt(duration, 10), 0);
     const span = step.last_ms - step.first_ms;
     return [
         // At a high rate, k6 ends a few milliseconds late.
         [Math.abs(step.sent + step.dropped - requests) <= 2 + requests / 1000,
             `k6 has started ${step.sent + step.dropped} requests instead of ${Math.round(requests)}`],
         [step.answered === step.sent, `${step.answered} of ${step.sent} requests have an end`],
-        [span > 58000 && span < 62000, `the requests came in ${span} ms`],
+        [Math.abs(span - 1000 * parseInt(loads[0].duration, 10)) < 2000, `the requests came in ${span} ms`],
         [step.dropped > 0 || step.late_p99 <= 100, `k6 has started 1% of the requests ${step.late_p99} ms late`],
         [step.loads.reduce((sum, load) => sum + load.dropped, 0) === step.dropped, 'the loads miss dropped requests'],
         [step.loads.every(hasReasonToDrop), `k6 has dropped requests by itself: ${JSON.stringify(step.loads)}`],
@@ -172,11 +180,13 @@ export function handleSummary(data) {
         failed: value('failed', 'count'),
         // k6 has this number only when it has dropped something. The sum below proves it.
         dropped: value('dropped_iterations', 'count') || 0,
-        loads: Object.entries(LOADS[__ENV.SCENARIO]).map(([name, load]) => ({
+        loads: Object.entries(LOAD).map(([name, load]) => ({
             name,
             users: load.preAllocatedVUs,
+            gap_ms: 18000 / load.rate,
             dropped: value(`dropped_iterations{scenario:${name}}`, 'count') || 0,
             slow: value(`slow{scenario:${name}}`, 'count'),
+            late_p99: value(`late{scenario:${name}}`, 'p(99)'),
         })),
         cancels: value('cancels', 'count'),
         replies: Object.fromEntries(counts),
