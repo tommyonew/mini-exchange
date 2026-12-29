@@ -33,15 +33,17 @@ follow() {
     return "$code"
 }
 
-# Waits only for the job that it kills, so this always ends.
+# Without a number it does nothing. Waits only for the job that it kills, so this always ends.
 kill_job() {
     [ "${1:-0}" -gt 1 ] || return
     kill -KILL -- "-$1" 2>/dev/null
     wait "$1" 2>/dev/null
 }
 
+# Before the first job there is no "$!". Under "set -u", Bash 3.2 would end here then, also at "${!:-}".
 kill_jobs() {
-    [ -z "$busy" ] || kill_job "${!:-}"
+    set +u
+    [ -z "$busy" ] || kill_job "$!"
     kill_job "$service"
 }
 
