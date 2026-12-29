@@ -43,8 +43,8 @@ class CrashPointDrill extends DrillSetup {
     }
 
     /**
-     * The traffic has run for 1.5 to 3.5 seconds then. One second normally has 270 new orders and 35 runs of the relay.
-     * The engine settles 150 batches in it, and 50 of them have a trade. After a restart it builds four books.
+     * The traffic has run for 1 to 6 seconds then. One second normally has 270 new orders and 30 runs of the relay. The
+     * engine settles 100 batches in it, and 65 of them have a trade. After a restart it builds four books.
      *
      * <p>The rounds of a point must die far apart. The random numbers of neighbouring seeds often lie close together.
      */
