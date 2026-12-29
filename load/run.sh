@@ -49,6 +49,12 @@ seed=${SEED:-$(date +%s)}
 # clean, because until then nobody knows whether the step was healthy.
 work='' containers='' service='' child='' evidence='' explained=''
 
+# When nobody can read the text of Bash's own echo any more, Bash keeps it. Then it lands in front of the next text, or in
+# the result of the next "$(...)", or in the saved tables. A process of its own takes the text along when it ends.
+echo() {
+    /bin/echo "$@"
+}
+
 # Also in the logs, because the screen can be gone.
 complain() {
     [ -z "$work" ] || echo "$*" >>"$work/error.log" || :
