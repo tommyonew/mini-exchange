@@ -9,6 +9,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.NavigableMap;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -72,10 +73,11 @@ final class CrashProofs {
                 """, Long.class) == 0);
     }
 
-    /** From the text of a list, for example "commands [17, 18]". */
+    /** From the text of a list, for example "commands [17, 18]". A command that is in a batch twice comes once. */
     static List<String> toList(String text) {
         Matcher list = LIST.matcher(text);
-        return list.find() ? Stream.of(list.group(1).split(", ")).filter(part -> !part.isEmpty()).toList() : List.of();
+        return list.find() ? Stream.of(list.group(1).split(", ")).filter(part -> !part.isEmpty()).distinct().toList()
+                : List.of();
     }
 
     private List<String> findCommands() {
@@ -158,10 +160,16 @@ final class CrashProofs {
                         waiting.stream().limit(commands.size()).toList()));
     }
 
-    /** Whether the engine goes on with this batch. The other two lists are all messages of its partition. */
+    /**
+     * Whether the engine goes on with this batch. The other two lists are all messages of its partition. The sweeper
+     * can send a command twice, and the batch can have the second copy after an older one has settled the command. The
+     * crash line of K6 names it, but those of K4 and K5 do not. So there, whatever was acknowledged before is left out.
+     */
     static boolean comesNext(Point point, List<String> batch, List<String> acknowledged, List<String> waiting) {
-        return !waiting.isEmpty() && batch.contains(waiting.get(0)) && waiting.containsAll(batch)
-                && batch.stream().noneMatch(acknowledged::contains);
+        List<String> settledBefore = point == Point.K6 ? List.of() : acknowledged;
+        List<String> next = waiting.stream().filter(command -> !settledBefore.contains(command)).distinct()
+                .limit(batch.size()).toList();
+        return Set.copyOf(next).equals(Set.copyOf(batch));
     }
 
     /** Without live orders, there would be no book to build. */
