@@ -4,7 +4,7 @@
 
 **The answer.** 350 orders per second passed in both runs, and 400 failed in both. At 400, the replies were still fast and no order was lost. But some orders waited too long for the engine: the slowest 1% waited about 1.4 seconds or more in the first run, and about 3.4 seconds or more in the second one. The limit is 1 second.
 
-Nothing was tuned for these runs. This page belongs to section 6.4 of [`the specification`](../../the specification). All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test).
+Nothing was tuned for these runs. This page belongs to section 6.4 of [`the specification`](../../the specification). All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test). The last five lines of `load.csv` belong to the part [Why 400 fails](#why-400-fails).
 
 ## What was measured
 
@@ -103,11 +103,120 @@ After the warm-up, the same 200 orders per second had a wait p99 of 27 and 47 ms
 
 The very first moment of the service is not in these numbers. Before the warm-up, it had already stored the 18,000 deposits that give the accounts their cash and shares. The numbers are also not the full cost of a restart in real use: here there were no orders yet, and a real restart also builds the order books again from the open orders.
 
+## Why 400 fails
+
+**The bottleneck.** Each of the four engine threads settles one command at a time, and makes 6 to 12 trips to the database for it, one after the other. So at 400 orders per second the threads have almost no time left, and every small delay grows into a long queue.
+
+- A **command** is an order or a cancel. To **settle** it means to match it and to store the result.
+- A **trip** is one question to PostgreSQL and the way back of the answer.
+- A **partition** is a fixed quarter of the symbols. Each engine thread works for one partition, so it cannot help another thread.
+
+Five more steps were played to find this, after the two runs above and on the same day. The commit was `be51846c1e95ae8c5cf614f39249c5c9bbc01ab7`, with the same service and the same settings. **A recorder was running:** it read the database, the service and the computer up to ten times a second. So these steps do not belong to the runs above. All waits are in milliseconds.
+
+| Step | Orders per second | Wait p50 | Wait p99 | Orders waiting at the end | Audit | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 350 | 23 | 380 | 6 | clean | pass |
+| 2 | 400 | 64 | 968 | 16 | clean | pass |
+| 3 | 200 | 15 | 32 | 1 | clean | pass |
+| 4 | 400 | 111 | 2,721 | 9 | clean | **fail** |
+| 5 | 400 | 1,077 | 3,515 | 181 | clean | **fail** |
+
+No step was left out or repeated because of its result. Steps 1 to 4 were planned before the first one. Step 5 came later, to measure single trips. One step at 400 passed, but it was only 32 ms below the limit. At 350 and 200, the wait p99 is close to the runs without a recorder. The recorder used 0.09 to 0.11 of the 8 CPUs of the Mac. Its part in the virtual machine was not measured. Each step started when the load of the Mac was below 5, the highest was 4.99.
+
+The files are in [`raw/load-test/bottleneck`](raw/load-test/bottleneck), and each one says how it was made. The recorder itself is not in the repository.
+
+### When the long waits come
+
+They start in the first seconds, not at the end. **Arriving** is the number of commands that come in each second. **Room** is the number that the four threads together can settle in a second when they never have to wait for work.
+
+| Seconds | Step 2: arriving | Room | Wait p99 | Step 4: arriving | Room | Wait p99 | Step 5: arriving | Room | Wait p99 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 to 10 | 414 | **404** | 985 | 417 | **398** | 1,538 | 418 | **383** | 1,245 |
+| 10 to 20 | 415 | 440 | 1,017 | 420 | **410** | 2,765 | 432 | **406** | 1,997 |
+| 20 to 30 | 414 | 419 | 499 | 421 | 432 | 2,755 | 437 | **387** | 3,567 |
+| 30 to 40 | 413 | 455 | 594 | 419 | 470 | 2,139 | 440 | 478 | 3,530 |
+| 40 to 50 | 412 | 478 | 118 | 415 | 473 | 1,119 | 429 | 474 | 2,528 |
+| 50 to 60 | 413 | 484 | 101 | 413 | 462 | 149 | 426 | 457 | 1,624 |
+
+Where the room is **smaller** than what arrives, the queue grows. In step 5, up to 417 commands waited in one partition. Later there is more room, but only a little more than needed, so a long queue takes tens of seconds to go away. This is why few orders are waiting at the end of the minute. In step 2, one slow second (second 29) made the queue grow again for a short time, although there was enough room on average. At 350, at most 363 commands arrived in a second, and there was room for 400 to 527.
+
+**One slow order.** The slowest order of step 5 was matched 3,614 ms after it was stored. After 23 ms it was marked as sent to Kafka. Then the thread first had to settle the 413 commands before it, with 3,630 trips. The last of them was done after 3,611 ms. The order itself then took 6 ms.
+
+### Evidence 1: the time follows the number of trips
+
+This comes from the log of the service: the time from one commit to the next, when the next command was already waiting.
+
+| Command | Trips | Step 2 | Step 4 | Step 5 |
+| --- | --- | --- | --- | --- |
+| Order without a trade | 6 | 6.7 ms | 6.8 ms | 7.0 ms |
+| Order with trades | 12 | 12.2 ms | 12.3 ms | 12.5 ms |
+
+Twice as many trips take 1.8 times as long. What is inside the trips hardly matters: in step 5, an order with 1 trade took 12.4 ms, and an order with 4 trades 13.0 ms.
+
+In step 5, another program measured one empty trip from the Mac, on the same way as the service: 0.95 ms. Inside the virtual machine, next to PostgreSQL, it was 0.21 ms. So most of a trip is the way between the Mac and the virtual machine. After each command, the thread also waits 1.2 ms for Kafka. Together, 6 trips should take 6.9 ms and 12 trips 12.6 ms. This is almost exactly what the table shows.
+
+### Evidence 2: PostgreSQL waits for the engine
+
+This comes from the other side: the list of sessions that PostgreSQL keeps, read ten times a second. It shows what PostgreSQL did while a transaction of the engine was open.
+
+| PostgreSQL | Step 2 | Step 4 | Step 5 |
+| --- | --- | --- | --- |
+| waited: its answer or the next question was on the way | 85.2% | 83.4% | 83.9% |
+| worked on a question | 9.2% | 11.2% | 12.5% |
+| wrote the commit | 5.6% | 5.4% | 3.6% |
+
+If PostgreSQL or its disk were too slow, most of the time would be in the second or third row. The engine is not busy either. While orders waited, three pictures of the four engine threads were taken in each of these steps. That makes 36 looks at a thread: 28 times it waited for an answer of PostgreSQL, 7 times for Kafka, and once it worked. A thread used 4.8% to 5.7% of one CPU. So both sides wait, and the time is lost on the way between them.
+
+### A second cause makes it worse
+
+In steps 4 and 5, the engine often read the whole table of orders to change one order. In seconds 20 to 30 of step 5, it read 6,578 rows for each command on average. This stopped in second 30, when PostgreSQL had counted the table again. PostgreSQL had chosen this slow way when the table was almost empty, and it seems that open connections keep such a choice until the next count.
+
+This is the likely reason why step 5 was worse than step 2, but it is not why 400 is too much. Step 2 had almost none of these reads in its first 20 seconds, at most 67 rows for each command, and its wait p99 still came to 1,017 ms.
+
+### What it is not
+
+| Suspect | What was measured in the three steps at 400 |
+| --- | --- |
+| One commit for each command | The right place, but the wrong reason. The commit is 3.6% to 5.6% of the open time, and the disk of the virtual machine needs 0.13 ms for one flush. The trips around the commit cost the time. |
+| Too few connections | No request waited for a connection in any of the 62 samples of each step. At 350, it happened in 2 samples. |
+| The timer that sends to Kafka | Half of the commands were marked as sent within 17 ms, 99% within 36 ms. This is most of the wait at 200 orders per second, but not seconds. |
+| One busy symbol | In step 5, the busiest partition had 6,586 commands and the quietest 6,325. After the first second, commands were waiting in all four partitions. |
+| Locks on one balance | At most 2 waiting sessions in about 600 samples of each step. |
+| The disk stands still | The longest time without any commit of the engine was 63 ms. |
+| Garbage collection of Java | The longest pause was 6 ms. |
+| Checkpoints, when PostgreSQL writes all changed data to its files | None during a step. |
+| Not enough CPU | The virtual machine used 2.42 to 2.55 of its 4 CPUs in seconds 35 to 58. |
+| Slow start | It is a part of the problem. In every step at 350 and 400, the first ten seconds had the least room. But the room is also small later. |
+
+### What should change this
+
+This was written before the change was made. **One change:** raise `exchange.engine.batch-size` from 1 to 20. Then a thread takes all waiting commands of its partition, up to 20, and settles them together. They share the same trips, so a queue makes the engine faster for each command.
+
+| | Now | Expected |
+| --- | --- | --- |
+| Wait p99 at 400 | 968, 2,721 and 3,515 ms | below 100 ms |
+| Commands in one transaction at 400, on average | 1.00 | about 2 |
+| Break point | 400 | between 600 and 800 |
+
+If the wait p99 at 400 stays above 200 ms, the explanation on this page is wrong. The change is kept only if the break point moves by more than 10%, as section 6.4 of `the specification` says.
+
+The first two numbers come from a calculation that sends the recorded commands through a simple model of the four threads. With one command at a time, the model gives a wait p99 of 1,130, 1,567 and 3,142 ms for steps 2, 4 and 5. This is the right size, but too low for steps 4 and 5. With up to 20 commands, it gives 39 ms for all three. The model has no slow first second, so 100 ms is the more careful number.
+
+The break point is a rougher guess. The next limit should be the CPUs of the virtual machine: it used 1.17 CPUs at 200 and about 2.5 at 400, so all 4 would be busy at about 630. With fewer trips for each order, it should be a little later.
+
+**What the change must not break.** It touches rules 2, 3, 4, 6, 7 and 10 of section 2 of [`the working rules`](../../the working rules): one transaction now holds several commands with their ids, trades and ledger lines, and an error takes all of them back. These things must be looked at:
+
+- `UNPAID_LIMIT` in `exchange-proof/sabotage/judge.sh` is 30 because a crash can hit only one command in each of the four threads. With 20, it can hit up to 80.
+- `ExchangeConfigTest` expects the value 1, and section 5.4 of `the specification` names it.
+- One bad command now also holds up the other commands of its batch.
+- The full crash drill must stay green, above all the crashes in the middle of a transaction and before Kafka knows about it. The audit must be clean after every step.
+- Rows of balances stay locked longer, so the reply p99 must be watched too.
+
 ## What the numbers do not show
 
 - **The speed of a server.** Everything shared one small computer, and k6 took a part of it. PostgreSQL ran in a virtual machine, and a commit there does not wait until the data is on the SSD of the Mac for good. That takes less time than waiting for this SSD would take. How a server compares was not measured.
 - **The exact limit.** It is somewhere between 350 and 400. No rate between them was played.
-- **Why 400 fails.** The steps measured how long orders waited, not where. When the last request was sent, only 9 and 13 orders were waiting. So almost all of the long waits came earlier in the minute, but the files do not say when.
+- **Why 400 fails, from the two runs alone.** They measured how long orders waited, not where. The reason comes from five later steps with a recorder, see [Why 400 fails](#why-400-fails). It was found only on this computer, where most of a trip to the database is the way into the virtual machine. If this way is shorter, the limit should be higher, but this was not measured.
 - **How much a result can change.** There are only two runs, both within the same half hour. Near the limit they differ a lot: the wait p99 at 400 was 1,377 and 3,424 ms, and at 350 it was 192 and 490 ms.
 - **A long time.** Each rate was measured for one minute, not for hours.
 - **Other kinds of load.** The orders were spread evenly over the symbols, at a constant rate.
