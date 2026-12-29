@@ -1,0 +1,17 @@
+GREEN  K4, seed 4
+ok   died at call 26 of K4: postings [TRADE:1:79:1, TRADE:1:82:1, TRADE:1:82:2, TRADE:1:83:1, RELEASE:185]. Open rows: [order 320 FILLED 20, order 327 OPEN 0, order 335 OPEN 0, order 314 FILLED 14, order 326 FILLED 24, order 338 OPEN 0, order 178 PARTIALLY_FILLED 37, order 217 PARTIALLY_FILLED 42, order 185 CANCELLED 0, order 177 FILLED 85, PLACE:314 as number 79 of partition 1, CANCEL:237 as number 80 of partition 1, CANCEL:171 as number 81 of partition 1, PLACE:320 as number 82 of partition 1, PLACE:326 as number 83 of partition 1, CANCEL:151 as number 84 of partition 1, PLACE:327 as number 85 of partition 1, CANCEL:201 as number 86 of partition 1, CANCEL:185 as number 87 of partition 1, PLACE:338 as number 88 of partition 1, PLACE:335 as number 89 of partition 1, CANCEL:275 as number 90 of partition 1, trade 1:79:1, trade 1:82:1, trade 1:82:2, trade 1:83:1]
+ok   stored of them before the restart: []
+ok   Kafka delivers [PLACE:314, CANCEL:237, CANCEL:171, PLACE:320, PLACE:326, CANCEL:151, PLACE:327, CANCEL:201, CANCEL:185, PLACE:338, PLACE:335, CANCEL:275] again: from offset 8063 on it has [PLACE:314, CANCEL:237, CANCEL:171, PLACE:320, PLACE:326, CANCEL:151, PLACE:327, CANCEL:201, CANCEL:185, PLACE:338, PLACE:335, CANCEL:275]
+ok   of the numbers, trades and postings, stored after the restart: [PLACE:314 as number 79 of partition 1, CANCEL:237 as number 80 of partition 1, CANCEL:171 as number 81 of partition 1, PLACE:320 as number 82 of partition 1, PLACE:326 as number 83 of partition 1, CANCEL:151 as number 84 of partition 1, PLACE:327 as number 85 of partition 1, CANCEL:201 as number 86 of partition 1, CANCEL:185 as number 87 of partition 1, PLACE:338 as number 88 of partition 1, PLACE:335 as number 89 of partition 1, CANCEL:275 as number 90 of partition 1, trade 1:79:1, trade 1:82:1, trade 1:82:2, trade 1:83:1]
+ok   pending commands 149 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-233930-K4-seed4/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1153, needed: 100
+ok   trades: 768, needed: 50
+ok   cancels that worked: 71, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=43, 422 INSUFFICIENT_FUNDS=57, stored=1409, unknown=296}
+     first command after the last start: 3258 ms
+     service: exit code 137, see target/drill/20261229-233930-K4-seed4/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-233930-K4-seed4/service-2.log, commands sent again by its sweeper: 0

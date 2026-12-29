@@ -1,0 +1,17 @@
+GREEN  K5, seed 5
+ok   died at call 28 of K5: partition 2 at 109. Open rows: [order 371 OPEN 0, order 254 FILLED 86, order 386 PARTIALLY_FILLED 54, order 348 OPEN 0, order 316 FILLED 33, order 352 OPEN 0, order 374 FILLED 12, order 349 FILLED 1, order 356 OPEN 0, order 380 OPEN 0, order 370 PARTIALLY_FILLED 5, ledger TRADE:2:101:1, ledger TRADE:2:107:1, ledger TRADE:2:107:2, ledger TRADE:2:109:1, PLACE:349 as number 101 of partition 2, PLACE:348 as number 102 of partition 2, PLACE:352 as number 103 of partition 2, PLACE:356 as number 104 of partition 2, PLACE:370 as number 105 of partition 2, PLACE:371 as number 106 of partition 2, PLACE:374 as number 107 of partition 2, PLACE:380 as number 108 of partition 2, PLACE:386 as number 109 of partition 2, trade 2:101:1, trade 2:107:1, trade 2:107:2, trade 2:109:1, partition 2 at 109 in epoch 1]
+ok   stored of them before the restart: []
+ok   Kafka delivers [PLACE:349, PLACE:348, PLACE:352, PLACE:356, PLACE:370, PLACE:371, PLACE:374, PLACE:380, PLACE:386] again: from offset 10194 on it has [PLACE:349, PLACE:348, PLACE:352, PLACE:356, PLACE:370, PLACE:371, PLACE:374, PLACE:380, PLACE:386]
+ok   of the numbers, trades and postings, stored after the restart: [ledger TRADE:2:101:1, ledger TRADE:2:107:1, ledger TRADE:2:107:2, ledger TRADE:2:109:1, PLACE:349 as number 101 of partition 2, PLACE:348 as number 102 of partition 2, PLACE:352 as number 103 of partition 2, PLACE:356 as number 104 of partition 2, PLACE:370 as number 105 of partition 2, PLACE:371 as number 106 of partition 2, PLACE:374 as number 107 of partition 2, PLACE:380 as number 108 of partition 2, PLACE:386 as number 109 of partition 2, trade 2:101:1, trade 2:107:1, trade 2:107:2, trade 2:109:1]
+ok   pending commands 150 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-234121-K5-seed5/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1133, needed: 100
+ok   trades: 788, needed: 50
+ok   cancels that worked: 61, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=38, 422 INSUFFICIENT_FUNDS=62, stored=1400, unknown=296}
+     first command after the last start: 3398 ms
+     service: exit code 137, see target/drill/20261229-234121-K5-seed5/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-234121-K5-seed5/service-2.log, commands sent again by its sweeper: 0

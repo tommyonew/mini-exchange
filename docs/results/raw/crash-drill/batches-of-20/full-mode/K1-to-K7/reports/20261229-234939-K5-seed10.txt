@@ -1,0 +1,17 @@
+GREEN  K5, seed 10
+ok   died at call 31 of K5: partition 3 at 79. Open rows: [order 285 PARTIALLY_FILLED 47, order 195 FILLED 98, order 269 OPEN 0, order 288 OPEN 0, order 259 FILLED 63, order 222 FILLED 9, order 232 PARTIALLY_FILLED 27, order 260 FILLED 53, order 275 FILLED 38, order 282 FILLED 43, order 278 FILLED 45, order 272 FILLED 7, order 266 FILLED 18, ledger TRADE:3:75:1, ledger TRADE:3:76:1, ledger TRADE:3:76:2, ledger TRADE:3:76:3, ledger TRADE:3:77:1, ledger TRADE:3:77:2, ledger TRADE:3:77:3, ledger TRADE:3:77:4, ledger TRADE:3:78:1, PLACE:266 as number 72 of partition 3, PLACE:269 as number 73 of partition 3, PLACE:272 as number 74 of partition 3, PLACE:275 as number 75 of partition 3, PLACE:278 as number 76 of partition 3, PLACE:282 as number 77 of partition 3, PLACE:285 as number 78 of partition 3, PLACE:288 as number 79 of partition 3, trade 3:75:1, trade 3:76:1, trade 3:76:2, trade 3:76:3, trade 3:77:1, trade 3:77:2, trade 3:77:3, trade 3:77:4, trade 3:78:1, partition 3 at 79 in epoch 1]
+ok   stored of them before the restart: []
+ok   Kafka delivers [PLACE:266, PLACE:269, PLACE:272, PLACE:275, PLACE:278, PLACE:282, PLACE:285, PLACE:288] again: from offset 22070 on it has [PLACE:266, PLACE:269, PLACE:272, PLACE:275, PLACE:278, PLACE:282, PLACE:285, PLACE:288]
+ok   of the numbers, trades and postings, stored after the restart: [ledger TRADE:3:75:1, ledger TRADE:3:76:1, ledger TRADE:3:76:2, ledger TRADE:3:76:3, ledger TRADE:3:77:1, ledger TRADE:3:77:2, ledger TRADE:3:77:3, ledger TRADE:3:77:4, ledger TRADE:3:78:1, PLACE:266 as number 72 of partition 3, PLACE:269 as number 73 of partition 3, PLACE:272 as number 74 of partition 3, PLACE:275 as number 75 of partition 3, PLACE:278 as number 76 of partition 3, PLACE:282 as number 77 of partition 3, PLACE:285 as number 78 of partition 3, PLACE:288 as number 79 of partition 3, trade 3:75:1, trade 3:76:1, trade 3:76:2, trade 3:76:3, trade 3:77:1, trade 3:77:2, trade 3:77:3, trade 3:77:4, trade 3:78:1]
+ok   pending commands 139 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-234939-K5-seed10/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1060, needed: 100
+ok   trades: 684, needed: 50
+ok   cancels that worked: 71, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=36, 422 INSUFFICIENT_FUNDS=70, stored=1300, unknown=296}
+     first command after the last start: 3301 ms
+     service: exit code 137, see target/drill/20261229-234939-K5-seed10/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-234939-K5-seed10/service-2.log, commands sent again by its sweeper: 0

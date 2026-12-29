@@ -1,0 +1,11 @@
+From service-2.log of the round 20261230-003713-R-seed7 of X1, the one that ended early. The patch removes the check for processed ids.
+All four partitions got commands a second time after the kill and stood still. So nothing more was traded, and the round had too little work.
+
+2026-12-30T00:37:22.992+07:00 ERROR order-command-1 stands still at offset 1690, and its batch comes again every second
+2026-12-30T00:37:23.003+07:00 ERROR order-command-3 stands still at offset 2571, and its batch comes again every second
+2026-12-30T00:37:23.003+07:00 ERROR order-command-2 stands still at offset 2552, and its batch comes again every second
+2026-12-30T00:37:23.008+07:00 ERROR order-command-0 stands still at offset 3746, and its batch comes again every second
+2026-12-30T00:38:23.921+07:00 WARN order-command-1 still stands still at offset 1690, and its batch has failed 60 times: java.lang.IllegalStateException: order 54 with sequence number 11 meets an order with the same id or the same place
+2026-12-30T00:38:23.932+07:00 WARN order-command-3 still stands still at offset 2571, and its batch has failed 60 times: java.lang.IllegalStateException: order 48 with sequence number 17 meets an order with the same id or the same place
+2026-12-30T00:38:24.088+07:00 WARN order-command-0 still stands still at offset 3746, and its batch has failed 60 times: org.springframework.dao.DuplicateKeyException: PreparedStatementCallback; SQL [INSERT INTO processed_event (event_id, partition_id, seq, processed_at)
+2026-12-30T00:38:24.090+07:00 WARN order-command-2 still stands still at offset 2552, and its batch has failed 60 times: java.lang.IllegalStateException: order 47 with sequence number 12 meets an order with the same id or the same place

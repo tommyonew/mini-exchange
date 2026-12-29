@@ -1,0 +1,18 @@
+GREEN  K7, seed 4
+ok   died at call 2 of K7: partition 3 with 14 live orders. Open rows: [partition 3 at 27 in epoch 2]
+ok   stored of them before the restart: []
+ok   live orders of partition 3 before the restart: 14
+ok   partition 3 goes on: before the restart in epoch 1, now in epoch 2
+ok   pending commands 149 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-234011-K7-seed4/service-3.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 755, needed: 100
+ok   trades: 487, needed: 50
+ok   cancels that worked: 54, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=28, 422 INSUFFICIENT_FUNDS=29, stored=916, unknown=496}
+     first command after the last start: 3165 ms
+     service: exit code 137, see target/drill/20261229-234011-K7-seed4/service-1.log, commands sent again by its sweeper: 0
+     service: exit code 137, see target/drill/20261229-234011-K7-seed4/service-2.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-234011-K7-seed4/service-3.log, commands sent again by its sweeper: 0

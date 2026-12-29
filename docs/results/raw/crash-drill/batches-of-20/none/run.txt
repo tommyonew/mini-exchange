@@ -1,0 +1,6 @@
+start: 2026-12-30 00:50:53, load  2.45 3.41 4.50 , free 12Gi
+commit d88ead7d9dc1ce6ab657d0b0b9741c523c58c88c, changed files: 0
+command: exchange-proof/sabotage/run.sh none
+end: 2026-12-30 00:58:16, load  6.86 6.17 5.52 , free 12Gi
+exit code of run.sh: 0
+left on the ports: 0, containers: 0
