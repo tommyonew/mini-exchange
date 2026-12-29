@@ -1,0 +1,20 @@
+Step 31 of 38, batch-size 20. Output of load/run.sh, with the load of the Mac before and after it.
+$ ./load/run.sh spread 1200
+start:  2026-12-29T13:51:49Z
+uptime: 20:51  up 6 days,  4:16, 1 user, load averages: 4.97 6.98 5.87
+before the start: load 4.97, other programs 0.84 CPUs
+
+Plays spread 1200 with seed 1798552309 on commit 27f3321113fe9cb872a8d6d83d4b0120906e1cf9
+1334 order got 503 BACKLOG_FULL
+{"warm_up":{"sent":6667,"answered":6667,"failed":0,"dropped":0,"loads":[{"name":"warm_up","users":223,"gap_ms":4.5,"dropped":0,"slow":0,"late_p99":1.5}],"cancels":667,"replies":{"order_201":6000,"cancel_202":215,"cancel_409":452},"late_p99":1.5,"first_ms":1798552345871,"last_ms":1798552375867,"end_ms":1798552375871,"reply_p50":5.708,"reply_p95":20.86859999999999,"reply_p99":115.70345999999996,"problems":[],"orders":6000,"in_step":0,"wait_ms":[16.4655,59.88115000000002,491.6878000000024]},"sent":69851,"answered":69851,"failed":17619,"dropped":10150,"loads":[{"name":"base","users":1334,"gap_ms":0.75,"dropped":10150,"slow":30147,"late_p99":7541}],"cancels":6985,"replies":{"order_201":45247,"order_503":17619,"cancel_202":6921,"cancel_409":64},"late_p99":7541,"first_ms":1798552376362,"last_ms":1798552436353,"end_ms":1798552436840,"reply_p50":883.7639999999999,"reply_p95":1745.0194999999994,"reply_p99":2167.295,"problems":[],"orders":45247,"measured":45247,"unprocessed":0,"negative":0,"busiest":0.12825159679094746613,"longest_wait_ms":32047.247000,"trades":32908,"backlog":20211,"wait_ms":[23143.502,30730.3359,31511.02704]}
+2026-12-29T13:52:56Z,27f3321113fe9cb872a8d6d83d4b0120906e1cf9,spread,1200,883.76,1745.02,2167.3,0.252237,10150,23143.5,30730.34,31511.03,16.47,59.88,491.69,20211,clean,fail
+fail: 99% of the replies need up to 2167.295 ms, the limit is 200 ms
+17619 of 69851 requests have failed
+k6 has dropped 10150 requests, because every user was still waiting for a reply
+99% of the orders wait up to 31511.02704 ms for the engine, the limit is 1000 ms
+
+exit code: 1
+end:    2026-12-29T13:54:05Z
+uptime: 20:54  up 6 days,  4:19, 1 user, load averages: 7.70 7.50 6.25
+recorder: exit code 0
+meter for other programs: exit code 0

@@ -1,0 +1,38 @@
+The crash drill in quick mode with batch-size 20, after the last step, on commit 27f3321113fe9cb872a8d6d83d4b0120906e1cf9. Command: ./mvnw clean verify -Pdrill. It also runs all tests.
+R kills the service at a random moment. K1 to K7 crash it at one fixed point each. P1 to P4 are played only in the full mode, so they are the 4 skipped tests.
+
+First line of the report of each round
+GREEN  R, seed 1
+GREEN  R, seed 2
+GREEN  R, seed 3
+GREEN  R, seed 4
+GREEN  R, seed 5
+GREEN  R, seed 6
+GREEN  R, seed 7
+GREEN  R, seed 8
+GREEN  R, seed 9
+GREEN  R, seed 10
+GREEN  K1, seed 1
+GREEN  K2, seed 1
+GREEN  K3, seed 1
+GREEN  K4, seed 1
+GREEN  K5, seed 1
+GREEN  K6, seed 1
+GREEN  K7, seed 1
+
+Summary of the drill
+R: rounds 10, red 0, seeds of the red rounds []
+K1: rounds 1, red 0, seeds of the red rounds []
+K2: rounds 1, red 0, seeds of the red rounds []
+K3: rounds 1, red 0, seeds of the red rounds []
+K4: rounds 1, red 0, seeds of the red rounds []
+K5: rounds 1, red 0, seeds of the red rounds []
+K6: rounds 1, red 0, seeds of the red rounds []
+K7: rounds 1, red 0, seeds of the red rounds []
+
+Tests of the modules, from the log of Maven
+Tests run: 916, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 442, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 284, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 130, Failures: 0, Errors: 0, Skipped: 4
+BUILD SUCCESS, 13:28 min

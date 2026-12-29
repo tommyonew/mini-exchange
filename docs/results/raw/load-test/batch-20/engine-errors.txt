@@ -1,0 +1,13 @@
+The two errors of the engine in all 38 steps, both in steps that do not count. Lines from the log of the service: the error, its reason, the new engine, and the line that says that the partition goes on.
+
+Step 1
+2026-12-29T18:50:29.346+07:00 ERROR 83577 --- [rder-consumer-2] o.h.engine.jdbc.spi.SqlExceptionHelper   : HikariPool-1 - Connection is not available, request timed out after 3007ms (total=20, active=20, idle=0, waiting=185)
+2026-12-29T18:50:29.358+07:00 ERROR 83577 --- [rder-consumer-2] d.m.a.in.event.OrderCommandConsumer      : order-command-1 stands still at offset 2982, and its batch comes again every second
+2026-12-29T18:50:31.279+07:00  INFO 83577 --- [rder-consumer-2] d.m.a.service.RunEngineService           : Partition 1 has a new engine in epoch 2: 544 live orders, 822 ms
+2026-12-29T18:50:31.308+07:00  INFO 83577 --- [rder-consumer-2] d.m.a.in.event.OrderCommandConsumer      : order-command-1 runs again
+
+Step 33
+2026-12-29T21:01:55.648+07:00 ERROR 39787 --- [rder-consumer-3] o.h.engine.jdbc.spi.SqlExceptionHelper   : HikariPool-1 - Connection is not available, request timed out after 3002ms (total=20, active=20, idle=0, waiting=182)
+2026-12-29T21:01:55.659+07:00 ERROR 39787 --- [rder-consumer-3] d.m.a.in.event.OrderCommandConsumer      : order-command-2 stands still at offset 7723, and its batch comes again every second
+2026-12-29T21:01:58.097+07:00  INFO 39787 --- [rder-consumer-3] d.m.a.service.RunEngineService           : Partition 2 has a new engine in epoch 2: 1200 live orders, 1371 ms
+2026-12-29T21:01:58.871+07:00  INFO 39787 --- [rder-consumer-3] d.m.a.in.event.OrderCommandConsumer      : order-command-2 runs again
