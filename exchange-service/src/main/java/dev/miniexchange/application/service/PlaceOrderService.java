@@ -26,7 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** TX-1 of section 4.2. No error is caught inside the transaction. So a refused order leaves nothing behind. */
+/** Stores order, hold and command in one transaction. No error is caught in it, so a refused order leaves nothing. */
 @Slf4j
 @Service
 @RequiredArgsConstructor

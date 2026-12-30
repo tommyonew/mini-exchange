@@ -9,7 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The sweeper of section 4.7. It only marks commands as unsent, and the relay sends them again. */
+/** The sweeper. It only marks commands as unsent, and the relay sends them again. */
 @Service
 @RequiredArgsConstructor
 public class ReopenPendingService implements ReopenPendingUseCase {

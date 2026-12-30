@@ -23,7 +23,7 @@ in the jar               Tomcat 10.1.55, HikariCP 6.3.3, PostgreSQL driver 42.7.
                          Kafka client 3.9.2
 
 SETTINGS OF THE SERVICE
-The application.yaml in the jar that was played is the same, letter for letter, as section 5.4 of the specification.
+The application.yaml in the jar that was played is the same, letter for letter, as the one in the repository at this commit.
 memory of Java                                   -Xmx512m (load/run.sh)
 exchange.engine.batch-size                       1
 spring.kafka.consumer.max-poll-records           the batch size, so 1

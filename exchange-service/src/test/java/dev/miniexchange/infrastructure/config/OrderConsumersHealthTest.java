@@ -13,7 +13,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.system.CapturedOutput;
 
-/** Section 5.5: the health check says DOWN from the stop until all four consumers are back in the consumer group. */
+/** The health check says DOWN from the stop until all four consumers are back in the consumer group. */
 class OrderConsumersHealthTest extends ListenerWithFakeKafka {
 
     @Test

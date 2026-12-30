@@ -19,7 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Which commands the sweeper of section 4.7 marks as unsent. LostCommandIT follows them to the engine. */
+/** Which commands the sweeper marks as unsent. LostCommandIT follows them to the engine. */
 class SweeperIT extends IntegrationTest {
 
     private static final long ALICE = 7;
@@ -145,7 +145,7 @@ class SweeperIT extends IntegrationTest {
         assertThat(unsent()).isEmpty();
     }
 
-    /** Rule M6 has cancelled the buy, because Bob would trade with himself. His own cancel got lost. */
+    /** The engine has cancelled the buy, because Bob would trade with himself. His own cancel got lost. */
     @Test
     void should_leave_cancel_alone_when_order_is_cancelled() {
         long sell = place(BOB, Side.SELL, 100);

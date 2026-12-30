@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Matches the orders of one partition by rules M1 to M7 of section 3.2. The same commands give the same result. */
+/** Matches the orders of one partition by best price, then by arrival. The same commands give the same result. */
 public final class MatchingEngine {
 
     private final int partitionId;
@@ -52,7 +52,7 @@ public final class MatchingEngine {
         while (match.isPresent() && filled < taker.quantity()) {
             RestingOrder maker = match.get();
             if (maker.terms().accountId() == taker.accountId()) {
-                // Rule M6. The taker must not pass this maker to reach one behind it.
+                // No account trades with itself. The taker must not pass this maker to reach one behind it.
                 result.addCancel(new RestingOrder(place.orderId(), taker, filled, seq));
                 return;
             }

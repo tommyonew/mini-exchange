@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * What the clients sent and what they were told, section 6.2. A request is written before it goes out, and its reply
+ * What the clients sent and what they were told. A request is written before it goes out, and its reply
  * after it came. Many threads write at the same time.
  */
 public final class ClientJournal {
@@ -25,7 +25,7 @@ public final class ClientJournal {
     public record Cancel(PlaceOrderRequest order, long orderId) implements Request {
     }
 
-    /** The meaning of a reply, section 5.2. */
+    /** What a reply tells the client about its request. */
     public sealed interface Reply permits Stored, Refused, Unknown {
     }
 

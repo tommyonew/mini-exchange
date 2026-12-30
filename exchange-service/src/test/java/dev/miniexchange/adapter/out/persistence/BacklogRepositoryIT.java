@@ -6,7 +6,7 @@ import dev.miniexchange.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** The count of section 4.7. */
+/** The count of the orders that wait for the engine. */
 class BacklogRepositoryIT extends IntegrationTest {
 
     @Autowired

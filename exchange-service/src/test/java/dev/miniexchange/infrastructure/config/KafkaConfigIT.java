@@ -13,7 +13,7 @@ import org.springframework.kafka.listener.BatchMessageListener;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
 import org.springframework.kafka.listener.MessageListenerContainer;
 
-/** The topic of section 5.3 in the real Kafka, and the settings of section 5.4 for the listener. */
+/** The topic in the real Kafka, and the settings of the listener. */
 class KafkaConfigIT extends IntegrationTest {
 
     @Autowired

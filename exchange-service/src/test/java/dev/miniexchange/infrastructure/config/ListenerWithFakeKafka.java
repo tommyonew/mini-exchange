@@ -34,7 +34,7 @@ import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 /**
- * The listener of the tests for section 5.5, "When Kafka shuts out a consumer". It is the real one of Spring Kafka
+ * The listener of the tests about a consumer that Kafka shuts out. It is the real one of Spring Kafka
  * with the settings of the service. Only Kafka is replaced, and a planned start waits until the test runs it.
  */
 @ExtendWith(OutputCaptureExtension.class)

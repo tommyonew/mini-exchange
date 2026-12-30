@@ -36,7 +36,7 @@ import org.springframework.dao.IncorrectUpdateSemanticsDataAccessException;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** The statements of section 4.8 against the real database. */
+/** The statements of the engine against the real database. */
 class EngineRepositoriesIT extends IntegrationTest {
 
     private static final Instant FIRST_BATCH = Instant.parse("2026-12-25T09:00:00.000001Z");

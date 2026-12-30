@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Drill R of section 6.3: a kill -9 of the service at a random moment of the traffic. */
+/** Drill R: a kill -9 of the service at a random moment of the traffic. */
 @Timeout(300)
 class RandomKillDrill extends DrillSetup {
 

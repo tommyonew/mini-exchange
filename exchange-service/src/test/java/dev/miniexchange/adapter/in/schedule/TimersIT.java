@@ -18,7 +18,7 @@ import org.springframework.scheduling.config.ScheduledTaskHolder;
  */
 class TimersIT extends IntegrationTest {
 
-    /** The integration tests set every tick to one day, see section 5.4. */
+    /** The integration tests set every tick to one day, so no timer runs by itself. */
     private static final Duration TICK = Duration.ofDays(1);
 
     @Autowired

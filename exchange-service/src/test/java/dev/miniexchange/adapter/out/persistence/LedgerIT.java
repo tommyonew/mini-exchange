@@ -82,7 +82,7 @@ class LedgerIT extends IntegrationTest {
                 "7 IDR 90000 910000");
     }
 
-    /** The example of section 3.5, posted at once. */
+    /** Two holds and the trade between Alice and Bob, posted at once. */
     @Test
     void should_add_up_changes_when_one_account_is_in_many_postings() {
         OrderTerms sell = new OrderTerms(BOB, "ALFA", Side.SELL, 9_000, 100);

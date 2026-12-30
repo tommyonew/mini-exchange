@@ -69,7 +69,7 @@ class ContainersDrill {
         assertThat(jdbc.queryForObject("SHOW full_page_writes", String.class)).isEqualTo("on");
     }
 
-    /** Trap T9. */
+    /** A broker that makes a missing topic by itself gives it one partition, not four. */
     @Test
     void should_not_let_the_broker_make_a_topic() throws Exception {
         ConfigResource broker = new ConfigResource(ConfigResource.Type.BROKER, "1");

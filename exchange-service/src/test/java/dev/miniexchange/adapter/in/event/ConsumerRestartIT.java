@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Section 5.5, "When Kafka shuts out a consumer", with the real Kafka. The first consumer reads partition 0. */
+/** What happens when Kafka shuts out a consumer, with the real Kafka. The first consumer reads partition 0. */
 class ConsumerRestartIT extends ConsumerIntegrationTest {
 
     @Autowired

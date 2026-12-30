@@ -1,10 +1,10 @@
-X5 removes the locked update of the balances (section 4.3, statements 4 and 5). It reads them without a lock, computes
-in Java and writes the results. It still writes in the order of trap T5, so there is no deadlock, and it still refuses
+X5 removes the locked update of the balances. It reads them without a lock, computes
+in Java and writes the results. It still writes in one fixed order, so there is no deadlock, and it still refuses
 a balance below zero. One transaction alone gets the right result. Two at the same moment lose a change, also without a
 crash.
 
 diff --git a/exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/LedgerJdbcRepository.java b/exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/LedgerJdbcRepository.java
-index d75c45d..7d58cc0 100644
+index df28792..b5de15b 100644
 --- a/exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/LedgerJdbcRepository.java
 +++ b/exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/LedgerJdbcRepository.java
 @@ -5,6 +5,8 @@ import dev.miniexchange.domain.exception.InsufficientFundsException;

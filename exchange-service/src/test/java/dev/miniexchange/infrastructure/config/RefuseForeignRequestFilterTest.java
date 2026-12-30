@@ -23,7 +23,7 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-/** Which requests the filter of section 5.1 refuses, and what it answers. */
+/** Which requests the filter refuses, and what it answers. */
 @ExtendWith(OutputCaptureExtension.class)
 class RefuseForeignRequestFilterTest {
 

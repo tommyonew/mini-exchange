@@ -6,7 +6,7 @@
 
 Later, the engine learned to settle up to 20 commands in one transaction. Then 210 more rounds were played, and all of them were green too, see [Played again](#played-again-with-batches-of-20-and-newer-libraries). All other parts of this page are about the first 280 rounds, with one command in each transaction.
 
-This page belongs to section 6.3 of the specification, which is not part of this repository. All results come from the files in [`raw/crash-drill`](raw/crash-drill).
+All results come from the files in [`raw/crash-drill`](raw/crash-drill).
 
 ## What one round does
 

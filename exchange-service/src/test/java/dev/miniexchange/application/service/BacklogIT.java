@@ -22,7 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Step 2 of section 4.2: what the intake answers while too many orders wait for the engine. */
+/** What the intake answers while too many orders wait for the engine. */
 class BacklogIT extends IntegrationTest {
 
     /** Needs 910,000 rupiah. */
@@ -159,7 +159,7 @@ class BacklogIT extends IntegrationTest {
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class);
     }
 
-    /** One text for each table that TX-1 writes. It changes with every row and every column. */
+    /** One text for each table that the intake writes. It changes with every row and every column. */
     private List<String> everything() {
         return Stream.of("account", "orders", "ledger_txn", "ledger_entry", "balance", "outbox")
                 .map(table -> jdbc.queryForObject("""

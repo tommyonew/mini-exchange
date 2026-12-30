@@ -20,7 +20,7 @@ import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-/** Rules M6 and M7 of section 3.2, and the restore. {@link MatchingEnginePlaceTest} has rules M1 to M5. */
+/** No trade with oneself, cancels, and the restore. {@link MatchingEnginePlaceTest} has the other matching rules. */
 class MatchingEngineTest {
 
     private final MatchingEngine engine = MatchingEngine.restore(3, List.of());

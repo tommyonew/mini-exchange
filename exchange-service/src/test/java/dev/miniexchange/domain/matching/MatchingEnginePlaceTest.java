@@ -19,7 +19,7 @@ import dev.miniexchange.domain.order.Trade;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Rules M1 to M5 of section 3.2. Alice always buys and Bob always sells, so rule M6 never applies here. */
+/** How new orders match. Alice always buys and Bob always sells, so no account meets itself here. */
 class MatchingEnginePlaceTest {
 
     private final MatchingEngine engine = MatchingEngine.restore(3, List.of());

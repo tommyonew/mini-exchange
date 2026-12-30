@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sabotage, section 6.3 of the specification: a drill that can never fail proves nothing. Each patch removes one protection of the
-# service. Its drill must then turn red, with a sign from the table of that section.
+# Sabotage: a drill that can never fail proves nothing. Each patch removes one protection of the service. Its drill must
+# then turn red, with a sign from the table below.
 #
 #   run.sh           all six patches, one after the other
 #   run.sh X4 X6     only these
@@ -13,10 +13,10 @@
 # temporary folder stays, and the drill ends by itself.
 set -euo pipefail
 
-# Patch, drill, rounds, signs, protection. The signs have the names of sections 6.1 and 6.2, and R1 is the replay. One
-# of them is enough, but every red round needs one. For X4, see judge_red_round. X1, X4 and X5 need some luck, so they
-# have more rounds. X1 is red in about half of them. X4 can only show when an engine with an old epoch is left after the
-# pause. When all four were in the middle of a batch, PostgreSQL can have ended all of them.
+# Patch, drill, rounds, signs, protection. The signs are checks: I1 to I10 of the audit, C1 to C7 of the client journal,
+# and R1 is the replay. One of them is enough, but every red round needs one. For X4, see judge_red_round. X1, X4 and X5
+# need some luck, so they have more rounds. X1 is red in about half of them. X4 can only show when an engine with an old
+# epoch is left after the pause. When all four were in the middle of a batch, PostgreSQL can have ended all of them.
 readonly TABLE='
 X1|R|10|I9,not drained|the check for processed ids
 X2|K4|1|I5,I6|ledger and match in one transaction
@@ -266,7 +266,7 @@ play_without_patches() {
     start_summary
     for patch in ${PATCHES/X5 /}; do
         sabotage "$patch" true
-        [ "$result" = ok ] || fail 'Not green without a patch. Stop all work, see section 9 of the working rules.'
+        [ "$result" = ok ] || fail 'Not green without a patch. The exchange itself is broken, so find out why first.'
     done
 }
 

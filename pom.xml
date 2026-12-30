@@ -36,7 +36,7 @@
         <pitest.version>1.31.1</pitest.version>
         <pitest-junit5-plugin.version>1.2.3</pitest-junit5-plugin.version>
 
-        <!-- Security fixes that Spring Boot 3.5.16 does not bring, section 1.5 of the specification. Each version has its
+        <!-- Security fixes that Spring Boot 3.5.16 does not bring. Each version has its
              reason. When a newer Boot brings the same version or a later one, take ours out again. -->
         <!-- Several reports, for example CVE-2026-55956: a request could pass a check that should refuse it. -->
         <tomcat.version>10.1.63</tomcat.version>

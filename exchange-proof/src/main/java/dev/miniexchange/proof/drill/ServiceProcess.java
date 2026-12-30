@@ -27,7 +27,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The service as its own Java process, section 6.3. It ends at the latest when the JVM of the drill ends, also when it
+ * The service as its own Java process. It ends at the latest when the JVM of the drill ends, also when it
  * is paused at that moment.
  */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)

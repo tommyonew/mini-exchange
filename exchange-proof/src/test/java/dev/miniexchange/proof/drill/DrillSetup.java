@@ -23,7 +23,7 @@ abstract class DrillSetup {
             .map(usual -> new DepositRequest("more-" + usual.depositId(), usual.accountId(), usual.asset(),
                     1_000_000_000_000L)).toList();
 
-    /** Steps 2 to 5 of section 6.3. */
+    /** What a drill does in its round, between the empty database and the checks. */
     interface Steps {
 
         void play(DrillRound round) throws Exception;
@@ -61,7 +61,7 @@ abstract class DrillSetup {
         }
     }
 
-    /** Plays a round from step 1 to the report. Whatever ends it early is also in the report. */
+    /** Plays a round from the empty database to the report. Whatever ends it early is also in the report. */
     final DrillRound play(String drill, long seed, Steps steps) throws Exception {
         DrillRound round = new DrillRound(reports, drill, seed, infrastructure);
         try (round) {

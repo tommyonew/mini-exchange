@@ -22,7 +22,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 class ReplayCommandsIT extends ReplayCheckSetup {
 
     private static final Duration HANG_LIMIT = Duration.ofSeconds(60);
-    private static final String SKIPPED = "skipped by rule M8 or M9";
+    private static final String SKIPPED = "skipped as a duplicate or as too early";
     private static final String WITHOUT_OUTBOX_ROW = "Processed[partitionId=0, outboxRow=Optional.empty]";
 
     @Test
@@ -78,7 +78,7 @@ class ReplayCommandsIT extends ReplayCheckSetup {
                         processed(1, 0, "ALFA", cancelledSell, cancel)));
     }
 
-    /** Rule M9: the engine must skip this cancel, because it has not seen the order. */
+    /** The engine must skip this cancel, because it has not seen the order. */
     @Test
     void should_report_a_difference_when_a_cancel_was_processed_before_its_order() {
         steps.requestCancel(waitingBuy);

@@ -17,7 +17,7 @@ class PlaceOrderRollbackIT extends IntegrationTest {
     @Autowired
     private ExchangeSteps steps;
 
-    /** The command is the last thing that TX-1 stores. Here the table refuses it. */
+    /** The command is the last thing that the intake stores. Here the table refuses it. */
     @Test
     void should_store_nothing_when_the_command_cannot_be_stored() {
         steps.deposit(7, "IDR", 1_000_000);

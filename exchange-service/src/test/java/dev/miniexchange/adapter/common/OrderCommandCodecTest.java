@@ -20,7 +20,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** The Kafka message of section 5.3. */
+/** The Kafka message, written and read. */
 class OrderCommandCodecTest {
 
     private static final Instant TIME = Instant.parse("2026-12-25T03:00:00.123456Z");

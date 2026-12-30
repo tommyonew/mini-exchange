@@ -20,7 +20,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/** What a round reports when it goes wrong. An exchange that is empty or dead passes every check of section 6. */
+/** What a round reports when it goes wrong. An exchange that is empty or dead passes every check. */
 @Timeout(300)
 class DrillRoundDrill extends DrillSetup {
 
@@ -65,7 +65,7 @@ class DrillRoundDrill extends DrillSetup {
         assertThat(lastReport("unproved")).startsWith("RED").contains("RED  planted");
     }
 
-    /** After a 500, nobody knows what is stored, section 5.2. */
+    /** After a 500, nobody knows what is stored. */
     @Test
     void should_send_a_deposit_again_when_the_service_had_an_error() throws Exception {
         play("deposits", 11, round -> {

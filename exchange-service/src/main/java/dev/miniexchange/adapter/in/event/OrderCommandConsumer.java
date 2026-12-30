@@ -21,7 +21,7 @@ import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads the commands of section 5.3 from Kafka and gives them to the engine, partition by partition. An error of the
+ * Reads the commands from Kafka and gives them to the engine, partition by partition. An error of the
  * engine is never a skip: the batch is not acknowledged, and KafkaConfig delivers it again.
  */
 @Slf4j
@@ -38,7 +38,7 @@ public class OrderCommandConsumer {
     private final OrderCommandCodec codec;
     private final Meters meters;
 
-    /** The partitions that stand still. Two threads can hold the same partition for a moment (trap T18). */
+    /** The partitions that stand still. Two threads can hold the same partition for a moment. */
     private final Map<TopicPartition, Failure> failures = new ConcurrentHashMap<>();
 
     public OrderCommandConsumer(RunEngineUseCase runEngine, OrderCommandCodec codec, MeterRegistry registry) {
@@ -135,7 +135,7 @@ public class OrderCommandConsumer {
     private record Unreadable(ConsumerRecord<String, String> message, String reason) {
     }
 
-    /** The metrics of section 5.4. They exist from the start, so a reader finds 0 and not nothing. */
+    /** All metrics of the engine. They exist from the start, so a reader finds 0 and not nothing. */
     private static final class Meters {
 
         private final MeterRegistry registry;

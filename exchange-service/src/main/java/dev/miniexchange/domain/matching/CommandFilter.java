@@ -17,8 +17,8 @@ public final class CommandFilter {
     }
 
     /**
-     * Applies rules M8 and M9 of section 3.2. The processed ids must include the place of every cancel in the batch,
-     * if it was processed, see section 4.8.
+     * Skips duplicates, and cancels that come before their order. The processed ids must include the place of every
+     * cancel in the batch, if it was processed. Otherwise the cancel looks too early.
      */
     public static FilteredBatch select(List<OrderCommand> batch, Set<String> processedEventIds) {
         Set<String> known = new HashSet<>(processedEventIds);

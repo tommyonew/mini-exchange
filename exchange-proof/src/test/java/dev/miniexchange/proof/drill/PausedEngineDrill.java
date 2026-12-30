@@ -10,7 +10,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Drill P4 of section 6.3: the service stands still, a second one takes over, and the first one wakes up late. */
+/** Drill P4: the service stands still, a second one takes over, and the first one wakes up late. */
 @Timeout(300)
 @EnabledIf(value = "dev.miniexchange.proof.drill.DrillMode#isFull",
         disabledReason = "Only the full mode plays P4: -Ddrill.mode=full")

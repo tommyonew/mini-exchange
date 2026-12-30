@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** For P4: which service had which partition, and when. Section 4.8: the epoch check refuses an old engine. */
+/** For P4: which service had which partition, and when. The epoch check refuses an old engine. */
 @RequiredArgsConstructor
 final class EpochProofs {
 

@@ -31,7 +31,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * R1 of section 6.2: gives the processed commands to a new engine and compares its trades and orders with the database.
+ * R1: gives the processed commands to a new engine and compares its trades and orders with the database.
  * It also compares each command with its order, because a replay of wrong commands proves nothing. It does not look for
  * gaps in the sequence numbers, because I9 of the audit does that.
  */
@@ -134,7 +134,7 @@ public final class ReplayCheck {
             List<OrderCommand> sent = read(stored);
             List<OrderCommand> accepted = CommandFilter.select(sent, findKnown(sent, processedIds)).accepted();
             if (accepted.size() < sent.size()) {
-                replayed.put(nameOf(stored), "skipped by rule M8 or M9");
+                replayed.put(nameOf(stored), "skipped as a duplicate or as too early");
             }
             EngineResult result = engine.apply(accepted, stored.seq());
             result.trades().forEach(trade -> replayed.put(nameOf(trade), trade));

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 
-/** The metric of section 5.4, read in the same way as the drills and the load test read it. */
+/** The metric of the backlog, read in the same way as the drills and the load test read it. */
 class BacklogSchedulerIT extends IntegrationTest {
 
     @Autowired

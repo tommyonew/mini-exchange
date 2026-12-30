@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Section 5.5: a consumer that Kafka has shut out leaves nothing behind, however often that happens. */
+/** A consumer that Kafka has shut out leaves nothing behind, however often that happens. */
 class ConsumerEndGuardTest extends ListenerWithFakeKafka {
 
     private static final String HEARTBEAT = "kafka-coordinator-heartbeat-thread | exchange-engine";

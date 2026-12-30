@@ -147,7 +147,7 @@ class RunEngineServiceTest {
         assertThat(settledBatches(1)).extracting(SettleBatchCommand::epoch).containsExactly(7L);
     }
 
-    /** Trap T18. Each batch waits a moment for the other one. They can only meet when both are inside. */
+    /** Each batch waits a moment for the other one. They can only meet when both are inside. */
     @RepeatedTest(50)
     void should_run_one_batch_at_a_time_when_two_threads_share_a_partition() {
         CyclicBarrier start = new CyclicBarrier(2);

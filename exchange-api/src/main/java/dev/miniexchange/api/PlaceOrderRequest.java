@@ -6,8 +6,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 
 /**
- * The numbers are objects, so that a missing field is null and not zero. The ranges are those of section 3.1. A symbol
- * has no NUL character, because PostgreSQL cannot even search for it.
+ * The numbers are objects, so that a missing field is null and not zero. A symbol has no NUL character,
+ * because PostgreSQL cannot even search for it.
  */
 public record PlaceOrderRequest(@NotNull @Min(1) Long accountId,
                                 @NotNull @Pattern(regexp = "[A-Za-z0-9_-]{1,64}") String clientOrderId,

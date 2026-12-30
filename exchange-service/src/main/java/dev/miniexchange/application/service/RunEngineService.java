@@ -20,7 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * Keeps one engine for each partition, section 4.8. It has no transaction of its own. So the claim and the batch have
+ * Keeps one engine for each partition. It has no transaction of its own. So the claim and the batch have
  * committed when they return.
  */
 @Slf4j

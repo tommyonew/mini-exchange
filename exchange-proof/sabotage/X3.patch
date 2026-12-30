@@ -1,4 +1,4 @@
-X3 removes the outbox (section 4.2, step 5 of TX-1). The services store no command. The controller sends it to Kafka
+X3 removes the outbox. The services store no command. The controller sends it to Kafka
 after the commit, and only for a new order, because a repeat stores nothing. Without a failure, each command is sent
 once. After a crash between the commit and the message, nobody sends the command any more. The log line takes the place
 of the one of the relay. run.sh reads there which commands were sent.
@@ -82,7 +82,7 @@ index 920c7c9..b7d99d7 100644
      public OrderResponse get(@PathVariable long orderId) {
          return mapper.toResponse(getOrder.execute(orderId));
 diff --git a/exchange-service/src/main/java/dev/miniexchange/application/service/PlaceOrderService.java b/exchange-service/src/main/java/dev/miniexchange/application/service/PlaceOrderService.java
-index 2a209f0..3fdcb62 100644
+index b5021d6..b6b4f6a 100644
 --- a/exchange-service/src/main/java/dev/miniexchange/application/service/PlaceOrderService.java
 +++ b/exchange-service/src/main/java/dev/miniexchange/application/service/PlaceOrderService.java
 @@ -64,8 +64,6 @@ public class PlaceOrderService implements PlaceOrderUseCase {
@@ -95,7 +95,7 @@ index 2a209f0..3fdcb62 100644
                  command.clientOrderId(), terms.side(), terms.quantity(), terms.symbol(), terms.limitPrice());
          return new OrderView(orderId, command.clientOrderId(), terms, 0, OrderStatus.ACCEPTED, now, null);
 diff --git a/exchange-service/src/main/java/dev/miniexchange/application/service/RequestCancelService.java b/exchange-service/src/main/java/dev/miniexchange/application/service/RequestCancelService.java
-index 98549ea..98d954c 100644
+index 1cec3f7..1aa0e78 100644
 --- a/exchange-service/src/main/java/dev/miniexchange/application/service/RequestCancelService.java
 +++ b/exchange-service/src/main/java/dev/miniexchange/application/service/RequestCancelService.java
 @@ -51,7 +51,6 @@ public class RequestCancelService implements RequestCancelUseCase {

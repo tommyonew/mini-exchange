@@ -33,7 +33,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** TX-1 of section 4.2 against the real database. The numbers are those of section 3.5. */
+/** New orders against the real database. Bob sells 100 at 9,000, and Alice buys 100 at 9,100. */
 class PlaceOrderIT extends IntegrationTest {
 
     /** Needs 910,000 rupiah. */

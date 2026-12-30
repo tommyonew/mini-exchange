@@ -20,7 +20,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** The only writer of the ledger and the balances (section 4.3). */
+/** The only writer of the ledger and the balances. */
 @Repository
 @RequiredArgsConstructor
 public class LedgerJdbcRepository implements PostLedgerPort {

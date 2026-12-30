@@ -16,7 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * The rule table of section 3.2, written a second time and as simply as possible. It shares no code with the engine.
+ * The matching rules, written a second time and as simply as possible. It shares no code with the engine.
  * One plain list keeps every order that was ever placed, and every question goes through the whole list. The commands
  * are taken one by one. A batch only decides which results are shown together.
  */

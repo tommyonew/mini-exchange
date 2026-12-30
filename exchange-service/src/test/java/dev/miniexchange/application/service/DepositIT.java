@@ -28,7 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 
-/** Section 4.5 against the real database. */
+/** Deposits against the real database. */
 class DepositIT extends IntegrationTest {
 
     private static final Deposit DEPOSIT = new Deposit("d-1", 7, "IDR", 1_000_000);

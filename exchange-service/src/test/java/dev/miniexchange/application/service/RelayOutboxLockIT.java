@@ -26,7 +26,7 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-/** Section 4.6: the relay takes the lock first and reads after that. */
+/** The relay takes the lock first and reads after that. */
 class RelayOutboxLockIT extends IntegrationTest {
 
     private static final TopicPartition ALFA = new TopicPartition("order-command", 0);

@@ -146,7 +146,7 @@ class TrafficClientTest {
         assertThat(meanings).endsWith(Stored.class);
     }
 
-    /** These replies say that nothing is stored. So the client goes on. Section 5.2 means every 4xx. */
+    /** These replies say that nothing is stored. So the client goes on. That is true for every 4xx. */
     @ParameterizedTest
     @CsvSource({"400, VALIDATION_FAILED", "404, ACCOUNT_NOT_FOUND", "409, CLIENT_ORDER_ID_REUSED",
         "422, INSUFFICIENT_FUNDS", "499, SOMETHING_NEW", "503, BACKLOG_FULL"})

@@ -1,7 +1,7 @@
 # How long an engine thread needs for one command, by the number of its trips to the database. Seconds 0 to 60 of the step.
 # cycle: as in room-of-the-engine.csv. trips: counted in SettleBatchService and LedgerJdbcRepository. An order without a trade has 6: lock, find processed, save processed, change orders, advance, commit.
 # Trades add 6: save trades and the five statements of the ledger. More trades go in the same trips, as longer lists. A cancel that takes an order back adds only the five of the ledger.
-# A cancel has no effect when its order is filled or cancelled already. The log does not say this. So the orders of each step were matched again from the log lines of the service, with the rules of the specification.
+# A cancel has no effect when its order is filled or cancelled already. The log does not say this. So the orders of each step were matched again from the log lines of the service, with the same matching rules.
 # This gave the recorded number of trades for every one of the 135,000 orders of the five steps. At most 8 orders of a step met an order of their own account and were taken back at once (11 trips). They are not in here.
 # Empty when fewer than 20 cycles were measured.
 # Step 3 is left out: at 200 orders per second almost no command waited behind another one.

@@ -1,5 +1,5 @@
-// The load of one step, section 6.4 of the specification, or its warm-up. RATE is the number of new orders per second. For burst
-// it is the break rate. One request in ten is a cancel, so 9 orders need 10 requests.
+// The load of one step, or its warm-up. RATE is the number of new orders per second. For burst it is the break rate. One
+// request in ten is a cancel, so 9 orders need 10 requests.
 import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 import { ACCOUNTS, SYMBOLS, post } from './setup.js';

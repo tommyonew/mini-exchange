@@ -22,8 +22,8 @@ import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.MessageListenerContainer;
 
 /**
- * Lets each consumer come to its end when Kafka has shut it out or the listener stops, and leaves nothing of it behind
- * (section 5.5). Spring Boot finds this bean and lets it change the consumers and the listener before they run.
+ * Lets each consumer come to its end when Kafka has shut it out or the listener stops, and leaves nothing of it
+ * behind. Spring Boot finds this bean and lets it change the consumers and the listener before they run.
  */
 @Slf4j
 @RequiredArgsConstructor

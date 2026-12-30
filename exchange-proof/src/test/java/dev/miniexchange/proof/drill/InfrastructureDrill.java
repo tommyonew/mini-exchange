@@ -9,7 +9,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Drills P1 to P3 of section 6.3: a container dies or loses its data. In P1 and P2 the same service must go on. */
+/** Drills P1 to P3: a container dies or loses its data. In P1 and P2 the same service must go on. */
 @Timeout(300)
 @EnabledIf(value = "dev.miniexchange.proof.drill.DrillMode#isFull",
         disabledReason = "Only the full mode plays P1 to P3: -Ddrill.mode=full")

@@ -18,7 +18,7 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Writes the proof lines of one crash into the report. Before the restart they show that the crash came at its point,
- * not one step earlier and not one step later. After the restart they show what repaired it, section 5.5. Without them
+ * not one step earlier and not one step later. After the restart they show what repaired it. Without them
  * a round proves little, because the sweeper and the repeats of the clients also hide most other crashes.
  */
 final class CrashProofs {
@@ -284,7 +284,7 @@ final class CrashProofs {
         return jdbc.queryForObject(sql, Long.class, values);
     }
 
-    /** What TX-1 has stored for the request. */
+    /** What the intake has stored for the request. */
     private List<String> findOrder() {
         return jdbc.queryForList("""
                 SELECT 'order ' || o.id || CASE WHEN h.ref IS NULL OR x.id IS NULL THEN ' without its rest' ELSE '' END

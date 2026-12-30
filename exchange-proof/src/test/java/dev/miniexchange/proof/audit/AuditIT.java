@@ -18,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** The audit itself is tested here: each test plants one error of the table in section 6.1 in correct data. */
+/** The audit itself is tested here: each test plants one error in correct data. */
 class AuditIT extends IntegrationTest {
 
     private static final long ALICE = 7;

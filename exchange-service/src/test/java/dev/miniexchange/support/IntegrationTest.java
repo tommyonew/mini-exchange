@@ -39,11 +39,11 @@ import org.testcontainers.lifecycle.Startables;
 @Import(IntegrationTest.TestClock.class)
 public abstract class IntegrationTest {
 
-    /** This command replaces the one of Testcontainers, which turns fsync off (trap T19). */
+    /** This command replaces the one of Testcontainers, which turns fsync off. */
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.16")
             .withCommand("postgres", "-c", "max_connections=300");
 
-    /** Without the setting, the broker makes a missing topic with one partition (trap T9). */
+    /** Without the setting, the broker makes a missing topic with one partition. */
     private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.2")
             .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false");
 
@@ -76,7 +76,7 @@ public abstract class IntegrationTest {
 
     /**
      * TRUNCATE also empties the append-only tables, because their triggers refuse only UPDATE and DELETE.
-     * It keeps the id counters: Kafka may still hold a message with an id of an earlier test (trap T16).
+     * It keeps the id counters: Kafka may still hold a message with an id of an earlier test.
      */
     @BeforeEach
     final void reset() {
@@ -117,7 +117,7 @@ public abstract class IntegrationTest {
         return answer.toCompletionStage().toCompletableFuture().join();
     }
 
-    /** Stands still until a test sets it. It keeps microseconds, as PostgreSQL does (trap T11). */
+    /** Stands still until a test sets it. It keeps microseconds, as PostgreSQL does. */
     @Primary
     public static class TestClock extends Clock {
 

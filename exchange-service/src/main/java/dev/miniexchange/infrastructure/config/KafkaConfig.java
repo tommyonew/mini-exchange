@@ -40,7 +40,7 @@ public class KafkaConfig {
 
     /**
      * Delivers a failed batch again every second, for ever and after every type of error. The default gives up after
-     * some attempts, and after some errors at once (trap T20). Both would skip an accepted order.
+     * some attempts, and after some errors at once. Both would skip an accepted order.
      */
     @Bean
     DefaultErrorHandler orderCommandErrorHandler(BackOff orderCommandBackOff) {

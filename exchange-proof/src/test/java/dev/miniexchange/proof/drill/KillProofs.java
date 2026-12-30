@@ -20,7 +20,7 @@ import java.util.stream.IntStream;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Writes the proof lines of a kill at a random moment into the report, section 6.3. A kill at a moment without work
+ * Writes the proof lines of a kill at a random moment into the report. A kill at a moment without work
  * proves nothing. So the lines show the work that it has cut off.
  */
 final class KillProofs {
@@ -193,7 +193,7 @@ final class KillProofs {
         }
     }
 
-    /** Just before the new start. The caller gives the time of section 6.3, also when it has waited shorter. */
+    /** Just before the new start. The caller gives the planned time, also when it has waited shorter. */
     void proveAway(String container, Duration needed) {
         long away = millisAfterTheKill(Instant.now());
         round.prove(away >= needed.toMillis(), "%s was away for %d ms before its new start, needed: %d"

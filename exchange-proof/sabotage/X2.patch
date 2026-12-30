@@ -1,9 +1,9 @@
-X2 no longer writes the ledger in the transaction of the match (section 4.8, step 7 of TX-2). It posts the same lines
+X2 no longer writes the ledger in the transaction of the match. It posts the same lines
 in a second transaction, right after the commit of the first one. Without a failure, both commit and nothing is
 missing. A crash between the two leaves a trade without its money.
 
 diff --git a/exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java b/exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java
-index 15806f4..d731b2c 100644
+index 888dbe4..7ee6dd5 100644
 --- a/exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java
 +++ b/exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java
 @@ -18,8 +18,14 @@ import java.util.HashSet;
@@ -19,7 +19,7 @@ index 15806f4..d731b2c 100644
 +import org.springframework.transaction.support.TransactionSynchronizationManager;
 +import org.springframework.transaction.support.TransactionTemplate;
  
- /** Matches and settles one batch in one transaction, TX-2 of section 4.8. */
+ /** Matches and settles one batch in one transaction: trades, orders, ledger and processed ids. */
  @Service
 @@ -33,6 +39,9 @@ public class SettleBatchService implements SettleBatchUseCase {
      private final PostLedgerPort ledger;

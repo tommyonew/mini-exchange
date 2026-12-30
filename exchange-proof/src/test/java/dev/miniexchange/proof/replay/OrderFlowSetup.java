@@ -94,7 +94,7 @@ abstract class OrderFlowSetup extends IntegrationTest {
         assertThat(idle.await(60, TimeUnit.SECONDS)).as("every timer has ended its run").isTrue();
     }
 
-    /** Drained means that no command is pending, section 4.7. */
+    /** Drained means that no command of a live order waits for the engine. */
     void awaitDrained() {
         await("no command is pending").atMost(HANG_LIMIT)
                 .until(() -> Database.read(jdbc.getDataSource()).pendingCommands() == 0);

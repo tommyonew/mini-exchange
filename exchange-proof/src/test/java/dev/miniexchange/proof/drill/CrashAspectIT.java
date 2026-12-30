@@ -55,7 +55,7 @@ class CrashAspectIT extends IntegrationTest {
                 .noneMatch(type -> type.contains("dev.miniexchange.proof"));
     }
 
-    /** The rows of TX-1. The first order has committed before, so it is not open. */
+    /** The rows of the intake transaction. The first order has committed before, so it is not open. */
     @Test
     void should_find_only_the_rows_of_the_open_transaction_when_an_order_is_placed() {
         placeSell();
@@ -72,7 +72,7 @@ class CrashAspectIT extends IntegrationTest {
         assertThat(CrashAspect.findOpenRows(jdbc)).isEmpty();
     }
 
-    /** The rows of TX-2. The holds and the commands are from TX-1, so they are not open. */
+    /** The rows of the engine transaction. The holds and the commands are committed before, so they are not open. */
     @Test
     void should_find_only_the_rows_of_the_open_transaction_when_a_batch_is_settled() {
         long sell = placeSell();

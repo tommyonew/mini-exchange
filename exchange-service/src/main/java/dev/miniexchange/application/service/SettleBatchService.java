@@ -21,7 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Matches and settles one batch in one transaction, TX-2 of section 4.8. */
+/** Matches and settles one batch in one transaction: trades, orders, ledger and processed ids. */
 @Service
 @RequiredArgsConstructor
 public class SettleBatchService implements SettleBatchUseCase {

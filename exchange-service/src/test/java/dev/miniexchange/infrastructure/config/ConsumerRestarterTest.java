@@ -20,7 +20,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.actuate.health.Status;
 import org.springframework.boot.test.system.CapturedOutput;
 
-/** Section 5.5: only a consumer that Kafka has shut out is started again. */
+/** Only a consumer that Kafka has shut out is started again. */
 class ConsumerRestarterTest extends ListenerWithFakeKafka {
 
     @BeforeEach

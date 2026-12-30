@@ -2,7 +2,7 @@ package dev.miniexchange.domain.ledger;
 
 import java.util.regex.Pattern;
 
-/** The constructor refuses values outside the ranges of section 3.1. */
+/** The constructor refuses values outside the allowed ranges. */
 public record Deposit(String depositId, long accountId, String asset, long amount) {
 
     private static final Pattern DEPOSIT_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");

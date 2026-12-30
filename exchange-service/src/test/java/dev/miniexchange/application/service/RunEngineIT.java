@@ -79,7 +79,7 @@ class RunEngineIT extends IntegrationTest {
     }
 
     /**
-     * The order in the middle is unknown to the database (trap T16), but the book has it when the batch fails.
+     * The order in the middle is unknown to the database, but the book has it when the batch fails.
      * It is cheaper than the order of Bob. So the order of Alice would meet it if the engine stayed.
      */
     @Test
@@ -160,7 +160,7 @@ class RunEngineIT extends IntegrationTest {
         assertThat(balances()).contains("7 ALFA 100 0", "7 IDR 10000 90000", "8 ALFA 0 0", "8 IDR 900000 0");
     }
 
-    /** Trap T18. Without the lock, the two threads would also take the partition from each other. */
+    /** Without the lock, the two threads would also take the partition from each other. */
     @RepeatedTest(50)
     void should_store_each_effect_once_when_two_threads_hold_the_same_batch() {
         List<OrderCommand> batch = List.of(place(BOB, Side.SELL, 9_000, 100), place(ALICE, Side.BUY, 9_000, 40));
@@ -179,7 +179,10 @@ class RunEngineIT extends IntegrationTest {
         assertThat(balances()).contains("7 ALFA 40 0", "7 IDR 640000 0", "8 ALFA 0 60", "8 IDR 360000 0");
     }
 
-    /** Trap T3, with the bean of Spring. The first call fails too, so that the bean has no engine of another test. */
+    /**
+     * With the bean of Spring, because only its proxies open the transactions. The first call fails too, so that the
+     * bean has no engine of another test.
+     */
     @Test
     void should_keep_the_claim_when_the_batch_is_rolled_back() {
         assertThatThrownBy(() -> engineOfSpring.execute(0, List.of(UNKNOWN_SELL)));

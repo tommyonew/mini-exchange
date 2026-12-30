@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.servlet.config.annotation.ContentNegotiationConfigurer;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/** What section 5.1 needs from Spring for every endpoint. ControllerAdvice makes Spring call the InitBinder method. */
+/** Settings of Spring for every endpoint. ControllerAdvice makes Spring call the InitBinder method. */
 @ControllerAdvice
 public class WebConfig implements WebMvcConfigurer {
 

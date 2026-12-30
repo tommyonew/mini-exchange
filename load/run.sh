@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Plays one step of the load test, section 6.4 of the specification, and adds one line to docs/results/raw/load.csv.
+# Plays one step of the load test, and adds one line to docs/results/raw/load.csv.
 #
 #   ./load/run.sh spread 100     100 new orders per second for 60 seconds, spread evenly over 8 symbols
 #   ./load/run.sh hot 100        the same, but 80% of the orders are for one symbol
@@ -23,7 +23,7 @@ readonly HEADER='time,commit,scenario,rate,reply_p50_ms,reply_p95_ms,reply_p99_m
 'wait_p50_ms,wait_p95_ms,wait_p99_ms,warm_up_wait_p50_ms,warm_up_wait_p95_ms,warm_up_wait_p99_ms,backlog_at_end,'\
 'audit,result'
 
-# Section 4.7 of the specification. The system is drained when this is 0.
+# The commands of live orders that the engine has not processed. The system is drained when this is 0.
 readonly PENDING="
 SELECT count(*) FROM outbox x JOIN orders o ON o.id = x.order_id
 WHERE o.status IN ('ACCEPTED', 'OPEN', 'PARTIALLY_FILLED')
@@ -181,7 +181,7 @@ require_service() {
     kill -0 "$service" 2>/dev/null || error "The service has ended by itself: $(tail -n 3 "$work/service.log")"
 }
 
-# The settings of section 5.4, and the memory of the drills. No variable of this shell can change a setting.
+# The settings of application.yaml, and the memory of the drills. No variable of this shell can change a setting.
 serve() {
     cd "$work" && exec env -i "$java" -Xmx512m -Djava.io.tmpdir="$work" -jar "$jar"
 }

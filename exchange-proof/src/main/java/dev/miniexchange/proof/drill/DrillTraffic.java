@@ -9,7 +9,7 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 
-/** The clients of a round, section 6.3. The address is asked before each request. */
+/** The clients of a round. The address is asked before each request. */
 @RequiredArgsConstructor
 final class DrillTraffic {
 

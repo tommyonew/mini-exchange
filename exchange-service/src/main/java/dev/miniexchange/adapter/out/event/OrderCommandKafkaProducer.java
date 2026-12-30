@@ -15,7 +15,10 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Component;
 
-/** Sends commands to the topic of section 5.3. The partition comes from the row and never from the key (trap T10). */
+/**
+ * Sends commands to Kafka. The partition comes from the row and never from a hash of the key. With another number of
+ * partitions, a hash would send a symbol to another engine.
+ */
 @Component
 public class OrderCommandKafkaProducer implements PublishCommandsPort {
 

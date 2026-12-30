@@ -13,7 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** The database refuses wrong rows by itself, whatever the Java code does (section 4.1). */
+/** The database refuses wrong rows by itself, whatever the Java code does. */
 class SchemaIT extends IntegrationTest {
 
     @BeforeEach

@@ -4,7 +4,7 @@ import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 /**
- * How many rounds a drill plays, section 6.3. The quick mode is the default, and -Ddrill.mode=full plays all rounds.
+ * How many rounds a drill plays. The quick mode is the default, and -Ddrill.mode=full plays all rounds.
  * With -Ddrill.rounds=3, each drill of the mode plays three rounds.
  */
 public final class DrillMode {

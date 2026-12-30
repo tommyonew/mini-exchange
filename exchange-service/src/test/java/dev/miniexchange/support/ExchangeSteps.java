@@ -16,7 +16,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * The first steps of most integration tests, made through the use cases. Spring finds this class next to the service,
- * so a test asks for it with Autowired and needs no setup of its own (trap T19).
+ * so a test asks for it with Autowired and needs no setup of its own. Each other setup
+ * would start one more service, with 20 more connections to PostgreSQL.
  */
 @Component
 @RequiredArgsConstructor

@@ -75,7 +75,7 @@ public class EngineJournalJdbcRepository implements EngineJournalPort {
                 "now", Timestamp.from(at)));
         if (changed != changes.size()) {
             throw new IncorrectUpdateSemanticsDataAccessException(
-                    "Changed %d of %d orders. A message may belong to another database, see trap T16. Orders: %s"
+                    "Changed %d of %d orders. Kafka may still have messages of an older database. Orders: %s"
                             .formatted(changed, changes.size(), Arrays.toString(orderIds)));
         }
     }

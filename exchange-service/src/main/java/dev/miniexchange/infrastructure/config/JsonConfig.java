@@ -10,7 +10,7 @@ import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilde
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** What section 5.1 refuses in a request, and what no setting of section 5.4 covers. */
+/** Refuses wrong types in a request that no setting in application.yaml covers. */
 @Configuration
 public class JsonConfig {
 

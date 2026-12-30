@@ -22,7 +22,7 @@ With the settings it started with, the exchange was slower: 350 passed in both r
 
 After every test on this page, also after those that failed, a check of the whole database found nothing wrong.
 
-This page belongs to section 6.4 of the specification, which is not part of this repository. All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test).
+All results come from [`raw/load.csv`](raw/load.csv) and the files in [`raw/load-test`](raw/load-test).
 
 ## What was measured
 
@@ -74,7 +74,7 @@ The load generator, the service, PostgreSQL and Kafka all shared one small compu
 | Way to the engine | A timer sends new orders and cancels to Kafka 10 ms after its last turn, at most 500 at a time. |
 | Connections to the database | at most 20 |
 
-All settings are those of section 5.4 of the specification. Only `batch-size`, the most commands in one transaction, was changed. The full list is in [`machine-and-settings.txt`](raw/load-test/machine-and-settings.txt).
+All settings are those of [`application.yaml`](../../exchange-service/src/main/resources/application.yaml). Only `batch-size`, the most commands in one transaction, was changed. The full list is in [`machine-and-settings.txt`](raw/load-test/machine-and-settings.txt).
 
 All steps were played on 2026-12-29, in UTC. In `load.csv`, the commit says which part of this page a step belongs to:
 
@@ -366,7 +366,7 @@ These steps have batch size 20. The rates were chosen as above. Then the last go
 
 At 800, the middle one of the three steps that count has a wait p99 of 695 ms: a pass. At 1,000, it is 26,084 ms: a fail.
 
-**800 is the edge.** With every step counted, the first three runs at 800 are a pass and two fails. Then 800 would be the break point, and the published speed would be 400, because nothing between 400 and 800 was played. Section 6.4 of the specification keeps a change only if the break point moves by more than 10%. It moves from 400 to 1,000, or to 800 when every step counts. So the change stays in both cases.
+**800 is the edge.** With every step counted, the first three runs at 800 are a pass and two fails. Then 800 would be the break point, and the published speed would be 400, because nothing between 400 and 800 was played. The rule, written before the first step, keeps a change only if the break point moves by more than 10%. It moves from 400 to 1,000, or to 800 when every step counts. So the change stays in both cases.
 
 All failed requests at 1,000 and above got the reply `503`. The service refuses new orders when 20,000 commands wait. In the disturbed steps 1 and 33, 22 and 20 requests got the reply `500 INTERNAL_ERROR`, because no connection to the database was free for 3 seconds. In both, an engine thread got none either. Its partition went on by itself after 2 and 3 seconds, and the audit was clean.
 

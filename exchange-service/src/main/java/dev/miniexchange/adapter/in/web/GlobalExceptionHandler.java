@@ -25,7 +25,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Turns an error into the reply of section 5.1. A 4xx says that nothing is stored. So it is only for the errors of the
+ * Turns an error into a reply with a code. A 4xx says that nothing is stored. So it is only for the errors of the
  * exchange, and for the five that Spring throws while it reads a request, before the controller runs. All others are a
  * 500, also when they look like a wrong request.
  *

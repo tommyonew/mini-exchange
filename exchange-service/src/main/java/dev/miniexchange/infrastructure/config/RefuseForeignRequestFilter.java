@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Refuses what a web page in a browser on this computer could send, section 5.1. It runs before everything else, so a
+ * Refuses what a web page in a browser on this computer could send. It runs before everything else, so a
  * refused request has stored nothing. It writes the reply itself, because GlobalExceptionHandler sees only the errors
  * of the controllers. Neither the reply nor the log shows a header, because its value comes from outside.
  */

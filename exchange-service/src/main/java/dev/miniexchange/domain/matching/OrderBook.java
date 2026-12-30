@@ -8,7 +8,7 @@ import java.util.NavigableSet;
 import java.util.Optional;
 import java.util.TreeSet;
 
-/** The open orders of one symbol. It keeps them in the order of rule M2 of section 3.2 and makes no trades. */
+/** The open orders of one symbol. It keeps them by best price, then by arrival, and makes no trades. */
 final class OrderBook {
 
     private static final Comparator<RestingOrder> LOWEST_PRICE =

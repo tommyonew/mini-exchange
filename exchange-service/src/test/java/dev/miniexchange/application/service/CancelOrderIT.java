@@ -29,7 +29,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Section 4.4 against the real database. The intake only stores the request. The order itself never changes here. */
+/** Cancels against the real database. The intake only stores the request. The order itself never changes here. */
 class CancelOrderIT extends IntegrationTest {
 
     private static final Instant CANCEL_TIME = Instant.parse("2026-12-25T04:00:00.654321Z");
@@ -48,7 +48,7 @@ class CancelOrderIT extends IntegrationTest {
         threads.shutdownNow();
     }
 
-    /** The three live states of section 3.3. GAMA belongs to partition 1. */
+    /** The three live states. GAMA belongs to partition 1. */
     @ParameterizedTest
     @CsvSource({"ACCEPTED, 0,", "OPEN, 0, 5", "PARTIALLY_FILLED, 40, 5"})
     void should_store_command_when_order_is_live(OrderStatus status, long filledQuantity, Long engineSeq) {
@@ -116,7 +116,7 @@ class CancelOrderIT extends IntegrationTest {
         }
     }
 
-    /** Rule M6 cancels an order without a request, also after a part of it has traded. */
+    /** The engine cancels an order that would trade with its own account, also after a part of it has traded. */
     @ParameterizedTest
     @ValueSource(longs = {0, 40})
     void should_answer_already_cancelled(long filledQuantity) {

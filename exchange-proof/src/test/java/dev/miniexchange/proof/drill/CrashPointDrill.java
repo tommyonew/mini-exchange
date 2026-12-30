@@ -21,7 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** The service dies at a crash point of section 6.3, in the middle of the traffic. */
+/** The service dies at a crash point, K1 to K7, in the middle of the traffic. */
 @Timeout(300)
 class CrashPointDrill extends DrillSetup {
 

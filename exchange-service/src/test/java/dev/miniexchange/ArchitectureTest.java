@@ -41,7 +41,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The layer rules of sections 2.2 and 2.6. A rule allows an empty layer only until a later slice fills it. */
+/** Which layer may use which other one, and which class may be what. */
 class ArchitectureTest {
 
     private static final String DOMAIN = "dev.miniexchange.domain..";
@@ -128,7 +128,7 @@ class ArchitectureTest {
                 .check(CLASSES);
     }
 
-    /** Section 2.6: every write is SQL written by hand. Only then SqlRulesTest can see who writes the ledger. */
+    /** Every write is SQL written by hand. Only then SqlRulesTest can see who writes the ledger. */
     @Test
     void should_use_jpa_only_for_reads() {
         noClasses()
@@ -201,7 +201,7 @@ class ArchitectureTest {
     }
 
     /**
-     * Every class is an adapter of its own, with its nested classes. Only a JPA adapter has parts (section 2.6):
+     * Every class is an adapter of its own, with its nested classes. Only a JPA adapter has parts:
      * SpringDataOrderRepository, OrderEntity, its key and OrderPersistenceMapper belong to OrderJpaRepository.
      */
     private static String adapterOf(JavaClass type) {

@@ -14,7 +14,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Commands that wait in Kafka go into the engine together, up to 20 in one transaction (section 5.4). In each test,
+ * Commands that wait in Kafka go into the engine together, up to 20 in one transaction. In each test,
  * all of them are there before the listener starts. So one poll finds them all.
  */
 class FullBatchConsumerIT extends ConsumerIntegrationTest {
@@ -93,7 +93,7 @@ class FullBatchConsumerIT extends ConsumerIntegrationTest {
                 "8 ALFA 0 0", "8 IDR 900000 0");
     }
 
-    /** The error comes right after the commit of TX-2. For Kafka, this is the same as a crash at K6. */
+    /** The error comes right after the commit of the engine. For Kafka, this is the same as a crash at K6. */
     @Test
     void should_skip_the_whole_batch_when_it_was_stored_but_not_acknowledged() {
         lastStep = call -> {

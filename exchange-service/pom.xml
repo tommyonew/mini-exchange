@@ -108,7 +108,7 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
-                    <!-- Keeps the normal jar, so that exchange-proof can see the classes (trap T8). -->
+                    <!-- Keeps the normal jar, so that exchange-proof can see the classes. -->
                     <classifier>exec</classifier>
                 </configuration>
             </plugin>

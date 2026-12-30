@@ -17,7 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
-/** Section 5.5: the health check of the running service, from the stop until all four consumers are back. */
+/** The health check of the running service, from the stop until all four consumers are back. */
 class OrderConsumersHealthIT extends ConsumerIntegrationTest {
 
     @Autowired

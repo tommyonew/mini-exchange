@@ -29,7 +29,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Compares what the clients were told with what is stored: the checks C1 to C7 of section 6.2. */
+/** Compares what the clients were told with what is stored: the checks C1 to C7. */
 @RequiredArgsConstructor
 public final class JournalCheck {
 
@@ -42,7 +42,7 @@ public final class JournalCheck {
     public record StoredOrder(long orderId, PlaceOrderRequest order, OrderStatus status, boolean cancelProcessed) {
     }
 
-    /** One moment of the database. It is drained when no command is pending, section 4.7. */
+    /** One moment of the database. It is drained when no command of a live order waits for the engine. */
     public record Database(long pendingCommands, List<StoredOrder> orders) {
 
         private static final String FIND_ORDERS = """
@@ -151,8 +151,9 @@ public final class JournalCheck {
     }
 
     /**
-     * C7. A cancel by rule M6 has no command, so it is not looked at. A request counts whatever its reply was, because
-     * the service may have stored it before the reply went wrong or got lost.
+     * C7. When an account would trade with itself, the engine cancels the order without a command. That is not looked
+     * at. A request counts whatever its reply was, because the service may have stored it before the reply went wrong
+     * or got lost.
      */
     private static Stream<Finding> findCancelledUnasked(List<Exchange> sent, List<StoredOrder> stored) {
         Set<Long> asked = sent.stream().map(Exchange::request).filter(Cancel.class::isInstance)

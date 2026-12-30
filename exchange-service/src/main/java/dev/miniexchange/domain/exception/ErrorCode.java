@@ -1,6 +1,6 @@
 package dev.miniexchange.domain.exception;
 
-/** The code of every error reply, section 5.1. */
+/** The code of every error reply. */
 public enum ErrorCode {
     VALIDATION_FAILED, SYMBOL_NOT_FOUND, ACCOUNT_NOT_FOUND, ORDER_NOT_FOUND, ORDER_ALREADY_FILLED,
     CLIENT_ORDER_ID_REUSED, DEPOSIT_ID_REUSED, INSUFFICIENT_FUNDS, BACKLOG_FULL, PARTITION_FENCED,

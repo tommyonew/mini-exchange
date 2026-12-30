@@ -91,7 +91,7 @@ class LostCommandIT extends IntegrationTest {
                 .until(() -> kafka.partitionsFor("order-command").size() == 4);
     }
 
-    /** Failure P3 of section 5.5. The relay alone cannot repair it, because the outbox says that both are sent. */
+    /** Kafka has lost its data. The relay alone cannot repair it, because the outbox says that both are sent. */
     @Test
     void should_process_lost_commands_once_when_the_sweeper_opened_them() throws Exception {
         long sell = place(BOB, Side.SELL, 100);
@@ -133,7 +133,7 @@ class LostCommandIT extends IntegrationTest {
         assertThat(rows("available, held", "balance WHERE account_id = 8")).containsExactly("100 0");
     }
 
-    /** Nothing got lost here. The engine was only slower than the cut-off, see trap T4. */
+    /** Nothing got lost here. The engine was only slower than the cut-off. */
     @Test
     void should_change_nothing_when_the_second_copy_arrives() {
         place(BOB, Side.SELL, 100);

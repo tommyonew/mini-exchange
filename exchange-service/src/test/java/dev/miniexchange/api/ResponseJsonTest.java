@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
 import org.springframework.boot.test.json.JacksonTester;
 
-/** The replies of section 5.1, with the settings of application.yaml. */
+/** The replies of the API, with the settings of application.yaml. */
 @JsonTest
 class ResponseJsonTest {
 

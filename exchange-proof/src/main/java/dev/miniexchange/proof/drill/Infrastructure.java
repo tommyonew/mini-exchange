@@ -28,7 +28,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
- * PostgreSQL and Kafka from compose.yaml, section 6.3. Containers that exist already are used and stay, but a round
+ * PostgreSQL and Kafka from compose.yaml. Containers that exist already are used and stay, but a round
  * deletes the data in them and can kill them. One that is stopped is started, and it runs afterwards. The others are
  * created, and removed at the end.
  */
@@ -133,7 +133,10 @@ public final class Infrastructure implements AutoCloseable {
                 "jdbc:postgresql://127.0.0.1:15432/exchange?socketTimeout=60", "exchange", "exchange");
     }
 
-    /** Step 1 of a round: no table and no message is left, always both (trap T16). No service may run. */
+    /**
+     * The first step of a round: no table and no message is left. It is always both, because an old message would name
+     * an order of the old database. No service may run.
+     */
     public void clear() throws ExecutionException, InterruptedException {
         new JdbcTemplate(database()).execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
         deleteMessages();

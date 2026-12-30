@@ -27,9 +27,11 @@ import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
 import org.springframework.scheduling.TaskScheduler;
 
 /**
- * Starts the consumers again after Kafka has shut one out (section 5.5, trap T21), and knows whether they are away.
- * Spring Kafka tells of a stop on the thread of a consumer, partly under the lock of the listener. So the methods for
- * these events never wait.
+ * Starts the consumers again after Kafka has shut one out, and knows whether they are away. Spring Kafka alone
+ * would leave them stopped for good, and the health check would still say UP.
+ *
+ * <p>Spring Kafka tells of a stop on the thread of a consumer, partly under the lock of the listener. So the methods
+ * for these events never wait.
  */
 @Slf4j
 @RequiredArgsConstructor

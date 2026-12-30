@@ -23,7 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** What is stored when commands that belong together come in one batch. A batch has up to 20 of them, section 5.4. */
+/** What is stored when commands that belong together come in one batch. A batch has up to 20 of them. */
 class FullBatchIT extends IntegrationTest {
 
     private static final long ALICE = 7;
@@ -250,7 +250,7 @@ class FullBatchIT extends IntegrationTest {
         return rows("seq, fill_no, maker_order_id, taker_order_id, price, quantity", "trade ORDER BY seq, fill_no");
     }
 
-    /** The holds are from TX-1. */
+    /** The holds are from the intake. */
     private List<String> movements() {
         return rows("ref", "ledger_txn WHERE kind IN ('TRADE', 'RELEASE') ORDER BY ref");
     }

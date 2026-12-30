@@ -22,15 +22,15 @@ readonly TRUST='
         "\(.unprocessed) orders have no time of processing, and \(.negative) have one before they were accepted"),
     rule((.busiest > 0.5) == ($scenario == "hot"); "\(.busiest * 100)% of the orders are for one symbol")'
 
-# The five conditions of section 6.4.
+# The five conditions of a step that passes.
 readonly CONDITIONS='
     rule(.reply_p99 <= $limit; "99% of the replies need up to \(.reply_p99) ms, the limit is \($limit) ms"),
     rule(.failed / .sent < 0.001; "\(.failed) of \(.sent) requests have failed"),
     rule(.dropped == 0; "k6 has dropped \(.dropped) requests, because every user was still waiting for a reply"),
     rule(.wait_ms[2] <= 1000; "99% of the orders wait up to \(.wait_ms[2]) ms for the engine, the limit is 1000 ms"),
-    rule($audit == "clean"; "the audit finds \($audit). Stop all work, see section 9 of the working rules")'
+    rule($audit == "clean"; "the audit finds \($audit). The exchange itself is broken, so find out why first")'
 
-# The ten queries of section 6.1 in one snapshot, each after its name. Sets the names of those that find something.
+# The ten queries of the audit in one snapshot, each after its name. Sets the names of those that find something.
 audit() {
     local ran
     {

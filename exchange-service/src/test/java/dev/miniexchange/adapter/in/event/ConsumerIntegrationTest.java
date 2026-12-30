@@ -75,7 +75,7 @@ abstract class ConsumerIntegrationTest extends IntegrationTest {
     @Autowired
     TestRestTemplate http;
 
-    /** What happens at the last statement of TX-2 in partition 0. A test can put an error here. */
+    /** What happens at the last statement of the engine transaction in partition 0. A test can put an error here. */
     volatile Answer<?> lastStep = InvocationOnMock::callRealMethod;
 
     @MockitoSpyBean

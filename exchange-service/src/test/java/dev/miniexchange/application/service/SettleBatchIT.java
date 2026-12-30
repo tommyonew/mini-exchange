@@ -28,14 +28,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** What TX-2 stores. The helpers at the end store the accounts, orders and holds that it needs. */
+/** What the engine stores. The helpers at the end store the accounts, orders and holds that it needs. */
 class SettleBatchIT extends IntegrationTest {
 
     private static final long ALICE = 7;
     private static final long BOB = 8;
     private static final Instant BATCH_TIME = Instant.parse("2026-12-25T09:00:00.000001Z");
 
-    /** The two orders of section 3.5. */
+    /** Bob sells 100 at 9,000, and Alice buys 100 at 9,100. */
     private static final OrderTerms BOB_SELLS = new OrderTerms(BOB, "ALFA", Side.SELL, 9_000, 100);
     private static final OrderTerms ALICE_BUYS = new OrderTerms(ALICE, "ALFA", Side.BUY, 9_100, 100);
 
@@ -59,7 +59,7 @@ class SettleBatchIT extends IntegrationTest {
                 Postings.deposit(new Deposit("bob-1", BOB, "ALFA", 100)));
     }
 
-    /** Section 3.5. Partition 0 has given no number yet, so the two orders get 1 and 2. */
+    /** Partition 0 has given no number yet, so the two orders get 1 and 2. */
     @Test
     void should_settle_the_worked_example() {
         OrderCommand sell = place(BOB_SELLS);
@@ -242,14 +242,14 @@ class SettleBatchIT extends IntegrationTest {
         return jdbc.queryForList("SELECT concat_ws(' ', " + columns + ") FROM " + from, String.class);
     }
 
-    /** Every table that TX-2 writes. */
+    /** Every table that the engine writes. */
     private Map<String, List<Map<String, Object>>> stored() {
         return Stream.of("engine_partition", "processed_event", "orders", "trade", "ledger_txn", "ledger_entry",
                 "balance").collect(Collectors.toMap(Function.identity(),
                         table -> jdbc.queryForList("SELECT * FROM " + table + " t ORDER BY t")));
     }
 
-    /** The commands that still have to take effect, by the rule of section 4.7. */
+    /** The commands that still have to take effect: the order is live, and the engine has not processed them. */
     private List<String> pending() {
         return jdbc.queryForList("""
                 SELECT x.event_id FROM outbox x JOIN orders o ON o.id = x.order_id
@@ -259,7 +259,7 @@ class SettleBatchIT extends IntegrationTest {
                 """, String.class);
     }
 
-    /** What TX-1 stores: the order, its hold and its command. */
+    /** What the intake stores: the order, its hold and its command. */
     private OrderCommand place(OrderTerms terms) {
         long orderId = insertOrder(terms);
         post(Postings.hold(orderId, terms));

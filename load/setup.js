@@ -1,4 +1,4 @@
-// The setup of one step, section 6.4 of the specification: every account gets cash and shares through the deposit endpoint.
+// The setup of one step: every account gets cash and shares through the deposit endpoint.
 import http from 'k6/http';
 import exec from 'k6/execution';
 

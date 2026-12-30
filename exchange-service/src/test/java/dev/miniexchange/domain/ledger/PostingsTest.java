@@ -10,7 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-/** Alice and Bob, their orders and their trade are the worked example of section 3.5. */
+/** Bob sells 100 ALFA at 9,000 or more, and Alice buys 100 at 9,100 or less. They trade at 9,000. */
 class PostingsTest {
 
     private static final long EXTERNAL = 0;

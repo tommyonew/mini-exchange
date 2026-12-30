@@ -24,7 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.RestClient;
 
 /**
- * One round of the crash drill, section 6.3. The drill calls the steps in their order and brings the failure itself.
+ * One round of the crash drill. The drill calls the steps in their order and brings the failure itself.
  * At the end, the folder of the round has the report and the log of each service. After a red round it also has the
  * tables and the client journal, because the next round deletes them.
  */
@@ -141,7 +141,7 @@ public final class DrillRound implements AutoCloseable {
         }
     }
 
-    /** After a 500 nobody knows what is stored. So the same deposit goes out again, as section 5.2 says for orders. */
+    /** After a 500 nobody knows what is stored. So the same deposit goes out again, as with orders. */
     private static boolean isStored(RestClient http, DepositRequest deposit) {
         return http.post().uri("/internal/api/v1/deposits").body(deposit).retrieve()
                 .onStatus(HttpStatusCode::is5xxServerError, (request, response) -> { })
@@ -220,7 +220,7 @@ public final class DrillRound implements AutoCloseable {
         return now;
     }
 
-    /** The start of the service, and the wait until Kafka gives it the partitions (trap T7). */
+    /** The start of the service, and the wait until Kafka gives it the partitions. After a kill, that takes longer. */
     private String timeUntilTheEngineWentOn() {
         Timestamp start = Timestamp.from(lastStart);
         return jdbc.queryForObject("""

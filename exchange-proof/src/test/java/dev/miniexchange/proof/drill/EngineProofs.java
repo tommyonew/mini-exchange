@@ -49,7 +49,7 @@ final class EngineProofs {
     }
 
     /**
-     * Section 5.5: after an error, the engine of a partition is dropped and built again. The failed batch comes again
+     * After an error, the engine of a partition is dropped and built again. The failed batch comes again
      * every second, and it needs a new engine before anything else.
      */
     void proveEnginesWereBuiltAgain() throws IOException, InterruptedException {
@@ -70,7 +70,7 @@ final class EngineProofs {
         return again;
     }
 
-    /** Section 5.5: after a standstill, Kafka can shut out the consumers. The health check says DOWN in this time. */
+    /** After a standstill, Kafka can shut out the consumers. The health check says DOWN in this time. */
     void tellShutOuts() throws IOException {
         List<OffsetDateTime> away = log.findTimes("Kafka has shut out a consumer");
         List<OffsetDateTime> back = log.findTimes("consumers are back in the consumer group");

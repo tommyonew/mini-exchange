@@ -18,7 +18,7 @@ import org.mockito.invocation.InvocationOnMock;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
-/** The way of a command from Kafka into the engine, section 5.3. The engine fails at the last statement of TX-2. */
+/** The way of a command from Kafka into the engine. The engine fails at the last statement of its transaction. */
 @ExtendWith(OutputCaptureExtension.class)
 class OrderCommandConsumerIT extends ConsumerIntegrationTest {
 
@@ -33,7 +33,7 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         assertThat(processedEvents()).containsExactly("PLACE:" + orderId + " 0 1");
     }
 
-    /** All balances of section 3.5. */
+    /** All balances after Bob has sold 100 shares to Alice. */
     @Test
     void should_settle_the_worked_example_when_orders_come_over_kafka() {
         startListener();
@@ -77,7 +77,7 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         assertThat(orders()).containsExactly(orderId + " OPEN 0 1");
     }
 
-    /** Spring Kafka would skip the batch after the first error (trap T20). The second one would stop all threads. */
+    /** Spring Kafka would skip the batch after the first error. The second one would stop all threads. */
     @ParameterizedTest
     @MethodSource("errors")
     void should_try_same_batch_again_when_engine_fails(Throwable error) {
@@ -233,7 +233,7 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         await().atMost(HANG_LIMIT).untilAsserted(() -> assertThat(orders()).contains(alfa + " OPEN 0 1"));
     }
 
-    /** Trap T7: a thread that comes back with its old id gets its partition at once, also after a kill. */
+    /** A thread that comes back with its old id gets its partition at once, also after a kill. */
     @Test
     void should_give_each_thread_a_fixed_id_and_one_partition_when_listener_starts() throws Exception {
         startListener();
@@ -247,7 +247,7 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         }
     }
 
-    /** Read from the lines that the Kafka client writes when a thread makes its consumer. Values of section 5.4. */
+    /** Read from the lines that the Kafka client writes when a thread makes its consumer. */
     @Test
     void should_read_up_to_twenty_commands_and_be_gone_after_ten_seconds_when_listener_starts(CapturedOutput output) {
         startListener();

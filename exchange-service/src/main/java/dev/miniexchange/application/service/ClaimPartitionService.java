@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Takes a partition from an older engine, section 4.8. */
+/** Takes a partition from an older engine. */
 @Service
 @RequiredArgsConstructor
 public class ClaimPartitionService implements ClaimPartitionUseCase {

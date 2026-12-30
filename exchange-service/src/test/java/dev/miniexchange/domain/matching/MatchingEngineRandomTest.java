@@ -230,7 +230,7 @@ class MatchingEngineRandomTest {
     private record Settled(FilteredBatch filtered, EngineResult result, List<Posting> postings) {
     }
 
-    /** Does TX-1 and TX-2 for one partition. Maps take the place of the tables. */
+    /** Does the work of the intake and the engine for one partition. Maps take the place of the tables. */
     private static final class EngineRun {
         private final Map<Long, OrderTerms> terms = new HashMap<>();
         private final Map<Long, OrderChange> orders = new HashMap<>();
@@ -271,7 +271,7 @@ class MatchingEngineRandomTest {
             return holds;
         }
 
-        /** Builds the engine again as section 4.8 does it: from the last stored state of each order. */
+        /** Builds the engine again as the service does it: from the last stored state of each order. */
         private List<LiveOrder> restoreEngine() {
             List<LiveOrder> liveOrders = orders.values().stream()
                     .filter(order -> List.of(OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED).contains(order.status()))

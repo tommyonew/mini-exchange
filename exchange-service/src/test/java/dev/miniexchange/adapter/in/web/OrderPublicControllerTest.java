@@ -47,7 +47,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** The replies of the order endpoints, with the examples of section 5.1. */
+/** The replies of the order endpoints, with one example for each. */
 @WebMvcTest(OrderPublicController.class)
 @Import(WebTestSetup.class)
 class OrderPublicControllerTest {
@@ -200,7 +200,7 @@ class OrderPublicControllerTest {
             assertReply(http.get().uri("/api/v1/orders?accountId=7&clientOrderId=a-1").exchange(), 200, ACCEPTED_BUY);
         }
 
-        /** Section 3.1 has no rule for an order id. So 0 and a negative number are only ids that nobody has. */
+        /** There is no rule for an order id. So 0 and a negative number are only ids that nobody has. */
         @ParameterizedTest
         @ValueSource(strings = {"/123", "/0", "/-1", "?accountId=7&clientOrderId=a-1"})
         void should_return_the_status_of_the_spec(String search) {
@@ -250,7 +250,7 @@ class OrderPublicControllerTest {
             assertThat(http.get().uri("/api/v1/orders/123/cancel")).hasStatus(405).hasHeader("Allow", "POST");
         }
 
-        /** A YAML reader comes with springdoc. It does not know the rules of section 5.4 and would cut 9100.7. */
+        /** A YAML reader comes with springdoc. It does not know our strict rules for JSON and would cut 9100.7. */
         @ParameterizedTest
         @ValueSource(strings = {"text/plain", "application/yaml", "application/x-www-form-urlencoded"})
         void should_return_415_when_body_is_not_sent_as_json(String type) {

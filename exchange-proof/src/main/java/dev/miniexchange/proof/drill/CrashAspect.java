@@ -22,13 +22,13 @@ import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Ends the process at one crash point of section 6.3. Two settings choose the point and the number of the call. Without
+ * Ends the process at one crash point, K1 to K7. Two settings choose the point and the number of the call. Without
  * them, there is no aspect.
  *
  * <p>It must not be a component: the scan of ExchangeApplication would find it in every integration test of this
  * module. Only DrillApplication adds it.
  *
- * <p>Its order puts it outside of the transaction of the method that it wraps (trap T14). So K2 and K6 come after the
+ * <p>Its order puts it outside of the transaction of the method that it wraps. So K2 and K6 come after the
  * commit. The ports of the other points have no transaction of their own, and the one of the service is still open
  * there. With this order, Spring supports only Around, and no args in the pointcut: the rest needs an interceptor that
  * comes later.
@@ -96,7 +96,7 @@ public class CrashAspect {
         return orderId;
     }
 
-    /** K2. It counts only new orders, because TX-1 stores nothing for a repeat. */
+    /** K2. It counts only new orders, because a repeat stores nothing. */
     @Around("execution(* dev.miniexchange.application.port.in.PlaceOrderUseCase.execute(..))")
     public Object afterPlaceOrder(ProceedingJoinPoint call) throws Throwable {
         PlaceOrderResult result = (PlaceOrderResult) call.proceed();

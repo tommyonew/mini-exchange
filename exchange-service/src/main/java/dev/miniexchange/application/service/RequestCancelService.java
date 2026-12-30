@@ -18,7 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Section 4.4. It only stores the request. The order and its hold stay as they are until the engine has seen it. */
+/** Stores only the request. The order and its hold stay as they are until the engine has seen it. */
 @Slf4j
 @Service
 @RequiredArgsConstructor

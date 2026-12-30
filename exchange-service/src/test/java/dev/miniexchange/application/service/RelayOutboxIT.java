@@ -48,7 +48,7 @@ import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** The relay of section 4.6 with the real Kafka. Its producer knows the topic before a test starts to measure. */
+/** The relay with the real Kafka. Its producer knows the topic before a test starts to measure. */
 @Timeout(60)
 class RelayOutboxIT extends IntegrationTest {
 
@@ -129,7 +129,7 @@ class RelayOutboxIT extends IntegrationTest {
         assertThat(messages()).extracting(ConsumerRecord::value).isEqualTo(payloads);
     }
 
-    /** Trap T2: the ids follow the inserts and not the commits. */
+    /** The ids follow the inserts and not the commits. */
     @Test
     void should_send_row_with_lower_id_when_it_commits_later() {
         long[] orders = transaction.execute(open -> {
@@ -208,7 +208,7 @@ class RelayOutboxIT extends IntegrationTest {
         }
     }
 
-    /** Failure K3 of section 5.5. */
+    /** Crash point K3: Kafka has the command, but the outbox does not know it. */
     @Test
     void should_send_again_when_it_stopped_before_marking() {
         String payload = payload(place(7, "a-1", "ALFA"));
@@ -229,7 +229,7 @@ class RelayOutboxIT extends IntegrationTest {
         assertThat(unsentRows()).isZero();
     }
 
-    /** Section 5.4: at most 3 + 5 seconds, because PostgreSQL ends an idle transaction after 10 seconds. */
+    /** At most 3 + 5 seconds, because PostgreSQL ends an idle transaction after 10 seconds. */
     private void assertThatItFailsInTimeAndMarksNothing(KafkaTemplate<String, String> template, NewTopic topic) {
         PublishCommandsPort producer =
                 new OrderCommandKafkaProducer(template, topic, Duration.ofSeconds(3), Duration.ofSeconds(5));

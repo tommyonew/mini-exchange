@@ -24,7 +24,7 @@ import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestContextManager;
 import org.springframework.test.context.TestPropertySource;
 
-/** Section 5.5, the stops after which the service does not start its consumers again, with the real Kafka. */
+/** The stops after which the service does not start its consumers again, with the real Kafka. */
 @ExtendWith(OutputCaptureExtension.class)
 class ConsumersStayStoppedIT extends ConsumerIntegrationTest {
 

@@ -48,7 +48,7 @@ import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Sends orders and cancels, and writes every request and every reply to the journal, section 6.2. The address is asked
+ * Sends orders and cancels, and writes every request and every reply to the journal. The address is asked
  * before each request, because a drill can move the traffic to a second service. The time limit covers the connection
  * and the whole reply. The pause is the time before a request is sent again, and between two looks of a held client.
  */
@@ -122,7 +122,7 @@ public final class TrafficClient implements AutoCloseable {
         }
     }
 
-    /** After a missing reply or a 500 it sends the same request again, section 5.2, until the traffic ends. */
+    /** After a missing reply or a 500 it sends the same request again, until the traffic ends. */
     public Reply send(Request request) throws InterruptedException {
         Reply reply = sendOnce(request);
         while (reply instanceof Unknown && !ended.await(pause.toMillis(), TimeUnit.MILLISECONDS)) {
@@ -163,7 +163,7 @@ public final class TrafficClient implements AutoCloseable {
                 .POST(BodyPublishers.ofString(body)).build();
     }
 
-    /** Section 5.2. A body that is not from the exchange proves nothing, whatever the status says. */
+    /** A body that is not from the exchange proves nothing, whatever the status says. */
     private static Reply meaningOf(HttpResponse<String> response) {
         int status = response.statusCode();
         Optional<Reply> known = Optional.empty();

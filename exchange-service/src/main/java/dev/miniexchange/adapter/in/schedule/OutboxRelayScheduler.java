@@ -7,7 +7,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Runs the relay of section 4.6 at every tick. After an error, Spring logs it once and the next tick tries again. */
+/** Runs the relay at every tick. After an error, Spring logs it once and the next tick tries again. */
 @Component
 public class OutboxRelayScheduler {
 

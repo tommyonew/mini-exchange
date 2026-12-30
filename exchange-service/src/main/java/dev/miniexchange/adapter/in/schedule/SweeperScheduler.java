@@ -7,7 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Runs the sweeper of section 4.7 at every tick. After an error, Spring logs it once and the next tick tries again. */
+/** Runs the sweeper at every tick. After an error, Spring logs it once and the next tick tries again. */
 @Slf4j
 @Component
 public class SweeperScheduler {

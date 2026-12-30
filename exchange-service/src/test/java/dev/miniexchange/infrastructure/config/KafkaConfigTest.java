@@ -88,7 +88,7 @@ class KafkaConfigTest {
         assertThat(backOffs).hasValue(5);
     }
 
-    /** Without our setting, Spring Kafka skips the batch after these errors (trap T20). */
+    /** Without our setting, Spring Kafka skips the batch after these errors. */
     @ParameterizedTest
     @MethodSource("errorsThatSpringWouldSkip")
     void should_try_again_when_spring_would_skip_the_batch(Class<? extends Throwable> error) {

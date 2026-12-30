@@ -78,7 +78,7 @@ class ForeignRequestIT extends IntegrationTest {
             assertThat(commands()).containsExactly("PLACE:" + id);
         }
 
-        /** The first one shows a balance, the last three belong to no endpoint of section 5.1. */
+        /** The first one shows a balance, the last three belong to no endpoint of the exchange. */
         @ParameterizedTest
         @ValueSource(strings = {"GET /api/v1/accounts/7/balances", "GET /actuator/health", "GET /actuator/metrics",
             "GET /v3/api-docs", "GET /nothing", "OPTIONS /api/v1/orders", "DELETE /api/v1/orders/1"})

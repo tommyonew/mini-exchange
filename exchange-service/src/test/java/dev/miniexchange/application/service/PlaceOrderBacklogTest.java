@@ -31,7 +31,7 @@ import java.util.OptionalInt;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** What step 2 of section 4.2 costs. A request reaches the database only through these ports. */
+/** What the check of the backlog costs. A request reaches the database only through these ports. */
 class PlaceOrderBacklogTest {
 
     private static final Instant NOW = Instant.parse("2026-12-25T03:00:00.123456Z");

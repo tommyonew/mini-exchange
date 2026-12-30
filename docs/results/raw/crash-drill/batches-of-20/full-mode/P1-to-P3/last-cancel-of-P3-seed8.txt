@@ -1,6 +1,6 @@
 From service-2.log of the round 20261230-001526-P3-seed8, the longest wait of all rounds. Long lists are cut.
 One cancel was sent before its order came back from the outbox. The engine skipped it, because it did not know the
-order yet (rule M9 of the specification): "tooEarly=1". The sweeper sent the cancel again more than 10 seconds later. The outbox
+order yet: "tooEarly=1". The sweeper sent the cancel again more than 10 seconds later. The outbox
 row of the cancel has the id 1085.
 
 2026-12-30T00:15:41.916+07:00 A cancel of order 1092 of account 3 is requested

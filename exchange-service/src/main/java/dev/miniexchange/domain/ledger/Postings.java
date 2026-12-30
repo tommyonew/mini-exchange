@@ -6,7 +6,7 @@ import dev.miniexchange.domain.order.Trade;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Builds the postings of section 3.4. Their lines have the order of its table. */
+/** Builds the four kinds of posting. The lines of a kind always have the same order. */
 public final class Postings {
 
     private static final long EXTERNAL = 0;

@@ -13,7 +13,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Runs the ten queries of audit.sql, section 6.1, in one read-only transaction. A caller that has a transaction already
+ * Runs the ten queries of audit.sql in one read-only transaction. A caller that has a transaction already
  * gets the audit inside of it, so a test can plant an error and roll it back. The two objects must use one DataSource.
  */
 public class AuditRunner {

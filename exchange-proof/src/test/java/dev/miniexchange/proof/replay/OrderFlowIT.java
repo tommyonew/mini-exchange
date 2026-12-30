@@ -32,7 +32,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** The way of an order through the whole service, from the HTTP request to the ledger. Then the proofs of section 6. */
+/** The way of an order through the whole service, from the HTTP request to the ledger. Then all checks of a drill. */
 @Timeout(300)
 class OrderFlowIT extends OrderFlowSetup {
 
@@ -60,7 +60,7 @@ class OrderFlowIT extends OrderFlowSetup {
         replay = new ReplayCheck(jdbc.getDataSource());
     }
 
-    /** The numbers of section 3.5. The engine starts to count at 1, so the buy order has the number 2. */
+    /** Bob sells 100 at 9,000, and Alice buys 100 at 9,100. The engine counts from 1, so the buy order is number 2. */
     @Test
     void should_settle_the_worked_example_over_http() {
         settleTheWorkedExample();
@@ -147,7 +147,7 @@ class OrderFlowIT extends OrderFlowSetup {
                 .containsExactly(new Difference("trade 0:2:1", trade.formatted(9_000), trade.formatted(9_001)));
     }
 
-    /** Section 3.5: Bob sells to Alice. */
+    /** Bob sells to Alice. */
     private void settleTheWorkedExample() {
         deposit(new DepositRequest("bob", BOB, "ALFA", 100L));
         deposit(new DepositRequest("alice", ALICE, "IDR", 1_000_000L));

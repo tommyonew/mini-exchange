@@ -1,7 +1,7 @@
-X6 removes the timer of the sweeper (section 4.7). As long as Kafka loses no message, no command needs it.
+X6 removes the timer of the sweeper. As long as Kafka loses no message, no command needs it.
 
 diff --git a/exchange-service/src/main/java/dev/miniexchange/adapter/in/schedule/SweeperScheduler.java b/exchange-service/src/main/java/dev/miniexchange/adapter/in/schedule/SweeperScheduler.java
-index 6ae9c91..73dcd12 100644
+index 1d001d2..398858d 100644
 --- a/exchange-service/src/main/java/dev/miniexchange/adapter/in/schedule/SweeperScheduler.java
 +++ b/exchange-service/src/main/java/dev/miniexchange/adapter/in/schedule/SweeperScheduler.java
 @@ -21,7 +21,6 @@ public class SweeperScheduler {

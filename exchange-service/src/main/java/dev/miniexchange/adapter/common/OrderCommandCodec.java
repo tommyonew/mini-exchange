@@ -17,7 +17,7 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
 
-/** Turns a command into the Kafka message of section 5.3 and back. */
+/** Turns a command into its Kafka message and back. */
 @Component
 public class OrderCommandCodec {
 

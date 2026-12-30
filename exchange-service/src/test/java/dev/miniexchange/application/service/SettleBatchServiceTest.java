@@ -33,7 +33,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** How TX-2 calls its ports. SettleBatchIT checks what it stores. */
+/** How the engine transaction calls its ports. SettleBatchIT checks what it stores. */
 @ExtendWith(MockitoExtension.class)
 class SettleBatchServiceTest {
 
@@ -103,7 +103,7 @@ class SettleBatchServiceTest {
         verifyNoMoreInteractions(partitions, journal, ledger);
     }
 
-    /** Trap T11. The driver would round .123456789 up to .123457. */
+    /** The driver would round .123456789 up to .123457. */
     @Test
     void should_cut_the_time_to_microseconds() {
         settle(place(1, Side.SELL, 100), place(2, Side.BUY, 100));

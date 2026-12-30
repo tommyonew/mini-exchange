@@ -28,7 +28,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** Requests to the order endpoints that break section 3.1 or have a wrong type. None of them reaches a use case. */
+/** Requests to the order endpoints with a wrong type or a value that is not allowed. None reaches a use case. */
 @WebMvcTest(OrderPublicController.class)
 @Import(WebTestSetup.class)
 class OrderPublicControllerValidationTest {

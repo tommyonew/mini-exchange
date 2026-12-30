@@ -106,7 +106,7 @@ final class PauseProofs {
                         """, Long.class) == 0);
     }
 
-    /** TX-2 locks the row of its partition from its first statement until its end. */
+    /** The engine transaction locks the row of its partition from its first statement until its end. */
     private List<Integer> findOpenBatches() {
         return jdbc.queryForList("""
                 WITH free AS (SELECT partition_id FROM engine_partition FOR UPDATE SKIP LOCKED)

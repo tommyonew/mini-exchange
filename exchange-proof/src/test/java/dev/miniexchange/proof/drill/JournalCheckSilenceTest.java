@@ -127,7 +127,7 @@ class JournalCheckSilenceTest extends JournalCheckSetup {
             assertThat(reported()).isEmpty();
         }
 
-        /** C7 is only about cancelled orders. By rule M7 this command changed nothing. */
+        /** C7 is only about cancelled orders. A cancel of a filled order changes nothing. */
         @Test
         void should_stay_silent_when_a_cancel_without_a_request_came_after_the_order_was_filled() {
             sent(ORDER, stored(5, ORDER));

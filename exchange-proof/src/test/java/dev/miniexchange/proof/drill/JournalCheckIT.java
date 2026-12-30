@@ -116,7 +116,7 @@ class JournalCheckIT extends IntegrationTest {
     }
 
     /**
-     * Pending means that the order is live and that the engine has not processed the command, section 4.7. Here these
+     * Pending means that the order is live and that the engine has not processed the command. Here these
      * are the cancels of the open and of the partly filled order, and the place command of the last one.
      */
     @Test
