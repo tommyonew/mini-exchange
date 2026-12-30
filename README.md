@@ -14,15 +14,15 @@ A small stock exchange backend in Java 17 and Spring Boot 3. It takes limit orde
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
     client([Client]) -->|"POST /orders"| intake[Intake]
-    intake -->|"1. order, hold and command<br/>in one transaction"| db[(PostgreSQL)]
     intake -->|"201 after the commit"| client
+    intake -->|"1. order, hold and command<br/>in one transaction"| db[(PostgreSQL)]
+    sweeper[Sweeper] -.->|"5. marks lost<br/>commands as unsent"| db
     db -->|"2. unsent commands"| relay[Relay]
     relay --> kafka[["Kafka<br/>4 partitions"]]
     kafka --> engine["Matching engine<br/>one thread for each partition"]
-    engine -->|"3. trades, ledger and processed ids<br/>in one transaction"| db
-    sweeper[Sweeper] -.->|"5. marks lost commands as unsent"| db
+    engine -->|"3. trades, ledger and<br/>processed ids in one transaction"| db
 ```
 
 1. `POST /api/v1/orders` stores the order, holds the cash or shares for it, and stores a command for the engine, all in one PostgreSQL transaction. The client gets `201` only after that commit.
