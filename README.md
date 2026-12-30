@@ -1,8 +1,10 @@
 # Mini Exchange
 
+[![verify](https://github.com/tommyonew/mini-exchange/actions/workflows/verify.yml/badge.svg)](https://github.com/tommyonew/mini-exchange/actions/workflows/verify.yml)
+
 A small stock exchange backend in Java 17 and Spring Boot 3. It takes limit orders over HTTP, matches buyers with sellers, and moves cash and shares in a double-entry ledger. Its goal is to never lose an order and never process one twice.
 
-**Results**
+## Results
 
 - **[Crash drill](docs/results/crash-drill.md):** in 490 rounds, the service, PostgreSQL or Kafka was killed, was paused or lost its data while orders were flowing. No order was lost or doubled, and no balance was wrong. The drill can also fail: a script removed six protections, one at a time, and each time the drill turned red.
 - **[Load test](docs/results/load-test.md):** on one Mac mini that also ran the load generator, the database and Kafka, 800 new orders per second passed when they were spread evenly over 8 symbols, and 700 when 80% of them were for one symbol. The next higher rates, 1,000 and 800, failed. With the settings at the start, only 350 passed. 800 is close to the limit: in an earlier run, it passed in only two of four tests. The page shows what was in the way and which change helped.
@@ -11,6 +13,18 @@ A small stock exchange backend in Java 17 and Spring Boot 3. It takes limit orde
 
 ## How it works
 
+```mermaid
+flowchart LR
+    client([Client]) -->|"POST /orders"| intake[Intake]
+    intake -->|"1. order, hold and command<br/>in one transaction"| db[(PostgreSQL)]
+    intake -->|"201 after the commit"| client
+    db -->|"2. unsent commands"| relay[Relay]
+    relay --> kafka[["Kafka<br/>4 partitions"]]
+    kafka --> engine["Matching engine<br/>one thread for each partition"]
+    engine -->|"3. trades, ledger and processed ids<br/>in one transaction"| db
+    sweeper[Sweeper] -.->|"5. marks lost commands as unsent"| db
+```
+
 1. `POST /api/v1/orders` stores the order, holds the cash or shares for it, and stores a command for the engine, all in one PostgreSQL transaction. The client gets `201` only after that commit.
 2. A relay sends the stored commands to Kafka. Each stock symbol belongs to one of four partitions, so its commands stay in order.
 3. The matching engine fills orders by best price, then by arrival. The trades, the ledger entries and the ids of the processed commands are saved in one transaction. A command that arrives twice is counted and skipped.
@@ -18,43 +32,47 @@ A small stock exchange backend in Java 17 and Spring Boot 3. It takes limit orde
 5. A sweeper sends commands again that have waited too long.
 6. When Kafka shuts out a consumer, the service starts its consumers again by itself. The health check says `DOWN` until all four are back.
 
-Every movement in the ledger adds up to zero, and the database refuses one that does not.
+Every movement in the ledger adds up to zero, and the database refuses one that does not. When two engines have the same partition after a pause, the older one is refused.
+
+**Built with** Java 17, Spring Boot 3.5, PostgreSQL 16 with Flyway, Kafka 3.9, JUnit 5, Testcontainers, ArchUnit, PIT and k6. The code has ports and adapters: `domain` knows nothing about Spring, the database or the clock.
 
 | Module | Content |
 | --- | --- |
-| `exchange-api` | Requests, replies and the Kafka message |
-| `exchange-service` | The exchange itself |
-| `exchange-proof` | Tools that check the exchange from the outside: audit, client journal, replay and crash drills |
+| [`exchange-api`](exchange-api) | Requests, replies and the Kafka message |
+| [`exchange-service`](exchange-service) | The exchange itself |
+| [`exchange-proof`](exchange-proof) | Tools that check the exchange from the outside: audit, client journal, replay and crash drills |
 
-## Status
+**Good places to start reading:** [`MatchingEngine`](exchange-service/src/main/java/dev/miniexchange/domain/matching/MatchingEngine.java), [`SettleBatchService`](exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java), [`LedgerJdbcRepository`](exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/LedgerJdbcRepository.java) and the [database schema](exchange-service/src/main/resources/db/migration/V1__init.sql).
 
-All planned parts are built, each with tests:
+## API
 
-- Place, cancel and find orders, make deposits, and read balances over HTTP
-- Matching by price and arrival, partly filled orders, and a stop before an account trades with itself
-- The ledger, with holds and releases
-- The way from the database through Kafka to the engine, with retries, takeover by a second engine, and the sweeper
-- A limit on waiting orders: when it is reached, new orders get `503`
-- An audit of ten SQL queries over the whole database. The tests plant 17 errors, and the expected query finds each one.
-- A client journal, which keeps every request and reply. Seven checks compare what the clients were told with what is stored.
-- A replay, which gives all processed commands to a new matching engine and compares the trades and the orders with the database
-- A test with 2,000 random orders over HTTP, followed by the audit, the journal checks and the replay
-- A crash drill, which runs the service as its own process while eight clients send orders. It kills the service at seven exact points, for example in the middle of a trade, and at random moments. It also kills PostgreSQL and Kafka, deletes the data of Kafka, and pauses an engine that wakes up after a second one has taken over. Then the audit, the journal checks and the replay look for anything that was lost or doubled.
-- Six patches that each remove one protection. The drill must then turn red, otherwise it proves nothing.
-- A load test with k6, which ends each step with the audit. It has three kinds of load: spread evenly, one busy symbol, and a short burst.
-- A filter that refuses requests from foreign web pages, because a page in a browser on the same computer could otherwise send orders
+| Request | Success | Meaning |
+| --- | --- | --- |
+| `POST /api/v1/orders` | `201`, or `200` for a repeat | Place a limit order. The same `clientOrderId` never makes a second order. |
+| `POST /api/v1/orders/{orderId}/cancel` | `202`, or `200` when it is cancelled already | Ask for a cancel. The engine decides. |
+| `GET /api/v1/orders/{orderId}` | `200` | Read an order |
+| `GET /api/v1/orders?accountId=7&clientOrderId=b-1` | `200` | Find an order by the id of the client |
+| `GET /api/v1/accounts/{accountId}/balances` | `200` | Read the balances |
+| `POST /internal/api/v1/deposits` | `201`, or `200` for a repeat | Bring cash or shares into the exchange |
 
-The tests use a real PostgreSQL and a real Kafka in containers. They force errors at many points and check what is stored afterwards.
+After a `4xx` or a `503`, nothing of the request is stored. After a `500` or no reply, the client sends the same request again, and the next reply tells the truth. When 20,000 orders wait for the engine, new ones get `503`.
 
-**Limits:** there is no login, so the service listens only on `127.0.0.1`. Whoever reaches its port can also make deposits through `/internal`. Kafka has no login either, so the engine trusts the account, the price and the quantity in each message. There are no market orders and no fees. PostgreSQL and Kafka run as one server each, without a copy. Free support for Spring Boot 3.5 has ended, so a public service should move to Spring Boot 4 first. All symbols, accounts and prices are invented.
+## How it is tested
 
-## Test
+- **More than 1,800 unit and integration tests.** The integration tests use a real PostgreSQL and a real Kafka in containers. They force errors at many points and check what is stored afterwards.
+- **Quality gates.** The build fails when less than 80% of the lines or branches of the service are covered, when a layer uses one that it must not use, or when any class but one writes the ledger. Mutation tests plant errors in the domain code, and their build fails when the tests notice less than 80% of them.
+- **An audit** of ten SQL queries over the whole database. The tests plant 17 errors, and the expected query finds each one.
+- **A client journal,** which keeps every request and reply. Seven checks compare what the clients were told with what is stored.
+- **A replay,** which gives all processed commands to a new matching engine and compares the trades and the orders with the database.
+- **A crash drill,** which runs the service as its own process while eight clients send orders. It kills the service at seven exact points, for example in the middle of a trade, and at random moments. It also kills PostgreSQL and Kafka, deletes the data of Kafka, and pauses an engine that wakes up after a second one has taken over. Then the audit, the journal checks and the replay look for anything that was lost or doubled.
+- **A load test** with k6, which ends each step with the audit.
 
 You need Java 17 and Docker.
 
 ```bash
 ./mvnw test      # unit tests and structure rules, no Docker needed
 ./mvnw verify    # also the tests with PostgreSQL and Kafka, coverage and code style
+./mvnw verify -Pmutation # also the mutation tests
 ./mvnw verify -Pdrill    # also the crash drill in its short mode, takes about 15 minutes
 ```
 
@@ -100,8 +118,19 @@ Always delete the data of PostgreSQL and Kafka together:
 docker compose down --volumes
 ```
 
+## Limits
+
+- There is no login, so the service listens only on `127.0.0.1`, and a filter refuses requests from foreign web pages. Whoever reaches its port can also make deposits through `/internal`.
+- Kafka has no login either, so the engine trusts the account, the price and the quantity in each message.
+- There are no market orders and no fees. An account cannot trade with itself: the open rest of its newer order is cancelled.
+- PostgreSQL and Kafka run as one server each, without a copy.
+- Free support for Spring Boot 3.5 has ended, so a public service should move to Spring Boot 4 first.
+- All symbols, accounts and prices are invented.
+
 ## How it is made
 
-I direct the work. [Claude Code](https://claude.com/claude-code) writes the code and the tests. Each behaviour starts with a test, and the history shows the test and the code as separate commits.
+I direct the work. [Claude Code](https://claude.com/claude-code) writes the code and the tests. Each behaviour starts with a test, and the history shows the test and the code as separate commits. Some commit messages name a slice, a section or a trap, such as `S06` or "section 4.3". These are parts of my working documents, which are not in this repository.
 
-Some comments and commit messages name a section, a rule or a trap, for example "section 4.3" or "trap T20". They refer to a specification that is not part of this repository.
+## License
+
+[MIT](LICENSE)
