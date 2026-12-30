@@ -2,12 +2,12 @@
 
 A small stock exchange backend in Java 17 and Spring Boot 3. It takes limit orders over HTTP, matches buyers with sellers, and moves cash and shares in a double-entry ledger. Its goal is to never lose an order and never process one twice.
 
-**Results so far**
+**Results**
 
-- **[Crash drill](docs/results/crash-drill.md):** in 280 rounds, the service, PostgreSQL or Kafka was killed, was paused or lost its data while orders were flowing. No order was lost or doubled, and no balance was wrong. The drill can also fail: with one of six protections removed on purpose, it turned red each time.
-- **[Load test](docs/results/load-test.md):** on one Mac mini that also ran the load generator, the database and Kafka, 350 new orders per second passed in both runs, and 400 failed in both, because some orders waited too long for the engine. The page shows why.
-
-This is a work in progress. The next step is to raise that limit.
+- **[Crash drill](docs/results/crash-drill.md):** in 490 rounds, the service, PostgreSQL or Kafka was killed, was paused or lost its data while orders were flowing. No order was lost or doubled, and no balance was wrong. The drill can also fail: a script removed six protections, one at a time, and each time the drill turned red.
+- **[Load test](docs/results/load-test.md):** on one Mac mini that also ran the load generator, the database and Kafka, 800 new orders per second passed when they were spread evenly over 8 symbols, and 700 when 80% of them were for one symbol. The next higher rates, 1,000 and 800, failed. With the settings at the start, only 350 passed. 800 is close to the limit: in an earlier run, it passed in only two of four tests. The page shows what was in the way and which change helped.
+- **The weak spot is a sudden peak.** With 1,500 or 3,000 orders per second for five seconds, no order was lost, but clients waited too long for their replies, and the load generator could not send all of its requests. No counted test of a peak has passed yet.
+- **[Three decisions](docs/decisions.md):** why Kafka, why one transaction for a trade and its money, why one thread for each symbol, and what each choice cost.
 
 ## How it works
 
@@ -28,7 +28,7 @@ Every movement in the ledger adds up to zero, and the database refuses one that 
 
 ## Status
 
-**Works today, each part with tests:**
+All planned parts are built, each with tests:
 
 - Place, cancel and find orders, make deposits, and read balances over HTTP
 - Matching by price and arrival, partly filled orders, and a stop before an account trades with itself
@@ -41,16 +41,12 @@ Every movement in the ledger adds up to zero, and the database refuses one that 
 - A test with 2,000 random orders over HTTP, followed by the audit, the journal checks and the replay
 - A crash drill, which runs the service as its own process while eight clients send orders. It kills the service at seven exact points, for example in the middle of a trade, and at random moments. It also kills PostgreSQL and Kafka, deletes the data of Kafka, and pauses an engine that wakes up after a second one has taken over. Then the audit, the journal checks and the replay look for anything that was lost or doubled.
 - Six patches that each remove one protection. The drill must then turn red, otherwise it proves nothing.
-- A load test with k6, which ends each step with the audit
+- A load test with k6, which ends each step with the audit. It has three kinds of load: spread evenly, one busy symbol, and a short burst.
+- A filter that refuses requests from foreign web pages, because a page in a browser on the same computer could otherwise send orders
 
 The tests use a real PostgreSQL and a real Kafka in containers. They force errors at many points and check what is stored afterwards.
 
-**Still in progress:**
-
-- The change that should raise the limit of 350 orders per second, with the numbers before and after it
-- Load tests with one busy symbol and with a short burst of orders
-
-**Limits:** there is no login, so the service listens only on `127.0.0.1`. Whoever reaches its port can also make deposits through `/internal`. Kafka has no login either, so the engine trusts the account, the price and the quantity in each message. There are no market orders and no fees. PostgreSQL and Kafka run as one server each, without a copy. All symbols, accounts and prices are invented.
+**Limits:** there is no login, so the service listens only on `127.0.0.1`. Whoever reaches its port can also make deposits through `/internal`. Kafka has no login either, so the engine trusts the account, the price and the quantity in each message. There are no market orders and no fees. PostgreSQL and Kafka run as one server each, without a copy. Free support for Spring Boot 3.5 has ended, so a public service should move to Spring Boot 4 first. All symbols, accounts and prices are invented.
 
 ## Test
 
