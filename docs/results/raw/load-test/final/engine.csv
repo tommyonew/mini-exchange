@@ -1,0 +1,40 @@
+# The engine, the connections and the CPUs in the 60 seconds of each step.
+# commands_per_transaction, full (share of the transactions with 20 commands): from the log. ms_per_transaction: exchange.engine.batch, with the wait for a free connection.
+# commands_that_came_twice, engine_errors: exchange.commands with result duplicate, and exchange.engine.errors, since the start of the service.
+# threads_waiting_for_a_connection, ms_until_a_connection: hikaricp.connections.pending and .acquire, about once a second. The service answers these questions with the same threads, so in the peak of a burst most answers are missing, see samples.
+# commit_share: how often a session of the engine was in COMMIT, of all looks at an open transaction of the engine, from pg_stat_activity ten times a second (looks_at_the_engine).
+# storing_ms: from accepted_at to the commit of the order in PostgreSQL. commit_to_engine_ms: from this commit to the moment when the engine has matched the order (processed_at). engine_to_commit_ms: from there to the commit of the engine.
+# whole_table_rows_per_command: rows of the table orders that were read by reading the whole table (seq_tup_read in pg_stat_user_tables, once a second), for each settled command. The same column is in ../batch-20/engine.csv. first_30_s_of_them: the share of these rows that was read in the first 30 of the 60 seconds.
+# The commit times come from the log of PostgreSQL (WAL, read with pg_waldump). They are the begin of each commit, before its flush. PostgreSQL has the clock of the virtual machine, so they were corrected with the clock of the Mac, compared four times a second.
+# This correction can be wrong by half of the time that a comparison took: 0.2 to 0.6 ms in 9 of 10 comparisons, 0.3 ms in the middle one, and at most 2.2 ms.
+# vm_clock_ahead_ms: how far the clock of the virtual machine was ahead. set_back: how often it was set back by about 100 ms in the step. This does not touch the waits in load.csv, because both of their times come from the Mac.
+step,scenario,orders_per_second,counts,commands_per_transaction,full,ms_per_transaction,commands_that_came_twice,engine_errors,threads_waiting_for_a_connection,samples,ms_until_a_connection,vm_cpus,mac_percent,commit_share,looks_at_the_engine,whole_table_rows_per_command,first_30_s_of_them,storing_p50_ms,storing_p99_ms,commit_to_engine_p50_ms,commit_to_engine_p95_ms,commit_to_engine_p99_ms,engine_to_commit_p50_ms,engine_to_commit_p99_ms,vm_clock_ahead_ms_from,vm_clock_ahead_ms_to,set_back
+1,spread,400,yes,1.90,0.000,8.1,0,0,0.0,60,0.0,2.08,61,0.053,954,1535,0.999,4.5,14.1,9.5,19.9,32.8,6.1,16.6,36,37,0
+2,spread,600,yes,2.97,0.002,13.4,0,0,0.0,60,0.4,2.85,85,0.047,1437,459,0.992,7.8,24.2,16.9,61.9,148.3,9.9,31.4,37,38,0
+3,spread,800,yes,5.92,0.021,26.4,0,0,6.5,60,5.8,3.32,87,0.044,1885,349,0.987,12.6,30.6,56.8,187.1,329.7,19.3,50.9,28,35,0
+4,spread,1000,yes,19.69,0.974,104.1,0,0,104.8,57,86.5,3.28,90,0.042,687,152,0.985,13.1,28.7,12104.1,20518.6,21496.8,21.1,60.6,7,9,0
+5,hot,100,no,1.33,0.000,4.8,0,0,0.0,60,0.0,0.75,37,0.016,184,2760,0.993,3.2,6.3,9.4,17.1,18.4,3.8,6.9,-2,-1,0
+6,hot,100,no,1.34,0.000,4.7,0,0,0.0,60,0.0,0.75,37,0.028,177,2218,0.962,3.2,6.1,9.6,17.2,18.5,3.8,6.8,10,10,0
+7,hot,100,yes,1.34,0.000,4.4,0,0,0.0,60,0.0,0.71,24,0.018,163,427,0.978,3.2,6.0,9.5,17.1,18.3,3.7,6.1,10,10,0
+8,hot,200,yes,2.01,0.000,5.6,0,0,0.0,60,0.0,1.10,41,0.040,324,1889,0.975,3.2,8.6,8.6,16.6,20.7,4.5,9.4,10,10,0
+9,hot,400,yes,3.18,0.001,7.2,0,0,0.0,60,0.0,1.78,54,0.046,437,444,0.979,3.7,13.1,9.6,18.8,64.3,5.3,14.2,12,17,0
+10,hot,800,yes,6.76,0.274,23.3,0,0,5.1,60,6.1,3.21,89,0.059,1258,275,0.966,11.6,30.0,5951.4,9749.5,9869.5,16.4,56.5,3,7,0
+11,hot,500,no,3.77,0.003,9.4,0,0,0.1,60,0.2,2.22,76,0.037,683,396,0.978,5.1,19.3,11.5,30.2,82.1,7.0,23.4,-12,-9,0
+12,hot,500,no,3.76,0.002,9.3,0,0,0.4,60,0.2,2.24,76,0.049,698,481,0.987,5.1,18.4,11.4,29.1,74.4,7.1,20.1,-6,-5,0
+13,hot,500,yes,3.85,0.005,10.0,0,0,0.0,60,0.9,2.27,73,0.054,722,621,0.993,5.2,20.8,11.9,41.8,193.0,7.3,24.8,-9,-9,0
+14,hot,600,no,4.42,0.014,12.0,0,0,0.0,60,0.6,2.60,83,0.038,864,462,0.966,6.6,22.8,15.6,80.3,164.0,9.0,32.1,33,34,0
+15,hot,600,yes,4.32,0.009,10.9,0,0,0.9,61,0.4,2.55,71,0.039,838,317,0.987,6.1,19.6,14.1,49.2,133.2,8.5,26.0,34,34,0
+16,hot,700,no,5.53,0.102,16.6,0,0,2.2,60,2.2,2.93,86,0.041,1098,297,0.922,8.7,30.5,40.1,418.0,632.2,12.5,51.7,35,35,0
+17,hot,700,yes,5.26,0.072,15.2,0,0,0.9,60,1.5,2.89,77,0.039,1108,343,0.984,8.2,27.4,28.6,245.7,530.9,11.9,44.0,36,36,0
+18,burst,1000,yes,3.37,0.048,16.3,0,0,8.8,53,34.9,2.72,84,0.039,1219,713,0.966,8.5,48.4,19.3,4740.5,5359.5,11.0,48.1,36,37,0
+19,spread,800,yes,5.90,0.024,26.4,0,0,10.7,60,6.7,3.33,89,0.050,1846,309,0.934,12.5,30.6,56.4,233.1,403.6,19.0,54.4,41,42,0
+20,spread,1000,no,19.71,0.975,129.4,0,0,158.2,46,121.0,3.19,96,0.035,594,140,0.722,13.9,33.1,20775.9,25901.4,26842.5,18.5,64.5,-3,103,4
+21,spread,1000,no,19.75,0.977,106.3,0,0,123.9,58,97.4,3.27,91,0.026,625,125,0.969,13.4,30.2,15186.4,21514.2,22484.7,20.1,60.6,-7,125,4
+22,spread,1000,yes,19.65,0.971,107.7,0,0,110.4,60,84.0,3.31,91,0.030,692,133,0.993,13.2,28.4,14722.5,20742.9,21762.9,21.2,60.6,-0,111,3
+23,burst,500,yes,2.19,0.038,8.7,0,0,9.8,56,32.2,1.59,51,0.031,637,494,0.985,4.3,33.3,12.9,3549.6,3987.5,5.5,44.5,-0,101,1
+24,hot,700,yes,5.21,0.055,14.7,0,0,1.2,60,1.7,2.88,77,0.048,1019,418,0.970,8.0,26.3,24.6,239.6,445.4,11.4,43.5,86,99,0
+25,burst,1000,yes,3.42,0.051,15.7,0,0,18.7,53,33.8,2.71,76,0.054,1127,629,0.984,8.3,39.9,18.7,4623.7,5292.2,10.6,47.2,-1,101,1
+26,hot,800,yes,6.88,0.280,23.6,0,0,7.2,60,7.7,3.21,87,0.047,1290,276,0.947,11.6,30.2,5678.2,9097.3,9309.8,16.7,50.7,0,103,1
+27,spread,800,yes,5.96,0.023,26.6,0,0,11.3,60,6.4,3.32,89,0.043,1840,272,0.986,12.6,29.4,57.1,176.6,519.6,18.9,52.9,-1,101,1
+28,hot,700,yes,5.50,0.096,16.2,0,0,0.9,60,2.6,2.94,87,0.044,1086,339,0.990,8.8,28.3,37.9,496.4,667.1,12.8,46.2,-1,101,1
+29,spread,1000,yes,19.76,0.980,109.8,0,0,123.2,56,95.2,3.28,91,0.044,666,147,0.979,13.1,28.6,13846.4,22057.6,22559.3,20.2,58.5,1,101,1

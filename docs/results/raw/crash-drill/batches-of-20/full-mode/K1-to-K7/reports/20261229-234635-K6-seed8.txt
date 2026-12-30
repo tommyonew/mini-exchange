@@ -1,0 +1,17 @@
+GREEN  K6, seed 8
+ok   died at call 58 of K6: partition 1 after [PLACE:742, PLACE:741, PLACE:744, PLACE:751, PLACE:761, PLACE:762, PLACE:763, PLACE:764, PLACE:766, CANCEL:657, PLACE:777, PLACE:773, PLACE:774, PLACE:779, PLACE:783, PLACE:784, PLACE:790, PLACE:792, CANCEL:790, PLACE:805]. Open rows: []
+ok   stored before the restart: [PLACE:742 as number 182 of partition 1, PLACE:741 as number 183 of partition 1, PLACE:744 as number 184 of partition 1, PLACE:751 as number 185 of partition 1, PLACE:761 as number 186 of partition 1, PLACE:762 as number 187 of partition 1, PLACE:763 as number 188 of partition 1, PLACE:764 as number 189 of partition 1, PLACE:766 as number 190 of partition 1, CANCEL:657 as number 191 of partition 1, PLACE:777 as number 192 of partition 1, PLACE:773 as number 193 of partition 1, PLACE:774 as number 194 of partition 1, PLACE:779 as number 195 of partition 1, PLACE:783 as number 196 of partition 1, PLACE:784 as number 197 of partition 1, PLACE:790 as number 198 of partition 1, PLACE:792 as number 199 of partition 1, CANCEL:790 as number 200 of partition 1, PLACE:805 as number 201 of partition 1]
+ok   Kafka delivers [PLACE:742, PLACE:741, PLACE:744, PLACE:751, PLACE:761, PLACE:762, PLACE:763, PLACE:764, PLACE:766, CANCEL:657, PLACE:777, PLACE:773, PLACE:774, PLACE:779, PLACE:783, PLACE:784, PLACE:790, PLACE:792, CANCEL:790, PLACE:805] again: from offset 17957 on it has [PLACE:742, PLACE:741, PLACE:744, PLACE:751, PLACE:761, PLACE:762, PLACE:763, PLACE:764, PLACE:766, CANCEL:657, PLACE:777, PLACE:773, PLACE:774, PLACE:779, PLACE:783, PLACE:784, PLACE:790, PLACE:792, CANCEL:790, PLACE:805]
+ok   duplicates after the restart: 20.0
+ok   pending commands 154 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-234635-K6-seed8/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1560, needed: 100
+ok   trades: 1037, needed: 50
+ok   cancels that worked: 96, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=39, 422 INSUFFICIENT_FUNDS=81, stored=1918, unknown=288}
+     first command after the last start: 3304 ms
+     service: exit code 137, see target/drill/20261229-234635-K6-seed8/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-234635-K6-seed8/service-2.log, commands sent again by its sweeper: 0

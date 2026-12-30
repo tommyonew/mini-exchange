@@ -1,0 +1,10 @@
+# The peak of each step of burst, from the times of each order and cancel in the tables.
+# most_commands_waiting: stored and not yet matched at one moment, and when that was, in seconds from the start of the load. The peak ends after 35 seconds.
+# queue_gone_after_s: from the end of the peak to the first moment at which at most 20 commands waited. refused: replies with 503.
+# not_sent_share: of all requests that k6 wanted to send in the 60 seconds. waited_over_1_s: share of the stored orders of the 60 seconds.
+# orders_wanted, orders_stored: new orders in the five seconds of the peak, without cancels. Wanted is 5 times 3 times the number of the step. Many requests of the peak were answered later or never sent.
+# other_sessions, engine_transactions: sessions of PostgreSQL that worked or had an open transaction, on average, from pg_stat_activity ten times a second. The service has at most 20. Engine: the session holds a lock on engine_partition. Before: seconds 20 to 29. Peak: seconds 30 to 34.
+step,scenario,orders_per_second,counts,most_commands_waiting,at_second,queue_gone_after_s,refused,not_sent_by_k6,not_sent_share,waited_over_1_s,orders_wanted,orders_stored,stored_share,other_sessions_before,other_sessions_in_the_peak,engine_transactions_before,engine_transactions_in_the_peak
+18,burst,1000,yes,5849,39.1,6.1,0,10273,0.218,0.244,15000,4001,0.267,5.4,17.8,2.2,0.5
+23,burst,500,yes,5127,36.5,2.5,0,1269,0.054,0.323,7500,4964,0.662,1.4,16.8,0.9,0.8
+25,burst,1000,yes,6134,38.7,5.9,0,9431,0.200,0.254,15000,4574,0.305,4.6,17.5,1.9,0.5

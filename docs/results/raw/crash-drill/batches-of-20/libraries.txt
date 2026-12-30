@@ -1,0 +1,6 @@
+From the jar of exchange-service, built from commit d88ead7d9dc1ce6ab657d0b0b9741c523c58c88c for P4, the last part of the full mode. Only the libraries that the page names.
+jackson-databind-2.21.10.jar
+kafka-clients-3.9.2.jar
+postgresql-42.7.15.jar
+spring-boot-3.5.16.jar
+tomcat-embed-core-10.1.63.jar

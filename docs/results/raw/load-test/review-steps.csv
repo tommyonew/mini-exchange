@@ -1,0 +1,11 @@
+# Six steps that reviewers played on 2026-12-29 with the start settings (batch-size 1), each in a clone of the repository. The service, the settings and the load script are the same as in the first two runs.
+# They do not count: reviewers played them to check this page. They were not part of a planned run, and their lines are not in ../load.csv.
+# Copied from the outputs of load/run.sh. In the four steps of "why 400 fails", a program of the reviewer also measured the database and the virtual machine.
+# How much CPU other programs used was not measured then. load_before: the load of the last minute before the start, as macOS counts it.
+time_utc,review_of,commit,scenario,orders_per_second,seed,wait_p50_ms,wait_p99_ms,reply_p99_ms,failed_share,not_sent_by_k6,orders_waiting_at_the_end,audit,result,load_before,note
+2026-12-29T06:19:30Z,the first two runs,62a1dcc170d1eb0d0f888ba6e4055aa1eb942349,spread,350,1798525105,19.21,234.03,16.06,0,0,7,clean,pass,1.53,
+2026-12-29T06:21:43Z,the first two runs,62a1dcc170d1eb0d0f888ba6e4055aa1eb942349,spread,400,1798523228,258.62,4332.22,22.26,0,0,155,clean,fail,4.48,same seed as the third step of run 1
+2026-12-29T07:36:20Z,why 400 fails,4639d2b646cd65a9851f255ace0813e678159641,spread,400,1798529710,4179.84,8043.61,223.65,0,0,2955,clean,fail,1.74,another program was open on the Mac during this step. The reviewer noted this as the reason to play 400 once more
+2026-12-29T07:40:02Z,why 400 fails,4639d2b646cd65a9851f255ace0813e678159641,spread,400,1798529940,2845.31,6821.55,28.63,0,0,1314,clean,fail,2.51,the step before was played again
+2026-12-29T07:43:06Z,why 400 fails,4639d2b646cd65a9851f255ace0813e678159641,spread,200,1798530126,13.25,27.41,9.25,0,0,1,clean,pass,3.04,
+2026-12-29T07:46:07Z,why 400 fails,4639d2b646cd65a9851f255ace0813e678159641,spread,400,1798530307,43.34,617.11,19.09,0,0,13,clean,pass,2.42,

@@ -1,0 +1,17 @@
+GREEN  K5, seed 8
+ok   died at call 58 of K5: partition 3 at 188. Open rows: [order 724 FILLED 62, order 690 PARTIALLY_FILLED 12, order 702 FILLED 1, order 621 FILLED 77, order 714 FILLED 4, order 374 FILLED 44, order 736 FILLED 2, order 752 OPEN 0, order 728 FILLED 66, order 704 PARTIALLY_FILLED 18, order 720 OPEN 0, order 734 OPEN 0, order 701 CANCELLED 0, order 726 FILLED 80, order 731 OPEN 0, ledger TRADE:3:176:1, ledger TRADE:3:178:1, ledger TRADE:3:180:1, ledger TRADE:3:180:2, ledger TRADE:3:182:1, ledger TRADE:3:182:2, ledger TRADE:3:182:3, ledger TRADE:3:185:1, ledger RELEASE:701, PLACE:702 as number 176 of partition 3, CANCEL:529 as number 177 of partition 3, PLACE:714 as number 178 of partition 3, PLACE:720 as number 179 of partition 3, PLACE:724 as number 180 of partition 3, PLACE:728 as number 181 of partition 3, PLACE:726 as number 182 of partition 3, PLACE:731 as number 183 of partition 3, PLACE:734 as number 184 of partition 3, PLACE:736 as number 185 of partition 3, CANCEL:701 as number 186 of partition 3, CANCEL:724 as number 187 of partition 3, PLACE:752 as number 188 of partition 3, trade 3:176:1, trade 3:178:1, trade 3:180:1, trade 3:180:2, trade 3:182:1, trade 3:182:2, trade 3:182:3, trade 3:185:1, partition 3 at 188 in epoch 1]
+ok   stored of them before the restart: []
+ok   Kafka delivers [PLACE:702, CANCEL:529, PLACE:714, PLACE:720, PLACE:724, PLACE:728, PLACE:726, PLACE:731, PLACE:734, PLACE:736, CANCEL:701, CANCEL:724, PLACE:752] again: from offset 17518 on it has [PLACE:702, CANCEL:529, PLACE:714, PLACE:720, PLACE:724, PLACE:728, PLACE:726, PLACE:731, PLACE:734, PLACE:736, CANCEL:701, CANCEL:724, PLACE:752]
+ok   of the numbers, trades and postings, stored after the restart: [ledger TRADE:3:176:1, ledger TRADE:3:178:1, ledger TRADE:3:180:1, ledger TRADE:3:180:2, ledger TRADE:3:182:1, ledger TRADE:3:182:2, ledger TRADE:3:182:3, ledger TRADE:3:185:1, ledger RELEASE:701, PLACE:702 as number 176 of partition 3, CANCEL:529 as number 177 of partition 3, PLACE:714 as number 178 of partition 3, PLACE:720 as number 179 of partition 3, PLACE:724 as number 180 of partition 3, PLACE:728 as number 181 of partition 3, PLACE:726 as number 182 of partition 3, PLACE:731 as number 183 of partition 3, PLACE:734 as number 184 of partition 3, PLACE:736 as number 185 of partition 3, CANCEL:701 as number 186 of partition 3, CANCEL:724 as number 187 of partition 3, PLACE:752 as number 188 of partition 3, trade 3:176:1, trade 3:178:1, trade 3:180:1, trade 3:180:2, trade 3:182:1, trade 3:182:2, trade 3:182:3, trade 3:185:1]
+ok   pending commands 151 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-234620-K5-seed8/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 1500, needed: 100
+ok   trades: 1017, needed: 50
+ok   cancels that worked: 84, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=37, 422 INSUFFICIENT_FUNDS=78, stored=1849, unknown=288}
+     first command after the last start: 3276 ms
+     service: exit code 137, see target/drill/20261229-234620-K5-seed8/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-234620-K5-seed8/service-2.log, commands sent again by its sweeper: 0

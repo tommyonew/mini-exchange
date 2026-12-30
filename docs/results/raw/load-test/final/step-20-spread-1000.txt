@@ -1,0 +1,19 @@
+Step 20 of 29, batch-size 20. Output of load/run.sh, with the load of the Mac before and after it.
+$ ./load/run.sh spread 1000
+start:  2026-12-29T21:43:30Z
+uptime:  4:43  up 6 days, 12:08, 1 user, load averages: 2.28 16.39 24.89
+before the start: load 2.28, other programs 0.65 CPUs
+
+Plays spread 1000 with seed 1798580610 on commit 4caf68d7fde7831a5f51e434a1e864f1aa55556b
+1112 order got 503 BACKLOG_FULL
+{"warm_up":{"sent":6667,"answered":6667,"failed":0,"dropped":0,"loads":[{"name":"warm_up","users":223,"gap_ms":4.5,"dropped":0,"slow":0,"late_p99":1.5}],"cancels":666,"replies":{"order_201":6001,"cancel_200":1,"cancel_202":224,"cancel_409":441},"late_p99":1.5,"first_ms":1798580642348,"last_ms":1798580672344,"end_ms":1798580672349,"reply_p50":5.362,"reply_p95":14.933499999999963,"reply_p99":162.25145999999978,"problems":[],"orders":6001,"in_step":0,"wait_ms":[15.622,40.265,589.821]},"sent":66669,"answered":66669,"failed":7877,"dropped":0,"loads":[{"name":"base","users":1112,"gap_ms":0.9,"dropped":0,"slow":151,"late_p99":2.2999999999992724}],"cancels":6667,"replies":{"order_201":52125,"order_503":7877,"cancel_202":6595,"cancel_409":72},"late_p99":2.2999999999992724,"first_ms":1798580672815,"last_ms":1798580732804,"end_ms":1798580733157,"reply_p50":209.877,"reply_p95":600.8909999999997,"reply_p99":797.1319599999999,"problems":[],"orders":52125,"measured":52125,"unprocessed":0,"negative":0,"busiest":0.12861390887290167866,"longest_wait_ms":27594.030000,"trades":37706,"backlog":19819,"wait_ms":[20676.788,25910.605,26857.13492]}
+2026-12-29T21:44:32Z,4caf68d7fde7831a5f51e434a1e864f1aa55556b,spread,1000,209.88,600.89,797.13,0.118151,0,20676.79,25910.61,26857.13,15.62,40.27,589.82,19819,clean,fail
+fail: 99% of the replies need up to 797.1319599999999 ms, the limit is 200 ms
+7877 of 66669 requests have failed
+99% of the orders wait up to 26857.13492 ms for the engine, the limit is 1000 ms
+
+exit code: 1
+end:    2026-12-29T21:45:40Z
+uptime:  4:45  up 6 days, 12:10, 1 user, load averages: 9.36 14.08 22.74
+recorder: exit code 0
+meter for other programs: exit code 0

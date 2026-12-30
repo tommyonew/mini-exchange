@@ -1,0 +1,19 @@
+Step 4 of 29, batch-size 20. Output of load/run.sh, with the load of the Mac before and after it.
+$ ./load/run.sh spread 1000
+start:  2026-12-29T19:53:37Z
+uptime:  2:53  up 6 days, 10:18, 1 user, load averages: 1.53 3.02 8.81
+before the start: load 1.53, other programs 0.10 CPUs
+
+Plays spread 1000 with seed 1798574017 on commit 4caf68d7fde7831a5f51e434a1e864f1aa55556b
+1102 order got 503 BACKLOG_FULL
+{"warm_up":{"sent":6667,"answered":6667,"failed":0,"dropped":0,"loads":[{"name":"warm_up","users":223,"gap_ms":4.5,"dropped":0,"slow":0,"late_p99":1.5}],"cancels":666,"replies":{"order_201":6001,"cancel_202":207,"cancel_409":459},"late_p99":1.5,"first_ms":1798574049538,"last_ms":1798574079535,"end_ms":1798574079539,"reply_p50":5.162,"reply_p95":13.029799999999996,"reply_p99":41.11454,"problems":[],"orders":6001,"in_step":0,"wait_ms":[15.446,32.942,246.073]},"sent":66667,"answered":66667,"failed":2273,"dropped":0,"loads":[{"name":"base","users":1112,"gap_ms":0.9,"dropped":0,"slow":3,"late_p99":2.5}],"cancels":6667,"replies":{"order_201":57727,"order_503":2273,"cancel_202":6586,"cancel_409":81},"late_p99":2.5,"first_ms":1798574080002,"last_ms":1798574139995,"end_ms":1798574140080,"reply_p50":100.182,"reply_p95":370.5427999999998,"reply_p99":528.5245,"problems":[],"orders":57727,"measured":57727,"unprocessed":0,"negative":0,"busiest":0.12799902991667677170,"longest_wait_ms":22091.092000,"trades":41762,"backlog":18270,"wait_ms":[12100.796,20533.3019,21508.832779999997]}
+2026-12-29T19:54:40Z,4caf68d7fde7831a5f51e434a1e864f1aa55556b,spread,1000,100.18,370.54,528.52,0.034095,0,12100.8,20533.3,21508.83,15.45,32.94,246.07,18270,clean,fail
+fail: 99% of the replies need up to 528.5245 ms, the limit is 200 ms
+2273 of 66667 requests have failed
+99% of the orders wait up to 21508.832779999997 ms for the engine, the limit is 1000 ms
+
+exit code: 1
+end:    2026-12-29T19:55:47Z
+uptime:  2:55  up 6 days, 10:20, 1 user, load averages: 9.08 5.42 8.94
+recorder: exit code 0
+meter for other programs: exit code 0

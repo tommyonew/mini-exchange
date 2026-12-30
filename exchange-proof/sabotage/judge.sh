@@ -7,11 +7,17 @@ readonly DRAIN_LIMIT=60000
 # many orders.
 readonly CLIENTS=8
 
-# Trades without their money. A crash can leave some only in X2, between its two commits. Each of the four partitions
-# settles one command at a time (batch-size in application.yaml). An order for 100 shares can have 100 trades, but a
-# limit of 400 would hide a patch that is broken in part. In 142 real rounds, no command had more than 7 trades, so four
-# had at most 28. The 11 real rounds of X2 have left 1 to 3 of about 850 trades, and no other patch has left one.
-readonly UNPAID_LIMIT=30
+# In the copy, so they are the ones of the commit that is played.
+readonly SETTINGS=exchange-service/src/main/resources/application.yaml
+
+# The most commands of one batch: exchange.engine.batch-size. Prints nothing when there is no such number. The relay has
+# a batch-size too.
+find_batch_size() {
+    awk '/^[^ #]/ { part = $1; block = "" }
+        /^  [^ #]/ { block = $1 }
+        part block == "exchange:engine:" && $1 == "batch-size:" && $2 ~ /^[1-9][0-9]*$/ { print $2 }' \
+        "$copy/$SETTINGS"
+}
 
 # What a round has found, one sign in each line. A line that is not as expected must not count as a sign.
 find_signs() {
@@ -36,18 +42,33 @@ find_signs() {
     done
 }
 
+# Trades without their money. A crash can leave some only in X2, between its two commits. In each partition it can hit
+# one batch, and the commands of a batch have numbers in a row. How many trades they have does not matter: in 160 real
+# logs, 20 commands in a row had up to 32. Prints the partitions whose money is missing over a longer piece. No crash
+# explains that, so the patch has broken more than it should.
+find_partitions_with_more_than_a_batch() {
+    awk -F : -v size="$batch_size" '
+        !($2 in first) || $3 + 0 < first[$2] { first[$2] = $3 + 0 }
+        !($2 in last) || $3 + 0 > last[$2] { last[$2] = $3 + 0 }
+        END { for (partition in first) if (last[partition] - first[partition] >= size) print partition }'
+}
+
 # A patch may only remove a protection. When it breaks the normal work, its signs say nothing about the failure of the
 # drill. Each report counts the work and says whether it was enough. Prints what was not, or what the report leaves out.
 # A trade whose money has never moved is no work.
 find_missing_work() {
-    local report=$1 work trades needed unpaid
+    local report=$1 work trades needed unpaid number partitions
     for work in 'confirmed orders' trades 'cancels that worked'; do
         grep -q "^ok   $work: [0-9]" "$report" || grep -o "^RED  $work: [0-9]*" "$report" || echo "no line about $work"
     done
     read -r trades needed <<<"$(sed -n 's/^ok   trades: \([0-9]*\), needed: \([0-9]*\)$/\1 \2/p' "$report")"
-    unpaid=$(grep -o 'missing TRADE:[0-9]*:[0-9]*:[0-9]*' "$report" | sort -u | wc -l) || true
-    if [ $((unpaid)) -gt $UNPAID_LIMIT ] || [ $((${trades:-0} - unpaid)) -lt "${needed:-0}" ]; then
-        echo "$((unpaid)) of $trades trades without their money"
+    unpaid=$(grep -o 'missing TRADE:[0-9]*:[0-9]*:[0-9]*' "$report" | sort -u) || true
+    number=$(grep -c . <<<"$unpaid") || true
+    partitions=$(find_partitions_with_more_than_a_batch <<<"$unpaid" | join_lines)
+    if [ -n "$partitions" ]; then
+        echo "$number of $trades trades without their money and more than one batch of partition $partitions"
+    elif [ $((${trades:-0} - number)) -lt "${needed:-0}" ]; then
+        echo "$number of $trades trades without their money"
     fi
 }
 

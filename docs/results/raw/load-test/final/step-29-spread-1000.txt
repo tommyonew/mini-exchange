@@ -1,0 +1,19 @@
+Step 29 of 29, batch-size 20. Output of load/run.sh, with the load of the Mac before and after it.
+$ ./load/run.sh spread 1000
+start:  2026-12-29T22:37:22Z
+uptime:  5:37  up 6 days, 13:02, 1 user, load averages: 1.84 2.90 4.03
+before the start: load 1.84, other programs 0.71 CPUs
+
+Plays spread 1000 with seed 1798583842 on commit 4caf68d7fde7831a5f51e434a1e864f1aa55556b
+1111 order got 503 BACKLOG_FULL
+{"warm_up":{"sent":6667,"answered":6667,"failed":0,"dropped":0,"loads":[{"name":"warm_up","users":223,"gap_ms":4.5,"dropped":0,"slow":0,"late_p99":1.5}],"cancels":667,"replies":{"order_201":6000,"cancel_202":214,"cancel_409":453},"late_p99":1.5,"first_ms":1798583874440,"last_ms":1798583904436,"end_ms":1798583904441,"reply_p50":5.089,"reply_p95":11.0474,"reply_p99":28.719079999999998,"problems":[],"orders":6000,"in_step":0,"wait_ms":[15.024,28.74070000000001,233.15717000000103]},"sent":66667,"answered":66667,"failed":3405,"dropped":0,"loads":[{"name":"base","users":1112,"gap_ms":0.9,"dropped":0,"slow":1,"late_p99":2.3000000000029104}],"cancels":6667,"replies":{"order_201":56595,"order_503":3405,"cancel_202":6606,"cancel_409":61},"late_p99":2.3000000000029104,"first_ms":1798583904901,"last_ms":1798583964897,"end_ms":1798583964988,"reply_p50":117.792,"reply_p95":367.88239999999996,"reply_p99":518.56468,"problems":[],"orders":56595,"measured":56595,"unprocessed":0,"negative":0,"busiest":0.12688400035338810849,"longest_wait_ms":23137.750000,"trades":41093,"backlog":19102,"wait_ms":[13828.965,22071.462,22574.74612]}
+2026-12-29T22:38:24Z,4caf68d7fde7831a5f51e434a1e864f1aa55556b,spread,1000,117.79,367.88,518.56,0.051075,0,13828.97,22071.46,22574.75,15.02,28.74,233.16,19102,clean,fail
+fail: 99% of the replies need up to 518.56468 ms, the limit is 200 ms
+3405 of 66667 requests have failed
+99% of the orders wait up to 22574.74612 ms for the engine, the limit is 1000 ms
+
+exit code: 1
+end:    2026-12-29T22:39:32Z
+uptime:  5:39  up 6 days, 13:04, 1 user, load averages: 7.61 4.58 4.52
+recorder: exit code 0
+meter for other programs: exit code 0

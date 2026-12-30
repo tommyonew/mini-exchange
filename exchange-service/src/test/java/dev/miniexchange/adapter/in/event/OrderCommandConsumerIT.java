@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.domain.order.Side;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -18,8 +17,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 
 /** The way of a command from Kafka into the engine, section 5.3. The engine fails at the last statement of TX-2. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -102,7 +99,8 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
 
     /**
      * The Kafka client throws an error of its heartbeat out of its next call. Here Spring Kafka makes this call while
-     * the first order waits for its second attempt. The second order must not come first.
+     * the first order waits for its second attempt. The second order comes later and in a batch of its own. It must not
+     * be settled first.
      */
     @Test
     void should_not_pass_over_the_failed_batch_when_kafka_fails_during_the_wait(CapturedOutput output) {
@@ -113,6 +111,8 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
         };
         startListener();
         long first = place(ALICE, "ALFA", Side.BUY, 9_100, 40);
+        relay.execute();
+        awaitBatchesOfPartition0(1);
         long second = place(ALICE, "ALFA", Side.BUY, 9_000, 10);
         relay.execute();
 
@@ -249,22 +249,11 @@ class OrderCommandConsumerIT extends ConsumerIntegrationTest {
 
     /** Read from the lines that the Kafka client writes when a thread makes its consumer. Values of section 5.4. */
     @Test
-    void should_read_one_command_at_a_time_and_be_gone_after_ten_seconds_when_listener_starts(CapturedOutput output) {
+    void should_read_up_to_twenty_commands_and_be_gone_after_ten_seconds_when_listener_starts(CapturedOutput output) {
         startListener();
 
         assertThat(output.toString().lines().map(String::strip))
                 .filteredOn(line -> line.startsWith("max.poll.records =") || line.startsWith("session.timeout.ms ="))
-                .containsOnly("max.poll.records = 1", "session.timeout.ms = 10000");
-    }
-
-    private double commands(String result) {
-        return metric("exchange.commands?tag=result:" + result);
-    }
-
-    /** Read in the same way as the drills and the load test read it. */
-    private double metric(String name) {
-        ResponseEntity<JsonNode> metric = http.getForEntity("/actuator/metrics/" + name, JsonNode.class);
-        assertThat(metric.getStatusCode()).isEqualTo(HttpStatus.OK);
-        return metric.getBody().at("/measurements/0/value").asDouble();
+                .containsOnly("max.poll.records = 20", "session.timeout.ms = 10000");
     }
 }

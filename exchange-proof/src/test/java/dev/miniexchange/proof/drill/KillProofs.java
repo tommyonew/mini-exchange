@@ -224,10 +224,13 @@ final class KillProofs {
         round.prove(topics.isEmpty(), "topics of Kafka after the loss of its data: " + topics);
     }
 
-    /** They were marked as sent. So without the sweeper, the new Kafka never gets a message for them. */
+    /**
+     * They were marked as sent. So without the sweeper, the new Kafka never gets a message for them. The sweeper writes
+     * its line only after its commit, and the engine can be faster.
+     */
     void proveOrdersWereSentAgain(ServiceProcess next) throws IOException {
         long back = OrderCommandMessages.findOffsets(onlyInKafka).stream().filter(copies -> !copies.isEmpty()).count();
-        long again = next.commandsSentAgain();
+        long again = LateNumber.await(back, LIMIT, next::commandsSentAgain);
         round.prove(!onlyInKafka.isEmpty() && back == onlyInKafka.size() && again >= back, describeKill()
                 + "%d orders had their only message in the lost data, %d of them have a new one, and the sweeper has "
                         .formatted(onlyInKafka.size(), back) + "sent %d commands again".formatted(again));

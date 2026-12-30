@@ -1,0 +1,17 @@
+GREEN  K4, seed 7
+ok   died at call 23 of K4: postings [TRADE:3:77:1]. Open rows: [order 339 OPEN 0, order 320 OPEN 0, order 332 OPEN 0, order 317 OPEN 0, order 340 OPEN 0, order 336 FILLED 19, order 335 OPEN 0, order 315 OPEN 0, order 291 PARTIALLY_FILLED 19, PLACE:315 as number 72 of partition 3, PLACE:317 as number 73 of partition 3, PLACE:320 as number 74 of partition 3, PLACE:332 as number 75 of partition 3, PLACE:335 as number 76 of partition 3, PLACE:336 as number 77 of partition 3, PLACE:339 as number 78 of partition 3, PLACE:340 as number 79 of partition 3, trade 3:77:1]
+ok   stored of them before the restart: []
+ok   Kafka delivers [PLACE:315, PLACE:317, PLACE:320, PLACE:332, PLACE:335, PLACE:336, PLACE:339, PLACE:340] again: from offset 14647 on it has [PLACE:315, PLACE:317, PLACE:320, PLACE:332, PLACE:335, PLACE:336, PLACE:339, PLACE:340]
+ok   of the numbers, trades and postings, stored after the restart: [PLACE:315 as number 72 of partition 3, PLACE:317 as number 73 of partition 3, PLACE:320 as number 74 of partition 3, PLACE:332 as number 75 of partition 3, PLACE:335 as number 76 of partition 3, PLACE:336 as number 77 of partition 3, PLACE:339 as number 78 of partition 3, PLACE:340 as number 79 of partition 3, trade 3:77:1]
+ok   pending commands 147 ms after the traffic: 0
+ok   last service: it runs, see target/drill/20261229-234426-K4-seed7/service-2.log
+ok   audit: []
+ok   journal: []
+ok   replay: []
+ok   confirmed orders: 986, needed: 100
+ok   trades: 659, needed: 50
+ok   cancels that worked: 53, needed: 5
+     replies: {409 ORDER_ALREADY_FILLED=27, 422 INSUFFICIENT_FUNDS=30, stored=1205, unknown=288}
+     first command after the last start: 3240 ms
+     service: exit code 137, see target/drill/20261229-234426-K4-seed7/service-1.log, commands sent again by its sweeper: 0
+     service: it runs, see target/drill/20261229-234426-K4-seed7/service-2.log, commands sent again by its sweeper: 0

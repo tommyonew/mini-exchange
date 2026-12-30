@@ -4,9 +4,12 @@ import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.miniexchange.proof.drill.CrashAspect.Point;
+import java.io.IOException;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
-import java.util.OptionalLong;
+import java.util.NavigableMap;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -70,8 +73,13 @@ final class CrashProofs {
                 """, Long.class) == 0);
     }
 
-    /** From the text of a list, for example "commands [17, 18]". */
-    private static List<String> toList(String text) {
+    /** From the text of a list, for example "commands [17, 18]". A command that is in a batch twice comes once. */
+    static List<String> toList(String text) {
+        return toMessages(text).stream().distinct().toList();
+    }
+
+    /** The same list, with each copy of a command. */
+    static List<String> toMessages(String text) {
         Matcher list = LIST.matcher(text);
         return list.find() ? Stream.of(list.group(1).split(", ")).filter(part -> !part.isEmpty()).toList() : List.of();
     }
@@ -147,11 +155,36 @@ final class CrashProofs {
      * place comes back only by the sweeper. One behind it shows that older batches were never acknowledged.
      */
     private void proveDeliveryAgain() {
-        List<List<Long>> copies = OrderCommandMessages.findOffsets(commands);
+        NavigableMap<Long, String> messages = OrderCommandMessages.findCommands(partition);
         long next = OrderCommandMessages.findNextOffset(partition);
-        round.prove(!copies.contains(List.of())
-                        && copies.stream().mapToLong(offsets -> offsets.get(0)).min().equals(OptionalLong.of(next)),
-                "Kafka delivers " + commands + " again: the offsets are " + copies + ", and the next one is " + next);
+        List<String> acknowledged = List.copyOf(messages.headMap(next).values());
+        List<String> waiting = List.copyOf(messages.tailMap(next).values());
+        List<String> batch = point == Point.K6 ? toMessages(call) : commands;
+        round.prove(comesNext(point, batch, acknowledged, waiting),
+                "Kafka delivers %s again: from offset %d on it has %s".formatted(batch, next,
+                        findNext(point, batch.size(), acknowledged, waiting)));
+    }
+
+    /**
+     * Whether the engine goes on with this batch. The other two lists are all messages of its partition. A batch that
+     * dies has settled something, so at least one of its commands has no copy that was acknowledged before. When all of
+     * them have one, the batch itself was acknowledged too early, and its second copies wait.
+     */
+    static boolean comesNext(Point point, List<String> batch, List<String> acknowledged, List<String> waiting) {
+        List<String> next = findNext(point, batch.size(), acknowledged, waiting);
+        boolean same = point == Point.K6 ? next.equals(batch) : Set.copyOf(next).equals(Set.copyOf(batch));
+        return same && !acknowledged.containsAll(batch);
+    }
+
+    /**
+     * What waits first in the partition of the batch, in the words of its crash line. The sweeper can send a command
+     * twice, and the batch can have the second copy after an older one has settled the command. The line of K6 names
+     * every message. Those of K4 and K5 name only what the batch has settled, so there the second copies are left out.
+     */
+    static List<String> findNext(Point point, int count, List<String> acknowledged, List<String> waiting) {
+        Stream<String> next = point == Point.K6 ? waiting.stream()
+                : waiting.stream().filter(command -> !acknowledged.contains(command)).distinct();
+        return next.limit(count).toList();
     }
 
     /** Without live orders, there would be no book to build. */
@@ -165,7 +198,7 @@ final class CrashProofs {
     }
 
     /** When the traffic runs again. */
-    void afterTheRestart(ServiceProcess service) {
+    void afterTheRestart(ServiceProcess service) throws IOException {
         switch (point) {
             case K1, K2 -> proveReplies();
             case K3 -> proveSentTwice();
@@ -203,15 +236,19 @@ final class CrashProofs {
                 "of the numbers, trades and postings, stored after the restart: " + keepStored(expected));
     }
 
-    /** The counter starts at 0 with each process. When a later batch is stored, the old one has come again. */
-    private void proveDuplicatesSkipped(ServiceProcess service) {
+    /**
+     * The counter starts at 0 with each process. When a later command is stored, the old ones have come again. All of
+     * them can be in one batch, and the service counts a batch only after its commit.
+     */
+    private void proveDuplicatesSkipped(ServiceProcess service) throws IOException {
         awaitProgress();
-        double duplicates = readCounter(service, "exchange.commands?tag=result:duplicate");
+        double duplicates = LateNumber.await(commands.size(), LIMIT,
+                () -> readCounter(service.address(), "exchange.commands?tag=result:duplicate"));
         round.prove(duplicates >= commands.size(), "duplicates after the restart: " + duplicates);
     }
 
-    static double readCounter(ServiceProcess service, String name) {
-        return RestClient.create(service.address().toString()).get().uri("/actuator/metrics/" + name).retrieve()
+    static double readCounter(URI service, String name) {
+        return RestClient.create(service.toString()).get().uri("/actuator/metrics/" + name).retrieve()
                 .body(JsonNode.class).at("/measurements/0/value").asDouble();
     }
 

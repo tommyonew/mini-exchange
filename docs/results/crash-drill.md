@@ -4,6 +4,8 @@
 
 **The answer.** No, not in any of 280 rounds. In each round, the service, PostgreSQL or Kafka was killed, was paused or lost its data while orders were flowing. After that, every check was clean. The drill can also fail: a script removed six protections, one at a time, and each time the drill turned red.
 
+Later, the engine learned to settle up to 20 commands in one transaction. Then 210 more rounds were played, and all of them were green too, see [Played again](#played-again-with-batches-of-20-and-newer-libraries). All other parts of this page are about the first 280 rounds, with one command in each transaction.
+
 This page belongs to section 6.3 of the specification, which is not part of this repository. All results come from the files in [`raw/crash-drill`](raw/crash-drill).
 
 ## What one round does
@@ -22,7 +24,7 @@ A round is red when step 4 takes too long, when a check finds anything, or when 
 Two words need an explanation:
 
 - **Partition.** The exchange has eight symbols, in four groups of two. Such a group is a partition. Each partition has its own lane in Kafka and its own engine. The engine keeps an **order book** for each symbol: its open buy and sell orders, in memory.
-- **Call.** K1 to K7 are points in the code of the service. The service comes to such a point again and again, for example to K4 for each order that trades at once. The drill counts how often the service comes to this point, and ends it at that count, for example at the 121st time.
+- **Call.** K1 to K7 are points in the code of the service. The service comes to such a point again and again, for example, in the first runs, to K4 for each order that trades at once. The drill counts how often the service comes to this point, and ends it at that count, for example at the 121st time.
 
 ## Where and when
 
@@ -32,6 +34,7 @@ Two words need an explanation:
 | Commit | `d241faa3513ffbd5d36d15007e78e1ddd0b182a0` for the runs of the first day, `7ce1775243186dbe33ea73029835f01528eaf436` for the second run. The files in `raw` name them `a016ba4` and `55c0cab`, because the runs were made in my private working copy. This repository has the same code. Only the working documents and one test that reads them are left out. Between the two, only the choice of the calls, its test and the documents have changed. The service is the same. |
 | Computer | Mac mini, Apple M1, 8 cores, 8 GB memory, macOS 26.6.2 |
 | Virtual machine for Docker | Colima 0.10.3 with 4 CPUs and 3 GB memory. That is less than planned, because this Mac is too small for more. |
+| Commands in one transaction of the engine | 1 |
 | Java | OpenJDK 17.0.21.1. The service and the drill run directly on the Mac. |
 | PostgreSQL | 16.16 in Docker, with `fsync` and `synchronous_commit` on |
 | Kafka | 3.9.2 in Docker, one broker |
@@ -124,6 +127,75 @@ Source: [`X1/summary.txt`](raw/crash-drill/sabotage/X1/summary.txt), [`X2-to-X6/
 - **X5** has three rounds, to be safe. It also turns red without a kill, because two transactions at the same time are enough. This was seen while the patches were written. No run of it is stored here.
 - **X3** counts only when an order was never sent to Kafka. The other signs of X3 come even without a crash. Three orders were lost in this way in the first run, and two in the second one.
 
+## Played again with batches of 20 and newer libraries
+
+**Why.** In the runs above, the engine settled each command in a transaction of its own. Now it settles up to 20 waiting commands of a partition in one transaction, a **batch**, see the [page of the load test](load-test.md). So a crash can now hit many orders at once. Some libraries also got newer versions because of security reports, and three of them take part in every order. So everything was played again.
+
+**The result.** All 210 rounds of the full mode were green. Each of the six patches turned its drill red. Without a patch, the same drills stayed green.
+
+| What | Value |
+| --- | --- |
+| Date | 2026-12-29 at 23:33 to 2026-12-30 at 00:58 |
+| Commit | `3c5cb1e75016fa7eb7fe5b953988edd80b5a377a`, in the files `d88ead7` |
+| Libraries | PostgreSQL driver 42.7.15, before 42.7.11. Tomcat 10.1.63, before 10.1.55. Jackson 2.21.10, before 2.21.4. |
+| Everything else | As in the table under [Where and when](#where-and-when) |
+
+| Drill | Rounds | Red rounds | Orders confirmed | Trades | Longest wait |
+| --- | --- | --- | --- | --- | --- |
+| K1 | 10 | 0 | 14,011 | 9,522 | 0.2 s |
+| K2 | 10 | 0 | 13,916 | 9,507 | 0.2 s |
+| K3 | 10 | 0 | 12,671 | 8,553 | 0.2 s |
+| K4 | 10 | 0 | 10,710 | 7,200 | 0.3 s |
+| K5 | 10 | 0 | 12,330 | 8,388 | 0.2 s |
+| K6 | 10 | 0 | 12,663 | 8,591 | 0.2 s |
+| K7 | 10 | 0 | 7,841 | 5,123 | 0.2 s |
+| R | 100 | 0 | 106,000 | 71,372 | 0.2 s |
+| P1 | 10 | 0 | 14,803 | 10,267 | 0.2 s |
+| P2 | 10 | 0 | 18,747 | 13,024 | 1.0 s |
+| P3 | 10 | 0 | 10,516 | 6,968 | 10.0 s |
+| P4 | 10 | 0 | 60,339 | 43,588 | 0.2 s |
+| All | 210 | 0 | 294,547 | 202,103 | |
+
+No round of the full mode ended early. Before the crashes of K4 to K6, the service sent the outbox more slowly than normal, see “What is different from the first runs” below.
+
+| Patch | Drill | Rounds | Red rounds | Ended early | Signs found | Signs expected |
+| --- | --- | --- | --- | --- | --- | --- |
+| X1 | R | 10 | 5 | 1 | not drained | I9, not drained |
+| X2 | K4 | 1 | 1 | 0 | I5, I6, a proof line | I5, I6 |
+| X3 | K2 | 1 | 1 | 0 | C5, I9, R1, a proof line | C5 |
+| X4 | P4 | 5 | 5 | 0 | C4, I4, I5, I6, I8, I10, R1, a proof line, not drained | I4, I5, R1 |
+| X5 | R | 3 | 3 | 0 | I2, I5, not drained | I2, I5 |
+| X6 | P3 | 1 | 1 | 0 | a proof line, not drained | C4, not drained |
+| none | R, K4, K2, P4, P3 | 18 | 0 | 0 | none | none |
+
+In X1, one more round ended early, the one with seed 7, and the script does not count it. The missing check was the reason there too: after the kill, commands came a second time, and all four partitions stood still. So the round had only 17 trades, too few for a judgement. The [lines of the log](raw/crash-drill/batches-of-20/patches/X1/why-seed7-ended-early.txt) show it.
+
+**What is different from the first runs**
+
+- **A crash hits a batch.** The service now comes to K4 to K6 once for each batch, and no longer once for each command. K4 counts only batches with a trade, and K5 and K6 only batches that settled something. So the drill chooses smaller calls: from 17 to 38 for K4, and from 28 to 58 for K5 and K6. K1, K2, K3 and K7 died at the same calls as in the second run.
+- **The outbox is sent more slowly before these crashes.** Normally the service looks for new commands every 10 milliseconds. Then fewer commands wait at the same time, and the batches are smaller. So for K4 to K6, the service that dies looks only every 500 milliseconds. After the restart, the normal value is used again.
+- **How big the batches were.** Of the 30 batches that died, 12 were full, and 29 had more than one command:
+
+| Drill | Full batches | Commands in the batch that died, from small to big |
+| --- | --- | --- |
+| K4 | 3 of 10 | 1, 2, 3, 8, 8, 12, 19, 20, 20, 20 |
+| K5 | 2 of 10 | 3, 3, 5, 8, 9, 10, 13, 16, 20, 20 |
+| K6 | 7 of 10 | 3, 4, 4, 20, 20, 20, 20, 20, 20, 20 |
+
+- **The orders are settled sooner.** After the end of the traffic, at most 0.3 seconds passed until no order waited any more, except in P2 and P3. In the first runs, it was up to 5.3 seconds, also without these two.
+- **P3 still takes 10 seconds**, for the same reason as before. In the slowest round, a cancel was sent before its order came back. The engine skipped it as too early, and the timer sent it again more than 10 seconds later. This time, the [lines of the log](raw/crash-drill/batches-of-20/full-mode/P1-to-P3/last-cancel-of-P3-seed8.txt) show the skip too.
+
+| Run | Start | End | Load at the start | Load at the end |
+| --- | --- | --- | --- | --- |
+| K1 to K7 | 23:33 | 23:50 | 5.31 | 5.56 |
+| R | 23:50 | 00:12 | 5.56 | 6.53 |
+| P1 to P3 | 00:12 | 00:25 | 6.53 | 6.32 |
+| P4 | 00:25 | 00:31 | 6.32 | 9.05 |
+| X1 to X6 | 00:31 | 00:50 | 8.57 | 2.45 |
+| Without a patch | 00:50 | 00:58 | 2.45 | 6.86 |
+
+All files of these runs are in [`batches-of-20`](raw/crash-drill/batches-of-20), in the same form as the older ones. [`crashed-batches.txt`](raw/crash-drill/batches-of-20/full-mode/K1-to-K7/crashed-batches.txt) has one line for each crash of K4 to K6. The versions of the libraries are in [`libraries.txt`](raw/crash-drill/batches-of-20/libraries.txt). The older versions are the ones that Spring Boot 3.5.16 brings.
+
 ## How to repeat it
 
 You need Java 17, a running Docker, and the free ports 8080, 8081, 15432 and 19092.
@@ -146,19 +218,19 @@ The new reports appear in `exchange-proof/target/drill/`. Only `run.sh` works in
 Round 1 of a drill always uses seed 1, round 2 uses seed 2, and so on. The seed chooses the orders. It also chooses when the failure comes:
 
 - In R and P1 to P4, it chooses a moment in the first 3 seconds of the traffic. The 100 moments of R are spread evenly over this time.
-- In K1 to K7, it chooses the call at which the service dies, see [Results](#results).
+- In K1 to K7, it chooses the call at which the service dies, see [Results](#results). With batches of 20, K4 to K6 have [other calls](#played-again-with-batches-of-20-and-newer-libraries).
 
 The computer is never equally fast, so two rounds with the same seed are similar, but not the same.
 
 ## The files
 
-- `full-mode/` and `sabotage/` have one folder for each run. `run.txt` has the command, the commit, the times and the load.
+- `full-mode/` and `sabotage/` have one folder for each run. `batches-of-20/` has the later runs. `run.txt` has the command, the commit, the times and the load.
 - Small scripts wrote `count.txt` and `run.txt` for these runs. They are not in the repository. All numbers in `count.txt` can be counted again from the other files of the same folder. The load in `run.txt` cannot, because it was measured during the run.
 - `reports/` has the report of each round. Its first line says `GREEN` or `RED`, with the drill and the seed. `ok` and `RED` at the start of a line show what was checked.
 - `drill-summary.txt` comes from the drill, `failsafe-summary.xml` from Maven, and `summary.txt` from the script of the six protections. For each run of K1 to K7, Maven counts 73 tests: 70 rounds and 3 small tests of the drill itself.
 - The logs of the service, the client journals and the copies of the tables are not stored here, because they are big. Only a few lines are, in `last-cancels-of-P3-seed5.txt` and `engines-of-K7.txt`. The reports still name some of them, for example `service-1.log`.
 
-The first command lists the reports of red rounds without a patch. It must print nothing. It does not notice a missing report, so the second one counts all reports. It must print 280, because both runs of K1 to K7 are there.
+The first command lists the reports of red rounds without a patch. It must print nothing. It does not notice a missing report, so the second one counts all reports. It must print 280, because both runs of K1 to K7 are there. For the later runs, put `batches-of-20/` before `full-mode` in both commands. Then the second one must print 210.
 
 ```bash
 grep -rL '^GREEN' docs/results/raw/crash-drill/full-mode/*/reports
