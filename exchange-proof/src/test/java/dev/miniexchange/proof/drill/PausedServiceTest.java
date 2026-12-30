@@ -185,7 +185,7 @@ class PausedServiceTest {
         try (ServiceProcess second = ServiceProcess.startSecond(folder.resolve("second.log"))) {
             assertThat(service.address()).hasToString("http://127.0.0.1:8080");
             assertThat(second.address()).hasToString("http://127.0.0.1:8081");
-            assertThat(ProcessHandle.of(second.pid()).orElseThrow().info().arguments().orElseThrow())
+            assertThat(ProcessArguments.of(ProcessHandle.of(second.pid()).orElseThrow()))
                     .contains("--server.port=8081");
         }
     }

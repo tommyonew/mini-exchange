@@ -14,7 +14,6 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -192,16 +191,12 @@ class ServiceProcessTest {
     }
 
     private static List<ProcessHandle> services() {
-        return ProcessHandle.current().children().filter(child -> arguments(child)
+        return ProcessHandle.current().children().filter(child -> ProcessArguments.of(child)
                 .anyMatch(DrillApplication.class.getName()::equals)).toList();
     }
 
     private static List<String> classPath(ProcessHandle process) {
-        List<String> arguments = arguments(process).toList();
+        List<String> arguments = ProcessArguments.of(process).toList();
         return List.of(arguments.get(arguments.indexOf("-cp") + 1).split(File.pathSeparator));
-    }
-
-    private static Stream<String> arguments(ProcessHandle process) {
-        return process.info().arguments().stream().flatMap(Stream::of);
     }
 }

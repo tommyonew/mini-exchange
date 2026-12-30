@@ -91,7 +91,7 @@ public final class ServiceProcess implements AutoCloseable {
 
     /** It cannot tell whether their drill still runs. Without the -9, a service that a drill has paused would stay. */
     private static String findOldDrills() {
-        return ProcessHandle.allProcesses().filter(process -> process.info().arguments().stream().flatMap(Stream::of)
+        return ProcessHandle.allProcesses().filter(process -> ProcessArguments.of(process)
                         .anyMatch(DrillApplication.class.getName()::equals))
                 .map(service -> ". If another drill still runs, wait for its end. If not, a drill has left this one: "
                         + "kill -9 " + service.pid()).collect(Collectors.joining());
