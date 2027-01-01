@@ -44,6 +44,32 @@ Every movement in the ledger adds up to zero, and the database refuses one that 
 
 **Good places to start reading:** [`MatchingEngine`](exchange-service/src/main/java/dev/miniexchange/domain/matching/MatchingEngine.java), [`SettleBatchService`](exchange-service/src/main/java/dev/miniexchange/application/service/SettleBatchService.java), [`LedgerJdbcRepository`](exchange-service/src/main/java/dev/miniexchange/adapter/out/persistence/LedgerJdbcRepository.java) and the [database schema](exchange-service/src/main/resources/db/migration/V1__init.sql).
 
+## FAQ
+
+**How is an order never lost?**
+The client gets `201` only after PostgreSQL has committed the order, the hold and a command for the engine, all in one transaction. When Kafka is down or loses its data, the command is still in the database and is sent again.
+
+**How is an order never processed twice?**
+A command may arrive twice, but the second one has no effect. The `clientOrderId` is unique for each account, so a repeated request returns the same order. The engine saves the id of each processed command in the same transaction as the trades and the money, so it skips a repeat.
+
+**What happens when the service dies in the middle of a trade?**
+The trade, its money and the processed ids are all saved, or none of them are. After the restart, the engine builds its order book again from the database. Kafka delivers again what was not confirmed.
+
+**What if an old engine wakes up after a new one has taken over?**
+Each takeover raises a number in the database, the epoch. Every batch first checks that number, so the old engine is refused and its batch stores nothing.
+
+**Why not send an order straight to Kafka?**
+PostgreSQL could save the order while Kafka fails, or the other way round. Storing the command together with the order (a transactional outbox) avoids that.
+
+**Is this exactly-once delivery?**
+No. Commands are delivered at least once, but each one takes effect only once.
+
+**How do you know that it works?**
+The [crash drill](docs/results/crash-drill.md) ran 490 rounds, and no order was lost or doubled. Six protections were removed, one at a time, and each time the drill turned red.
+
+**What does this design cost?**
+Some waiting time, a second server that can fail, and a limit for one busy symbol. The [three decisions](docs/decisions.md) give the numbers.
+
 ## API
 
 | Request | Success | Meaning |
