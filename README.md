@@ -61,11 +61,23 @@ Each takeover raises a number in the database, the epoch. Every batch first chec
 **Why not send an order straight to Kafka?**
 PostgreSQL could save the order while Kafka fails, or the other way round. Storing the command together with the order (a transactional outbox) avoids that.
 
+**Why Kafka, and not a table in the database as the queue?**
+Kafka keeps the commands of a partition in order, delivers them until the engine confirms, and hands a partition over when a service stops. With a table, all three would have to be written by hand. The price is a second server that can fail: when Kafka was off for 10 seconds, the engine stood still for 22 to 24 seconds. New orders were still accepted.
+
+**Why are a trade and its money saved in one transaction?**
+After a crash, both are there or both are missing, so nothing has to be repaired. The price is five more SQL statements in each transaction. At 400 orders per second, with one command in each transaction, they took 24% to 32% of the engine's time in transactions.
+
+**Why does only one thread match a symbol?**
+It keeps the open orders in memory and finds the best one without locks and without a trip to the database. The price is a limit for a busy symbol, because the other threads cannot help. In the load test, such a thread settled about 630 commands per second.
+
 **Is this exactly-once delivery?**
 No. Commands are delivered at least once, but each one takes effect only once.
 
 **How do you know that it works?**
 The [crash drill](docs/results/crash-drill.md) ran 490 rounds, and no order was lost or doubled. Six protections were removed, one at a time, and each time the drill turned red.
+
+**What moved the limit from 350 to 800 orders per second?**
+One change. The engine used to settle one command at a time, with 6 to 12 trips to the database for each. Now it settles up to 20 in one transaction, and they share the trips. The result fits this explanation but does not prove it. The [load test](docs/results/load-test.md#why-400-fails) has the measurements, and the predictions that were wrong.
 
 **What does this design cost?**
 Some waiting time, a second server that can fail, and a limit for one busy symbol. The [three decisions](docs/decisions.md) give the numbers.
